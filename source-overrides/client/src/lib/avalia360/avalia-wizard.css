@@ -54,3 +54,39 @@
 .avalia-review-header {font-weight:750;color:#0d3778;font-size:19px;margin:0 0 10px}
 @media(max-width:890px){.avalia-columns {grid-template-columns:1fr}.avalia-sidebar {grid-template-columns:repeat(2,minmax(0,1fr))}.avalia-summary {grid-template-columns:repeat(2,minmax(0,1fr))}.avalia-summary div:nth-child(2){border-right:0}.avalia-summary div:nth-child(-n+2){border-bottom:1px solid #dde7f2}}
 @media(max-width:590px){.avalia-wizard {padding:10px}.avalia-step {flex-direction:column;gap:5px;font-size:11px;text-align:center}.avalia-sidebar {grid-template-columns:1fr}.avalia-summary {grid-template-columns:1fr}.avalia-summary div {border-right:0!important;border-bottom:1px solid #dde7f2;padding:9px}.avalia-summary div:last-child {border-bottom:0}.avalia-actions button {flex:1 1 100%}}
+
+.avalia-view-nav {
+ display: flex;
+ align-items: center;
+ flex-wrap: wrap;
+ gap: 8px;
+ margin-bottom: 12px;
+}
+.avalia-list-heading { justify-content: space-between; }
+.avalia-list-heading h2, .avalia-list-heading .avalia-view-nav { margin: 0; }
+.avalia-list-filters {
+ display: grid;
+ grid-template-columns: repeat(auto-fit, minmax(min(190px, 100%), 1fr));
+ align-items: end;
+ gap: 10px;
+ margin: 12px 0;
+}
+.avalia-records {
+ list-style: none;
+ display: grid;
+ gap: 8px;
+ padding: 0;
+}
+.avalia-records li {
+ display: flex;
+ flex-wrap: wrap;
+ justify-content: space-between;
+ align-items: center;
+ gap: 10px;
+ padding: 12px;
+ border: 1px solid #dce7f4;
+ border-radius: 9px;
+}
+.avalia-records small { display: block; margin-top: 3px; color: #41566f; }
+.avalia-records .avalia-view-nav { margin: 0; }
+.avalia-records details button { display: block; margin-top: 4px; }

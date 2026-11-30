@@ -12,6 +12,7 @@ import CompetencyDiagnosisPanel from './CompetencyDiagnosisPanel';
 import ErrorMapPanel from './ErrorMapPanel';
 import QualityPanel from './QualityPanel';
 import IssuedPapersPanel from './IssuedPapersPanel';
+import {listPapers} from './papers-api';
 import {resultsFilename,resultsWorkbook} from './results-export';
 import {downloadXlsx} from './xlsx';
 import type {StoredAssessmentDraft} from './draft-api';
@@ -32,8 +33,8 @@ function rowsFromDetail(d:ApplicationDetail):Row[]{
 
 /** Aplicação de caderno validado e lançamento de respostas. O servidor corrige. */
 /** Sem draftId: modo leitura de cartões, para qualquer professor do curso (aplicações abertas; sem gabarito no navegador). */
-export default function ApplicationPanel({institutionId,courseId,discipline,draftId,onClose,courseName='',institutionName=''}:{
- institutionId:string;courseId:string;discipline:string;draftId?:string;onClose:()=>void;courseName?:string;institutionName?:string;
+export default function ApplicationPanel({institutionId,courseId,discipline,draftId,initialApplicationId,onClose,courseName='',institutionName=''}:{
+ institutionId:string;courseId:string;discipline:string;draftId?:string;initialApplicationId?:string;onClose:()=>void;courseName?:string;institutionName?:string;
 }){
  const readerMode=!draftId;
  const [draft,setDraft]=useState<StoredAssessmentDraft|null>(null);
@@ -42,6 +43,7 @@ export default function ApplicationPanel({institutionId,courseId,discipline,draf
  const [title,setTitle]=useState('');
  const [apps,setApps]=useState<ApplicationSummary[]>([]);
  const [detail,setDetail]=useState<ApplicationDetail|null>(null);
+ const [stage,setStage]=useState<'print'|'correct'|'results'>('print');
  const [rows,setRows]=useState<Row[]>([]);
  const [msg,setMsg]=useState('');const [errs,setErrs]=useState<string[]>([]);
  const [busy,setBusy]=useState(false);
@@ -57,24 +59,41 @@ export default function ApplicationPanel({institutionId,courseId,discipline,draf
   const list=await listApplications(institutionId,courseId,draftId);
   setApps(draftId?list:list.filter(a=>a.status==='open'));
  },[institutionId,courseId,draftId]);
+ const open=useCallback(async(id:string,newApplication=false)=>{
+  setBusy(true);setErrs([]);setMsg('');
+  try{const d=await getApplication(institutionId,courseId,id);
+   if(readerMode)setQuestions(readerQuestions(d));
+   setTitle(d.title||'Avaliação');setRevision(d.revision);
+   const issued = d.status==='open' && !readerMode && d.canManage!==false && !newApplication
+    ? await listPapers(institutionId,courseId,id).catch(()=>null) : null;
+   setStage(d.status==='closed'?'results':readerMode||d.canManage===false||issued?.length?'correct':'print');
+   setDetail(d);setRows(rowsFromDetail(d));setShowAnalysis(false);setShowMastery(false);setShowErrors(false);setShowQuality(false);}
+  catch(e){setMsg(e instanceof Error?e.message:'Aplicação indisponível.');}
+  finally{setBusy(false);}
+ },[institutionId,courseId,readerMode]);
  useEffect(()=>{
   let live=true;
   void (async()=>{
    setBusy(true);
    try{
-    if(!draftId){setTitle('Leitura de cartões');await refreshList();return;}
+    if(!draftId){
+     if(initialApplicationId)await open(initialApplicationId);
+     else{setTitle('Leitura de cartões');await refreshList();}
+     return;
+    }
     const found=await loadAssessmentDraft({institutionId,courseId,disciplineId:discipline,draftId});
     if(!found.ok)throw new Error(found.error.message);
     if(found.draft.status!=='validated')throw new Error('Somente caderno validado pelo colegiado pode ser aplicado.');
     if(!live)return;
     setQuestions(snapshotQuestions(found.draft.snapshot.questions));setRevision(found.draft.revision);setDraft(found.draft);
     setTitle(found.draft.snapshot.meta?.title||'Avaliação');
-    await refreshList();
+    if(initialApplicationId)await open(initialApplicationId);
+    else await refreshList();
    }catch(e){if(live)setMsg(e instanceof Error?e.message:'Não foi possível abrir o caderno.');}
    finally{if(live)setBusy(false);}
   })();
   return()=>{live=false;};
- },[institutionId,courseId,discipline,draftId,refreshList]);
+ },[institutionId,courseId,discipline,draftId,initialApplicationId,open,refreshList]);
 
  const maxVariants=questions?maxDistinctVariants(questions as unknown as QuestionDraft[],mode):1;
  const preview=useMemo(()=>{
@@ -82,14 +101,6 @@ export default function ApplicationPanel({institutionId,courseId,discipline,draf
   try{const map=buildVariantMap(questions,count,mode);return {map,key:answerKeyByVariant(map,questions)};}catch{return null;}
  },[questions,count,mode,maxVariants]);
 
- const open=async(id:string)=>{
-  setBusy(true);setErrs([]);setMsg('');
-  try{const d=await getApplication(institutionId,courseId,id);
-   if(readerMode){setQuestions(readerQuestions(d));setTitle(d.title||'Avaliação');setRevision(d.revision);}
-   setDetail(d);setRows(rowsFromDetail(d));setShowAnalysis(false);setShowMastery(false);setShowErrors(false);setShowQuality(false);}
-  catch(e){setMsg(e instanceof Error?e.message:'Aplicação indisponível.');}
-  finally{setBusy(false);}
- };
  const create=async()=>{
   if(!questions||!preview){setErrs(['Ajuste a quantidade de versões.']);return;}
   if(!draftId)return;
@@ -97,8 +108,8 @@ export default function ApplicationPanel({institutionId,courseId,discipline,draf
   setBusy(true);setErrs([]);
   try{
    const out=await createApplication(institutionId,courseId,{draftId,revision,classLabel:classLabel.trim(),appliedOn,variantCount:count,variantMap:preview.map});
-   await refreshList();await open(out.id);
-   setMsg('Aplicação registrada. Lance as respostas na ordem do cartão de cada versão.');
+   await refreshList();await open(out.id,true);
+   setMsg('Aplicação registrada. Importe a lista de alunos para emitir os cadernos.');
   }catch(e){setErrs([e instanceof Error?e.message:'Falha ao registrar a aplicação.']);}
   finally{setBusy(false);}
  };
@@ -201,10 +212,10 @@ export default function ApplicationPanel({institutionId,courseId,discipline,draf
 
  return <section aria-label="Aplicação e lançamento de respostas" style={{background:'#fff',border:'1px solid '+line,borderRadius:14,padding:18,marginBottom:16}}>
   <div style={{display:'flex',justifyContent:'space-between',gap:10,flexWrap:'wrap',alignItems:'center'}}>
-   <div><h3 style={{margin:'0 0 4px'}}>Aplicação e respostas · {title}</h3>
+   <div><h3 style={{margin:'0 0 4px'}}>{title}</h3>
     <p style={{margin:0,fontSize:13,color:'#41566F'}}>{readerMode&&!detail?'Aplicações abertas do curso. Qualquer professor com vínculo ativo no curso lê e lança os cartões; o gabarito fica no servidor.'
-     :'Caderno validado, versão '+revision+'. A correção das objetivas é feita no servidor pelo gabarito validado.'}</p></div>
-   <button type="button" style={btn(false)} onClick={onClose}>Fechar</button>
+     :revision?'Caderno validado · versão '+revision:''}</p></div>
+   <button type="button" style={btn(false)} onClick={onClose}>← Minhas avaliações</button>
   </div>
   {msg&&<p role="status" style={{fontSize:13,background:'#F5F9FF',padding:'8px 12px',borderRadius:8}}>{msg}</p>}
   {errs.length>0&&<div role="alert" style={{background:'#FFF0F0',padding:12,borderRadius:9,color:'#982F2F',fontSize:13}}><ul style={{margin:0}}>{errs.map((e,i)=><li key={i}>{e}</li>)}</ul></div>}
@@ -214,7 +225,7 @@ export default function ApplicationPanel({institutionId,courseId,discipline,draf
    {apps.length>0&&<><h4>Aplicações registradas</h4><ul style={{listStyle:'none',padding:0,display:'grid',gap:8}}>
     {apps.map(a=><li key={a.id} style={{border:'1px solid '+line,borderRadius:9,padding:'10px 12px',display:'flex',justifyContent:'space-between',gap:10,flexWrap:'wrap',alignItems:'center'}}>
      <span>{readerMode&&<><strong>{a.title}</strong> · {a.discipline} · </>}<strong>{a.classLabel}</strong> · {new Date(a.appliedOn+'T12:00:00').toLocaleDateString('pt-BR')} · {a.variantCount} versão(ões) · {a.sheets} folha(s){a.status==='closed'?' · encerrada':''}</span>
-     <button type="button" style={btn(true)} disabled={busy} onClick={()=>void open(a.id)}>{readerMode?'Ler cartões':'Abrir lançamentos'}</button>
+     <button type="button" style={btn(true)} disabled={busy} onClick={()=>void open(a.id)}>{a.status==='closed'?'Ver resultados':readerMode?'Corrigir cartões':'Abrir aplicação'}</button>
     </li>)}</ul></>}
    {!readerMode&&<fieldset style={{border:'1px solid '+line,borderRadius:10,padding:12,marginTop:12}}>
     <legend style={{fontWeight:700}}>Registrar nova aplicação</legend>
@@ -226,28 +237,35 @@ export default function ApplicationPanel({institutionId,courseId,discipline,draf
      <label style={{fontSize:13,fontWeight:600}}>Embaralhamento<select style={input} value={mode} onChange={e=>setMode(e.target.value as ShuffleMode)}>
       <option value="ambos">Questões e alternativas</option><option value="questoes">Só questões</option><option value="alternativas">Só alternativas</option></select></label>
     </div>
-    <p style={{fontSize:12,color:'#7A4B00'}}>Use exatamente a quantidade de versões e o embaralhamento usados na impressão. Confira o gabarito abaixo com o gabarito impresso antes de registrar.</p>
+    <p style={{fontSize:13}}>Depois de registrar a turma, você poderá importar os alunos e gerar os cadernos.</p>
     {count>maxVariants&&<p role="alert" style={{fontSize:13,color:'#982F2F'}}>Este caderno admite no máximo {maxVariants} versão(ões) distintas nesse modo.</p>}
-    {preview&&<table style={{fontSize:13,borderCollapse:'collapse'}}><tbody>
+    {preview&&<details><summary>Conferir gabarito por versão</summary><table style={{fontSize:13,borderCollapse:'collapse'}}><tbody>
      {Object.entries(preview.key).map(([v,k])=><tr key={v}><th style={{textAlign:'left',padding:'2px 10px 2px 0'}}>Versão {v}</th>
       <td style={{fontFamily:'monospace',letterSpacing:2}}>{k||'(sem objetivas)'}</td></tr>)}
-    </tbody></table>}
-    <button type="button" style={{...btn(true),marginTop:10}} disabled={busy||!preview} onClick={()=>void create()}>Registrar aplicação</button>
+    </tbody></table></details>}
+    <button type="button" style={{...btn(true),marginTop:10}} disabled={busy||!preview} onClick={()=>void create()}>Registrar aplicação e importar alunos</button>
    </fieldset>}
   </>}
 
   {detail&&questions&&<div>
-   <p style={{fontSize:13}}><strong>{detail.classLabel}</strong> · {new Date(detail.appliedOn+'T12:00:00').toLocaleDateString('pt-BR')} · {detail.variantCount} versão(ões) · {detail.sheets.length} folha(s)
-    {mean!==null&&<> · média {mean.toFixed(2)} de {Number(detail.sheets[0]?.max??0).toFixed(2)}</>}{!editable&&' · encerrada'}</p>
+   <p style={{fontSize:13}}>{courseName&&<>{courseName} · </>}<strong>{detail.classLabel}</strong> · {new Date(detail.appliedOn+'T12:00:00').toLocaleDateString('pt-BR')} · {detail.variantCount} versão(ões) · {detail.sheets.length} folha(s)
+    {mean!==null&&<> · média {mean.toFixed(2)} de {Number(scored[0]?.max??0).toFixed(2)}</>} · <strong>{editable?'Em aberto':'Encerrada'}</strong></p>
+   <div className="avalia-view-nav" role="group" aria-label="Etapas da aplicação">
+    {editable&&draft&&canManage&&<button type="button" style={btn(stage==='print')} aria-pressed={stage==='print'} onClick={()=>setStage('print')}>Imprimir cadernos</button>}
+    {editable&&<button type="button" style={btn(stage==='correct')} aria-pressed={stage==='correct'} onClick={()=>setStage('correct')}>Corrigir cartões</button>}
+    {canManage&&<button type="button" style={btn(stage==='results')} aria-pressed={stage==='results'} onClick={()=>setStage('results')}>Ver resultados</button>}
+   </div>
    {!canManage&&<p role="note" style={{fontSize:12,color:'#7A4B00',background:'#FFF7E6',padding:'6px 10px',borderRadius:8}}>Você lê e lança os cartões desta aplicação. Emitir ou anular cadernos, excluir folhas, encerrar e as análises ficam com o autor e a coordenação.</p>}
    {(draft||readerMode)&&<IssuedPapersPanel key={detail.id} institutionId={institutionId} courseId={courseId} discipline={rosterDiscipline}
-     courseName={courseName} institutionName={institutionName||'Instituição'} detail={detail} draft={draft} canManage={canManage}
+     courseName={courseName} institutionName={institutionName||'Instituição'} detail={detail} draft={draft} canManage={canManage} stage={stage}
      onSaved={async()=>{const d=await getApplication(institutionId,courseId,detail.id);setDetail(d);setRows(rowsFromDetail(d));await refreshList();}}/>}
+   {stage==='correct'&&editable&&<details>
+    <summary>Outras formas de lançar respostas</summary>
    <p style={{fontSize:12,color:'#41566F'}}>Digite as letras na ordem do cartão da versão do aluno (ex.: ABDCA). Use "-" para branco e "*" para dupla marcação. Planilha: colunas Aluno, Versão, Respostas (ou Q1, Q2…) e D&lt;n&gt; para as notas das discursivas pelo número impresso.</p>
    {editable&&<div style={{display:'flex',gap:8,flexWrap:'wrap',margin:'8px 0'}}>
     <button type="button" style={btn(false)} disabled={busy} onClick={()=>void loadRoster()}>Carregar alunos do período</button>
     <button type="button" style={btn(false)} disabled={busy} onClick={()=>setRows(all=>[...all,{key:'man-'+crypto.randomUUID(),label:'',variant:'A',seq:'',disc:{},dirty:true}])}>Adicionar folha</button>
-    <button type="button" style={btn(false)} disabled={busy} onClick={()=>file.current?.click()}>Importar planilha (.xlsx ou .csv)</button>
+    <button type="button" style={btn(false)} disabled={busy} onClick={()=>file.current?.click()}>Importar planilha de respostas (.xlsx ou .csv)</button>
     <input hidden ref={file} type="file" accept=".xlsx,.csv" aria-label="Planilha de respostas" onChange={e=>{const f=e.currentTarget.files?.[0];e.currentTarget.value='';if(f)void importFile(f);}}/>
    </div>}
    <div style={{overflowX:'auto'}}>
@@ -277,9 +295,19 @@ export default function ApplicationPanel({institutionId,courseId,discipline,draf
    </div>
    <p style={{fontSize:12,color:'#64748b'}}>Legenda: ✓ acerto · ✗ erro · – branco · * dupla marcação · ● discursiva com nota · ? discursiva sem nota. A ordem segue o número impresso na versão do aluno.</p>
    <div style={{display:'flex',gap:8,flexWrap:'wrap'}}>
-    <button type="button" style={btn(false)} onClick={()=>{setDetail(null);setRows([]);setMsg('');setErrs([]);}}>← Aplicações</button>
     {editable&&<button type="button" style={btn(true)} disabled={busy||!rows.some(r=>r.dirty)} onClick={()=>void save()}>Salvar lançamentos</button>}
-    {editable&&canManage&&<button type="button" style={btn(false)} disabled={busy} onClick={()=>void close()}>Encerrar aplicação</button>}
+   </div>
+   </details>}
+   {stage==='results'&&canManage&&<div style={{marginTop:12}}>
+    <h4>Resultados da aplicação</h4>
+    {scored.length===0?<p>Nenhuma resposta corrigida nesta aplicação.</p>:<div style={{overflowX:'auto'}}>
+     <table style={{width:'100%',textAlign:'left',fontSize:13}}>
+      <thead><tr><th>Aluno</th><th>Versão</th><th>Nota</th></tr></thead>
+      <tbody>{scored.map(sheet=><tr key={sheet.id}><td>{sheet.label}</td><td>{sheet.variant}</td>
+       <td>{Number(sheet.total).toLocaleString('pt-BR')} / {Number(sheet.max).toLocaleString('pt-BR')}</td></tr>)}</tbody>
+     </table>
+    </div>}
+    <div className="avalia-view-nav">
     <button type="button" style={btn(false)} disabled={busy||!detail.sheets.some(s=>s.items)||rows.some(r=>r.dirty)}
      title={rows.some(r=>r.dirty)?'Salve os lançamentos antes de baixar.':undefined}
      onClick={()=>{downloadXlsx(resultsWorkbook(detail),resultsFilename(detail));setMsg('Planilha de resultados gerada a partir da correção do servidor.'+(editable?' A aplicação ainda está aberta: novos lançamentos mudam os resultados.':''));}}>
@@ -300,6 +328,11 @@ export default function ApplicationPanel({institutionId,courseId,discipline,draf
    {showMastery&&<CompetencyDiagnosisPanel key={'m'+detail.id+':'+detail.sheets.length} institutionId={institutionId} courseId={courseId}
      scope={{applicationId:detail.id}} title={'Domínio por competência · '+detail.classLabel}/>}
    {showAnalysis&&<ItemAnalysisPanel key={detail.id+':'+detail.sheets.length+':'+detail.status} institutionId={institutionId} courseId={courseId} applicationId={detail.id}/>}
+   </div>}
+   <div className="avalia-view-nav" style={{marginTop:12}}>
+    {!initialApplicationId&&<button type="button" style={btn(false)} onClick={()=>{setDetail(null);setRows([]);setMsg('');setErrs([]);}}>← Aplicações</button>}
+    {editable&&canManage&&stage==='results'&&<button type="button" style={btn(false)} disabled={busy||rows.some(r=>r.dirty)} onClick={()=>void close()}>Encerrar aplicação</button>}
+   </div>
   </div>}
  </section>;
 }

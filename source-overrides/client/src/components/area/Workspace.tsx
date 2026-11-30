@@ -97,7 +97,8 @@ import ModuleCatalogShowcase from "./ModuleCatalogShowcase";
 import IntegrationSettings from "./IntegrationSettings";
 import ModulePreview from "./ModulePreview";
 import { getActiveTabs, isTabActive, getModuleCatalog, findModuleByTab, type CatalogModule } from "@/lib/modules";
-import ManagementBIArea, { ModuleBIStrip } from "@/components/bi/ManagementBI";
+import ManagementBIArea, { ModuleBIPanel, ModuleBIStrip } from "@/components/bi/ManagementBI";
+import { MODULE_BY_TAB } from "@/lib/management-bi";
 import ModuleOffer from "./ModuleOffer";
 import CourseStaffFunctions from "./CourseStaffFunctions";
 import { myCourseFunctions, tabsForCourseFunctions, type MyCourseFunction } from "@/lib/course-staff-api";
@@ -635,7 +636,7 @@ export default function Workspace({
         description={portalModulePresentation(tab, activeMacro).description ?? TAB_DETAILS[tab]?.description} />
       {!['extensao','tcc','estagio','equipe'].includes(tab) && <PortalInvitations key={`${id}:${tab}`} institutionId={String(id)} role={role} module={tab} courses={data.courses.map(c=>({id:String(c.id),name:String(c.display_name??c.name)}))} />}
       <div className="portal-module-content">
-      {tab !== "bi-gestao" && <ModuleBIStrip key={`bi:${id}:${tab}`} tab={tab} institutionId={String(id)} />}
+      {tab !== "bi-gestao" && tab !== "avalia360" && <ModuleBIStrip key={`bi:${id}:${tab}`} tab={tab} institutionId={String(id)} />}
       {tab === 'base' && <InstitutionAddress institutionId={id} manage={role==='master'}/>}
       {error && <p role="alert" className="area-error">{error}</p>}
       {MODULE_HELP.some(item=>item.key===tab) && <div className="vx-module-help"><span>Como usar esta área</span><ContextHelp title={TABS.find(([key])=>key===tab)?.[1] || "Módulo"} text={MODULE_HELP.find(item=>item.key===tab)?.text} /></div>}
@@ -651,6 +652,7 @@ export default function Workspace({
       ) : tab === "avalia360" ? (
         role && allowedTabs.includes("avalia360") && instTier==="superior"
           ? <Avalia360AcademicEntry key={String(id)} institutionId={String(id)} institutionName={String(institution.name??'')}
+            moduleBI={<ModuleBIPanel module={MODULE_BY_TAB.avalia360} institutionId={String(id)} />}
             courses={data.courses.map(course => ({ id: String(course.id), name: String(course.display_name ?? course.name) }))} />
           : <p role="alert">Acesso restrito aos perfis acadêmicos autorizados.</p>
       ) : tab === "discursiva" ? (

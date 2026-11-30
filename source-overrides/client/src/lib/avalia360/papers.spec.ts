@@ -6,6 +6,7 @@ import {assignVariants,normalizeScannedCode} from './papers-api';
 import {matchingShuffleMode} from './IssuedPapersPanel';
 import {buildVariantMap,snapshotQuestions} from './answer-entry';
 import {buildIndividualizedPdf,registeredIssues} from './individualized-pdf';
+import {readClassRosterFile} from './class-roster-spreadsheet';
 import type {QuestionDraft} from './question-draft';
 import type {StoredAssessmentDraft} from './draft-api';
 
@@ -47,6 +48,22 @@ describe('cadernos com QR registrado',()=>{
   for(let y=0;y<n;y++)for(let x=0;x<n;x++)if(code.modules.get(x,y))
    for(let dy=0;dy<scale;dy++)for(let dx=0;dx<scale;dx++){const i=(((y+quiet)*scale+dy)*size+(x+quiet)*scale+dx)*4;rgba[i]=rgba[i+1]=rgba[i+2]=0;}
   expect(jsQR(rgba,size,size)?.data).toBe(qr);
+ });
+ it('leva a lista nominal importada ao PDF individual com versão e QR',async()=>{
+  const roster=await readClassRosterFile(new File(['Nome;Matrícula\nAna Lima;0001\nBruno Melo;\n'],'turma.csv'));
+  const assigned=assignVariants(roster,['A','B']);
+  // A resposta simulada usa o mesmo contrato retornado pelo registro no Supabase.
+  const issues=registeredIssues(assigned.map((student,index)=>({
+   paperId:'papel-'+index,label:student.name,enrollment:student.registration??null,variant:student.variant,
+   qr:qr.slice(0,-1)+index,shortCode:'ABCD234'+index,studentId:null,
+  })));
+  expect(issues.map(issue=>issue.student.name)).toEqual(['Ana Lima','Bruno Melo']);
+  expect(issues[0].student.registration).toBe('0001');
+  const bytes=await buildIndividualizedPdf({
+   institutionName:'Vértice',courseName:'Direito',discipline:'Civil',title:'AV1',
+   semester:'2027/1',classLabel:'3º',questions:qs,variantCount:2,shuffleMode:'ambos',
+  },issues);
+  expect((await PDFDocument.load(bytes)).getPageCount()).toBe(4);
  });
  it('o PDF registrado usa a versão atribuída pelo servidor e recusa versão inexistente',async()=>{
   const info={institutionName:'Vértice',courseName:'Direito',discipline:'Civil',title:'AV1',semester:'2027/1',classLabel:'3º',questions:qs,variantCount:2,shuffleMode:'ambos' as const};
