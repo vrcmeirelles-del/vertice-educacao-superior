@@ -228,6 +228,29 @@ export default function IssuedPapersPanel({institutionId,courseId,discipline,cou
   finally{setBusy(false);}
  };
 
+ const mismatchRegistration=stage==='print'&&editable&&canIssue&&errs.length===1
+  ? /^O nome da matrícula ([A-Za-z0-9][A-Za-z0-9./_-]{0,63}) difere da base\. Confira a planilha ou selecione o aluno pela busca\.$/.exec(errs[0])?.[1]
+  : undefined;
+ const mismatchStudent=mismatchRegistration?students.find(student=>
+  student.selected&&!student.id&&rosterKey(student)==='matricula:'+mismatchRegistration.toLowerCase()
+ ):undefined;
+ const useOfficialName=async(student:Student)=>{
+  setBusy(true);setMsg('');
+  try{
+   const roster=await loadAuthorizedClassRoster({institutionId,courseId,disciplineId:discipline,classLabel:detail.classLabel,forPrinting:true});
+   const key=rosterKey(student);
+   const matches=roster.students.filter(candidate=>rosterKey(candidate)===key);
+   if(matches.length!==1){
+    setMsg('A busca da turma não retornou um cadastro único para essa matrícula. Confira a planilha e o cadastro antes de emitir.');
+    return;
+   }
+   setStudents(all=>all.map(row=>rosterKey(row)===key?{...row,name:matches[0].name}:row));
+   setRosterConfirmed(false);
+   setErrs([]);
+   setMsg('Nome atualizado para esta impressão. Confira a lista, confirme os nomes e as matrículas e gere o PDF.');
+  }catch(e){setMsg(e instanceof Error?e.message:'Consulta à turma indisponível.');}
+  finally{setBusy(false);}
+ };
  const positions=current?objectivePositions(detail.variantMap,questions,current.variant):[];
  const check=current&&seq?parseAnswerString(seq,positions):{answers:{}};
  const pending=papers.filter(p=>!p.sheetId).length;
@@ -236,7 +259,9 @@ export default function IssuedPapersPanel({institutionId,courseId,discipline,cou
   <h4 style={{margin:'0 0 6px'}}>{stage==='print'?'Imprimir cadernos individuais':'Corrigir cartões'}</h4>
   {stage==='correct'&&<p style={{fontSize:13,margin:'0 0 8px'}}>{pending} de {papers.length} cartão(ões) com lançamento pendente.</p>}
   {msg&&<p role="status" style={{fontSize:13,background:'#F5F9FF',padding:'8px 12px',borderRadius:8}}>{msg}</p>}
-  {errs.length>0&&<div role="alert" style={{background:'#FFF0F0',padding:10,borderRadius:9,color:'#982F2F',fontSize:13}}><ul style={{margin:0}}>{errs.map((e,i)=><li key={i}>{e}</li>)}</ul></div>}
+  {errs.length>0&&<div role="alert" style={{background:'#FFF0F0',padding:10,borderRadius:9,color:'#982F2F',fontSize:13}}><ul style={{margin:0}}>{errs.map((e,i)=><li key={i}>{e}</li>)}</ul>
+   {mismatchStudent&&<button type="button" style={{...btn(false),marginTop:8}} disabled={busy} onClick={()=>void useOfficialName(mismatchStudent)}>Ignorar divergência e usar nome do cadastro</button>}
+  </div>}
   {stage==='print'&&canIssue&&!mode&&<p role="alert" style={{fontSize:13,color:'#982F2F'}}>O mapa de versões desta aplicação não corresponde a nenhum embaralhamento do caderno; a emissão com QR fica indisponível.</p>}
 
   {stage==='print'&&editable&&canIssue&&<div style={{display:'grid',gap:8,marginTop:8}}>
