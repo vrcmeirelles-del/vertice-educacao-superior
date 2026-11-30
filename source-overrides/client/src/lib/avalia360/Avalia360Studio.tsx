@@ -21,6 +21,8 @@ import SavedPreview from './SavedDraftPreview';
 import ChecklistPanel from './ChecklistPanel';
 import {ReviewHistory} from './CollegiateReviewPanel';
 import ApplicationPanel from './ApplicationPanel';
+import {listApplications,type ApplicationSummary} from './application-api';
+import type {ReactNode} from 'react';
 import CompetencyDiagnosisPanel from './CompetencyDiagnosisPanel';
 import {mergeIntoCatalog} from './competency-key';
 import {BLOOM_LABELS,classifyBloom} from './bloom';
@@ -40,6 +42,7 @@ export interface Avalia360StudioProps {
  /** No modo demonstração, o adaptador da prévia usa apenas dados locais. */
  previewMode?:boolean;
  institutionalPersistence?:boolean;
+ moduleBI?:ReactNode;
 }
 const blue='#164B92',light='#EFF5FC',line='#DCE7F4';
 const labelStyle={display:'grid',gap:5,fontWeight:600,fontSize:13} as const;
@@ -97,7 +100,7 @@ function fingerprintOf(v:{questions:QuestionDraft[];title:string;period:string;p
   questions:v.questions.map(q=>({...q,images:q.images.map(({file:_file,...meta})=>meta)}))});
 }
 const statusLabel={draft:'rascunho',submitted:'aguardava revisão anterior',validated:'validado',archived:'arquivado'} as const;
-export default function Avalia360Studio({institutionId,courses,institutionName,previewMode=false,institutionalPersistence=true}:Avalia360StudioProps){
+export default function Avalia360Studio({institutionId,courses,institutionName,previewMode=false,institutionalPersistence=true,moduleBI}:Avalia360StudioProps){
  const persistenceAvailable=previewMode||institutionalPersistence;
  const [courseId,setCourseId]=useState('');
  const [reviewPdfBusy,setReviewPdfBusy]=useState(false);
@@ -137,11 +140,29 @@ export default function Avalia360Studio({institutionId,courses,institutionName,p
  const [receipt,setReceipt]=useState<DraftReceipt|null>(null);
  const [loaded,setLoaded]=useState<StoredAssessmentDraft|null>(null);
  const [lookupId,setLookupId]=useState('');
+ const [listDiscipline,setListDiscipline]=useState('');
  const [drafts,setDrafts]=useState<DraftSummary[]|null>(null);
  const [savedFingerprint,setSavedFingerprint]=useState<string|null>(null);
  const [reviewEvents,setReviewEvents]=useState<ReviewEvent[]|null>(null);
  const [applying,setApplying]=useState<string|null>(null);
- const [readingCards,setReadingCards]=useState(false);
+ const [view,setView]=useState<'list'|'editor'|'bi'>(previewMode?'editor':'list');
+ const [selectedApplication,setSelectedApplication]=useState<ApplicationSummary|null>(null);
+ const [applications,setApplications]=useState<ApplicationSummary[]>([]);
+ const [applicationsError,setApplicationsError]=useState('');
+ const [applicationsLoading,setApplicationsLoading]=useState(false);
+ useEffect(()=>{
+  setApplications([]);
+  setApplicationsError('');
+  if(previewMode||!institutionalPersistence||!courseId||view!=='list'||applying||selectedApplication)return;
+  let active=true;
+  setApplicationsLoading(true);
+  void listApplications(institutionId,courseId).then(result=>{
+   if(active)setApplications(result);
+  }).catch(error=>{
+   if(active)setApplicationsError(error instanceof Error?error.message:'Não foi possível consultar as aplicações.');
+  }).finally(()=>{if(active)setApplicationsLoading(false);});
+  return()=>{active=false;};
+ },[institutionId,courseId,view,applying,selectedApplication,previewMode,institutionalPersistence]);
  const [diagnosisFor,setDiagnosisFor]=useState<string|null>(null);
  const [assembling,setAssembling]=useState(false);
  const [recoveryFor,setRecoveryFor]=useState<string|null>(null);
@@ -150,7 +171,7 @@ export default function Avalia360Studio({institutionId,courses,institutionName,p
  const [busy,setBusy]=useState(false);
  const [status,setStatus]=useState('');
  const uploads=useRef(new Map<string,ScopedImageReceipt>());
- useEffect(()=>{setReceipt(null);setLoaded(null);setQuestions([]);setInstructions('');setStep(1);setCurationHistory([]);setPreview(false);uploads.current.clear();setStatus('');setDrafts(null);setSavedFingerprint(null);setReviewEvents(null);setApplying(null);setReadingCards(false);setCurriculumSource(null);setCurriculumMessage('');setPedagogy(p=>({...p,competencies:[],topics:[],requiredCompetencyIds:[],requiredTopicIds:[],relations:[]}));},[institutionId,courseId]);
+ useEffect(()=>{setReceipt(null);setLoaded(null);setQuestions([]);setInstructions('');setStep(1);setCurationHistory([]);setPreview(false);uploads.current.clear();setStatus('');setDrafts(null);setSavedFingerprint(null);setReviewEvents(null);setApplying(null);setSelectedApplication(null);setCurriculumSource(null);setCurriculumMessage('');setPedagogy(p=>({...p,competencies:[],topics:[],requiredCompetencyIds:[],requiredTopicIds:[],relations:[]}));},[institutionId,courseId]);
  const update=useCallback((change:Partial<QuestionDraft>)=>{
   setQuestions(all=>all.map((q,i)=>i===activeIndex?{...q,...change}:q));
   setLoaded(null);
@@ -302,12 +323,12 @@ export default function Avalia360Studio({institutionId,courses,institutionName,p
   }catch(e){setStatus('Salvamento não concluído.');setErrors([e instanceof Error?e.message:'Falha ao conectar ao armazenamento privado.']);}
   finally{setBusy(false);}
  };
- const reopen=async(draftId?:string)=>{
+ const reopen=async(draftId?:string,scope=disciplineId)=>{
   const id=(draftId||receipt?.id||'').trim();
   if(!id){setErrors(['Informe o identificador do rascunho.']);return;}
-  if(!courseId||!disciplineId){setErrors(['Selecione curso e disciplina do rascunho.']);return;}
+  if(!courseId||!scope.trim()){setErrors(['Selecione curso e disciplina do rascunho.']);return;}
   setBusy(true);setErrors([]);setStatus(previewMode?'Consultando rascunho local…':'Reabrindo rascunho autorizado…');
-  const found=await loadAssessmentDraft({institutionId,courseId,disciplineId,draftId:id});
+  const found=await loadAssessmentDraft({institutionId,courseId,disciplineId:scope,draftId:id});
   if(found.ok){
    setLoaded(found.draft);
    setStatus(previewMode?'Rascunho local recuperado em modo de consulta.':'Rascunho recuperado do Supabase em modo de consulta.');
@@ -315,25 +336,28 @@ export default function Avalia360Studio({institutionId,courses,institutionName,p
   setBusy(false);
  };
  const listDrafts=async()=>{
-  if(!courseId||!disciplineId.trim()){setErrors(['Selecione curso e disciplina para listar os rascunhos.']);return;}
+  const scope=listDiscipline.trim();
+  if(!courseId||!scope){setErrors(['Selecione curso e disciplina para listar os rascunhos.']);return;}
   setBusy(true);setErrors([]);setStatus('Consultando rascunhos salvos…');
-  const found=await listAssessmentDrafts({institutionId,courseId,disciplineId});
+  const found=await listAssessmentDrafts({institutionId,courseId,disciplineId:scope});
   if(found.ok){setDrafts(found.drafts);setStatus(found.drafts.length?found.drafts.length+' rascunho(s) encontrado(s) nesta disciplina.':'Nenhum rascunho salvo nesta disciplina.');}
   else{setStatus('Não foi possível listar.');setErrors([found.error.message]);}
   setBusy(false);
  };
- const continueEditing=async(id:string)=>{
-  if(!courseId||!disciplineId){setErrors(['Selecione curso e disciplina do rascunho.']);return;}
+ const continueEditing=async(id:string,scope=disciplineId)=>{
+  if(!courseId||!scope.trim()){setErrors(['Selecione curso e disciplina do rascunho.']);return;}
   setBusy(true);setErrors([]);setStatus('Carregando rascunho para edição…');
-  const found=await loadAssessmentDraft({institutionId,courseId,disciplineId,draftId:id});
+  const found=await loadAssessmentDraft({institutionId,courseId,disciplineId:scope,draftId:id});
   if(!found.ok){setBusy(false);setStatus('Não foi possível reabrir.');setErrors([found.error.message]);return;}
+  setView('editor');
+  setDisciplineId(scope);
   if(found.draft.status!=='draft'&&found.draft.status!=='submitted'){
    setBusy(false);setLoaded(found.draft);setStatus('Caderno aberto em modo de consulta.');return;
   }
   let restored:Map<string,RestoredImage>|undefined;
   if(snapshotHasImages(found.draft.snapshot)){
    setStatus('Recuperando e conferindo as imagens do armazenamento privado…');
-   try{restored=await downloadDraftImages({institutionId,courseId,disciplineId,draftId:id});}
+   try{restored=await downloadDraftImages({institutionId,courseId,disciplineId:scope,draftId:id});}
    catch{
     setBusy(false);setLoaded(found.draft);
     setStatus('Caderno aberto em modo de consulta.');
@@ -361,7 +385,7 @@ export default function Avalia360Studio({institutionId,courses,institutionName,p
   uploads.current.clear();
   // Comprovantes recuperados: ao salvar, a imagem é reaproveitada sem novo envio.
   for(const r of rebuilt.receipts)uploads.current.set(r.localId,{file:r.file,receipt:r.receipt,
-   scopeKey:receiptScopeKey({institutionId,courseId,disciplineId,questionId:r.questionId})});
+   scopeKey:receiptScopeKey({institutionId,courseId,disciplineId:scope,questionId:r.questionId})});
   setQuestions(editable);setActiveIndex(0);
   setTitle(meta.title||'');setPeriod(meta.semester||'');setInstructions(meta.instructions||'');
   if(meta.teacherName)setEditedTeacherName(meta.teacherName);
@@ -378,11 +402,11 @@ export default function Avalia360Studio({institutionId,courses,institutionName,p
   setLoaded(null);setPreview(false);setStep(2);
   setStatus('Rascunho carregado na versão '+found.draft.revision+'. Ao salvar, será gravada a versão '+(found.draft.revision+1)+'.');
  };
- const deleteDraft=async(draftId:string)=>{
+ const deleteDraft=async(draftId:string,scope=disciplineId)=>{
   if(!window.confirm('Excluir permanentemente este rascunho? Esta ação não pode ser desfeita.'))return;
   setBusy(true);setErrors([]);setStatus('Excluindo rascunho…');
   try{
-   const {error}=await supabase.rpc('vertice_avalia_draft',{p_action:'delete',p_institution_id:institutionId,p_course_id:courseId,p_discipline:disciplineId,p_draft_id:draftId});
+   const {error}=await supabase.rpc('vertice_avalia_draft',{p_action:'delete',p_institution:institutionId,p_course:courseId,p_discipline:scope,p_payload:{id:draftId}});
    if(error)throw error;
    setDrafts(prev=>prev?.filter(d=>d.id!==draftId)??null);
    if(receipt?.id===draftId){setReceipt(null);setSavedFingerprint(null);setReviewEvents(null);setApplying(null);}
@@ -414,18 +438,116 @@ export default function Avalia360Studio({institutionId,courses,institutionName,p
    setReceipt(out);
    setDrafts(previous=>previous?.map(d=>d.id===out.id?{...d,status:out.status}:d)??null);
    setApplying(out.id);
-   setStatus('Versão '+out.revision+' validada pelo sistema. A aplicação está disponível para gerar o PDF com QR.');
+   setStatus('Caderno validado · versão '+out.revision+'.');
   }catch(e){setStatus('Validação não concluída.');setErrors([e instanceof Error?e.message:'Não foi possível validar o caderno.']);}
   finally{setBusy(false);}
  };
+ const closeApplicationView=()=>{
+  setApplying(null);setSelectedApplication(null);setView('list');setStatus('');setErrors([]);
+  if(disciplineId&&!listDiscipline)setListDiscipline(disciplineId);
+ };
  const btn=(primary:boolean)=>({padding:'10px 16px',borderRadius:9,border:'1px solid '+blue,
   background:primary?blue:'#fff',color:primary?'#fff':blue,fontWeight:700,cursor:'pointer'} as const);
+ if(!previewMode && courseId && (applying||selectedApplication)){
+  const application=selectedApplication;
+  return <section className="avalia-wizard">
+   <ApplicationPanel key={application?.id||applying} institutionId={institutionId} courseId={courseId}
+    discipline={application?.discipline||(view==='list'?listDiscipline.trim():disciplineId)}
+    draftId={applying||(application?.status==='open'&&application.canManage!==false?application.draftId:undefined)}
+    initialApplicationId={application?.id} onClose={closeApplicationView}
+    courseName={courses.find(c=>c.id===courseId)?.name||''} institutionName={institutionName}/>
+  </section>;
+ }
+ const hasUnsavedEdits=dirty&&Boolean(title.trim()||questions.length||instructions.trim());
+ const startNew=()=>{
+  if(hasUnsavedEdits&&!window.confirm('Iniciar uma nova avaliação e descartar as alterações que ainda não foram salvas?'))return;
+  setTitle('');setInstructions('');setEditedTeacherName(null);setQuestions([]);setActiveIndex(0);
+  setDisciplineId(listDiscipline.trim());setReceipt(null);setSavedFingerprint(null);setLoaded(null);
+  setPreview(false);setStep(1);setStatus('');setErrors([]);setReviewEvents(null);setCurriculumSource(null);
+  setCurriculumMessage('');setCurationHistory([]);uploads.current.clear();
+  setPurpose('formativa');setPedagogy({currentPeriod:1,targetDifficulty:3,purpose:'formativa',examFocus:'',
+   requiredCompetencyIds:[],requiredTopicIds:[],competencies:[],topics:[],relations:[]});
+  setView('editor');
+ };
+ const navigation=!previewMode&&<nav className="avalia-view-nav" aria-label="Navegação do Avalia 360°">
+  <button type="button" style={btn(view==='list')} aria-pressed={view==='list'} onClick={()=>{setView('list');setStatus('');setErrors([]);if(disciplineId&&!listDiscipline)setListDiscipline(disciplineId);}}>Minhas avaliações</button>
+  {moduleBI&&<button type="button" style={btn(view==='bi')} aria-pressed={view==='bi'} onClick={()=>setView('bi')}>BI do Avalia 360°</button>}
+ </nav>;
+ if(view==='bi')return <section className="avalia-wizard">{navigation}{moduleBI}</section>;
+ if(view==='list')return <section className="avalia-wizard" aria-label="Minhas avaliações">
+  {navigation}
+  <div style={cardStyle}>
+   <div className="avalia-view-nav avalia-list-heading">
+    <h2>Minhas avaliações</h2>
+    <div className="avalia-view-nav">
+     {hasUnsavedEdits&&<button type="button" style={btn(false)} disabled={busy} onClick={()=>setView('editor')}>Retomar edição atual</button>}
+     <button type="button" style={btn(true)} disabled={busy} onClick={startNew}>Nova avaliação</button>
+    </div>
+   </div>
+   <div className="avalia-list-filters">
+    <label style={labelStyle}>Curso
+     <select style={inputStyle} value={courseId} disabled={busy} onChange={e=>{
+      if(hasUnsavedEdits&&!window.confirm('Trocar de curso e descartar as alterações que ainda não foram salvas?'))return;
+      setTitle('');setDisciplineId('');setListDiscipline('');setEditedTeacherName(null);setCourseId(e.target.value);
+     }}>
+      <option value="">Selecione o curso</option>
+      {courses.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}
+     </select>
+    </label>
+    <label style={labelStyle}>Disciplina do caderno
+     <input style={inputStyle} value={listDiscipline} disabled={busy||!courseId}
+      onChange={e=>{setListDiscipline(e.target.value);setDrafts(null);setLoaded(null);setStatus('');setErrors([]);}} placeholder="Ex.: Direito Civil I"/>
+    </label>
+    <button type="button" style={btn(false)} disabled={busy||!courseId||!listDiscipline.trim()||!persistenceAvailable} onClick={()=>void listDrafts()}>Buscar cadernos salvos</button>
+   </div>
+   {status&&<p role="status">{status}</p>}
+   {errors.length>0&&<p role="alert" style={{color:'#982F2F'}}>{errors.join(' ')}</p>}
+   {drafts&&drafts.length>0&&<ul className="avalia-records" aria-label="Cadernos salvos">
+    {drafts.map(d=><li key={d.id}>
+     <span><strong>{d.title||'Avaliação sem título'}</strong><small>{d.semester} · v{d.revision} · {statusLabel[d.status]}</small></span>
+     <div className="avalia-view-nav">
+      {(d.status==='draft'||d.status==='submitted')&&<button type="button" style={btn(true)} disabled={busy} onClick={()=>{
+       if(hasUnsavedEdits&&d.id!==receipt?.id&&!window.confirm('Abrir este caderno e descartar as alterações que ainda não foram salvas?'))return;
+       if(hasUnsavedEdits&&d.id===receipt?.id){setView('editor');return;}
+       void continueEditing(d.id,listDiscipline.trim());
+      }}>Continuar edição</button>}
+      {d.status==='validated'&&<button type="button" style={btn(true)} disabled={busy} onClick={()=>setApplying(d.id)}>Registrar aplicação</button>}
+      <details><summary>Opções</summary>
+       <button type="button" style={btn(false)} disabled={busy} onClick={()=>void reopen(d.id,listDiscipline.trim())}>Consultar versão salva</button>
+       {d.status==='draft'&&<button type="button" style={btn(false)} disabled={busy} onClick={()=>void deleteDraft(d.id,listDiscipline.trim())}>Excluir rascunho</button>}
+      </details>
+     </div>
+    </li>)}
+   </ul>}
+   {courseId&&<section aria-label="Aplicações do curso">
+    <h3>Aplicações do curso</h3>
+    {applicationsLoading&&<p role="status">Carregando aplicações…</p>}
+    {applicationsError&&<p role="alert">{applicationsError}</p>}
+    {!applicationsLoading&&!applicationsError&&!applications.length&&<p>Nenhuma aplicação encontrada neste curso.</p>}
+    {applications.length>0&&<ul className="avalia-records">
+     {applications.map(a=><li key={a.id}>
+      <span><strong>{a.title||'Avaliação sem título'}</strong><small>{a.discipline} · {a.classLabel} · {new Date(a.appliedOn+'T12:00:00').toLocaleDateString('pt-BR')} · {a.status==='closed'?'Encerrada':'Em aberto'}</small></span>
+      <button type="button" style={btn(true)} onClick={()=>setSelectedApplication(a)}>{a.status==='closed'?'Ver resultados':a.canManage===false?'Corrigir cartões':'Abrir aplicação'}</button>
+     </li>)}
+    </ul>}
+   </section>}
+   {persistenceAvailable&&<details className="avalia-deep-options">
+    <summary>Consultar caderno por ID</summary>
+    <div className="avalia-view-nav" style={{marginTop:10}}>
+     <label style={labelStyle}>ID do caderno<input value={lookupId} onChange={e=>setLookupId(e.target.value)} style={inputStyle}/></label>
+     <button type="button" style={btn(false)} disabled={busy||!courseId||!listDiscipline.trim()||!lookupId.trim()}
+      onClick={()=>void reopen(lookupId,listDiscipline.trim())}>Consultar</button>
+    </div>
+   </details>}
+  </div>
+  {loaded&&<SavedPreview value={loaded}/>}
+ </section>;
  return <section aria-label="Estúdio de Avaliações 360" className="avalia-wizard">
+  {navigation}
   <header className="avalia-hero">
-    <div className="avalia-eyebrow">Vértice · Ensino Superior · Módulos Acadêmicos</div>
-    <h2>Crie sua avaliação com simplicidade</h2>
-    <p>Elabore questões com clareza e acompanhe o progresso. As configurações pedagógicas ficam à disposição quando você precisar.</p>
-   </header>
+   <h2>{title.trim()||'Nova avaliação'}</h2>
+   <p>{[courses.find(c=>c.id===courseId)?.name,disciplineId.trim(),receipt?.status&&statusLabel[receipt.status]].filter(Boolean).join(' · ')||'Preencha os dados da avaliação para começar.'}</p>
+  </header>
    <nav className="avalia-steps" aria-label="Etapas da avaliação">
     {([{n:1,label:'Preparar avaliação'},{n:2,label:'Elaborar questões'},{n:3,label:'Revisar e finalizar'}] as const).map(x=>
      <button key={x.n} type="button" className={'avalia-step'+(step===x.n?' active':step>x.n?' done':'')}
@@ -437,13 +559,6 @@ export default function Avalia360Studio({institutionId,courses,institutionName,p
      'Demonstração pública: dados somente neste navegador. Não use nomes reais de alunos nem materiais confidenciais.':
      persistenceAvailable?'Estúdio institucional: rascunhos, imagens e Banco de Questões são gravados no Supabase da Vértice, com acesso restrito à equipe autorizada do curso (MFA obrigatório). Gabaritos não aparecem no caderno do aluno.':
      'Estúdio institucional. Você pode elaborar e revisar nesta sessão. O salvamento institucional, a consulta de turmas e a emissão oficial aguardam habilitação no servidor. Ao sair da página, os dados desta sessão são descartados.'}</p>
-   {!previewMode&&institutionalPersistence&&<div style={{display:'flex',gap:8,alignItems:'center',flexWrap:'wrap',margin:'0 0 12px'}}>
-    <button type="button" style={btn(!readingCards)} disabled={!courseId} onClick={()=>setReadingCards(v=>!v)}>{readingCards?'Fechar leitura de cartões':'📷 Ler cartões de prova'}</button>
-    <small style={{color:'#41566F'}}>{courseId?'Para qualquer professor do curso: aplicações abertas, leitura do QR e das marcações, correção no servidor.':'Selecione o curso para ler cartões.'}</small>
-   </div>}
-   {!previewMode&&readingCards&&courseId&&<ApplicationPanel key={'leitura:'+courseId} institutionId={institutionId} courseId={courseId} discipline=""
-     onClose={()=>setReadingCards(false)} courseName={courses.find(c=>c.id===courseId)?.name||''} institutionName={institutionName}/>}
-
   {step===1&&<>
       <div style={cardStyle}>
    <h3 style={{margin:'0 0 14px'}}>Preparar avaliação</h3>
@@ -820,7 +935,9 @@ export default function Avalia360Studio({institutionId,courses,institutionName,p
    <h3 style={{marginTop:0}}>Revisar e finalizar</h3>
    <div style={{display:'flex',gap:9,flexWrap:'wrap',marginBottom:12}}>
     <button type="button" style={btn(true)} disabled={busy||!persistenceAvailable||locked} onClick={save}>{busy?'Processando…':previewMode?(receipt?'Atualizar demonstração local':'Guardar demonstração local'):(receipt?'Salvar nova versão':'💾 Salvar rascunho')}</button>
-    {!previewMode&&persistenceAvailable&&<button type="button" style={{...btn(true),background:'#0B7847',borderColor:'#0B7847'}} disabled={busy} onClick={()=>void validateAndApply()}>✅ Validar e liberar PDF com QR</button>}
+    {!previewMode&&persistenceAvailable&&(receipt?.status==='validated'
+     ? <button type="button" style={btn(true)} onClick={()=>setApplying(receipt.id)}>Registrar aplicação</button>
+     : <button type="button" style={{...btn(true),background:'#0B7847',borderColor:'#0B7847'}} disabled={busy} onClick={()=>void validateAndApply()}>Validar caderno</button>)}
     <button type="button" style={btn(false)} disabled={reviewPdfBusy} onClick={()=>void generateReviewPdf()}>
      {reviewPdfBusy?'Gerando…':'📄 Baixar prévia em PDF'}
     </button>
@@ -837,50 +954,14 @@ export default function Avalia360Studio({institutionId,courses,institutionName,p
     <strong>Corrija antes de salvar:</strong><ul>{errors.map((e,i)=><li key={i}>{e}</li>)}</ul>
    </div>}
    {status&&<p role="status" aria-live="polite">{status}</p>}
-   {receipt&&<p style={{color:blue,fontWeight:600,fontSize:13}}>ID do rascunho: {receipt.id} · revisão {receipt.revision}</p>}
+   {receipt&&<details><summary>Identificação da versão salva</summary>
+    <p style={{color:blue,fontSize:13}}>ID: {receipt.id} · revisão {receipt.revision}</p>
+   </details>}
   </div>
 
       {/* === BLOCO 2: Checklist técnico === */}
    <ChecklistPanel result={checklist}/>
 
-      {/* === BLOCO 3: Emissão e aplicação (só aparece quando relevante) === */}
-   {!previewMode&&persistenceAvailable&&receipt?.status==='validated'&&<div style={cardStyle}>
-    <h4 style={{margin:'0 0 6px'}}>📋 Aplicação e emissão de cadernos</h4>
-    <p style={{fontSize:13,margin:'0 0 8px'}}>Caderno validado. Registre a aplicação da turma e emita o PDF com QR.</p>
-    {applying!==receipt.id&&<button type="button" style={btn(true)} onClick={()=>setApplying(receipt.id)}>Abrir Aplicação e respostas</button>}
-   </div>}
-   {!previewMode&&applying&&courseId&&<ApplicationPanel key={applying} institutionId={institutionId} courseId={courseId} discipline={disciplineId}
-     draftId={applying} onClose={()=>setApplying(null)} courseName={courses.find(c=>c.id===courseId)?.name||''} institutionName={institutionName}/>}
-
-      {/* === BLOCO 4: Gestão de rascunhos (acordeão) === */}
-   {persistenceAvailable&&<details className="avalia-deep-options">
-    <summary>📁 Meus rascunhos e versões salvas</summary>
-    <div style={{marginTop:12}}>
-     <div style={{display:'flex',gap:8,alignItems:'end',flexWrap:'wrap',marginBottom:12}}>
-       <label style={{...labelStyle,flex:'1 1 230px'}}>Consultar rascunho por ID
-         <input value={lookupId} onChange={e=>setLookupId(e.target.value)} style={inputStyle}
-           placeholder="Cole o identificador do rascunho salvo"/>
-       </label>
-       <button type="button" style={btn(false)} disabled={busy||!lookupId.trim()}
-         onClick={()=>reopen(lookupId)}>Consultar</button>
-       {!previewMode&&<button type="button" style={btn(true)} disabled={busy||!courseId||!disciplineId.trim()}
-         onClick={()=>void listDrafts()}>Listar meus rascunhos</button>}
-     </div>
-     {!previewMode&&drafts&&drafts.length>0&&<ul aria-label="Rascunhos salvos" style={{listStyle:'none',padding:0,margin:0,display:'grid',gap:8}}>
-      {drafts.map(d=><li key={d.id} style={{border:'1px solid '+line,borderRadius:9,padding:'10px 12px',display:'flex',gap:10,alignItems:'center',flexWrap:'wrap',justifyContent:'space-between'}}>
-       <span><strong>{d.title}</strong> · {d.semester} · {d.questionCount} questão(ões) · v{d.revision} · {new Date(d.updatedAt).toLocaleString('pt-BR')}{d.status!=='draft'?' · '+d.status:''}</span>
-       <span style={{display:'flex',gap:6}}>
-        <button type="button" style={btn(false)} disabled={busy} onClick={()=>void reopen(d.id)}>Consultar</button>
-      {(d.status==='draft'||d.status==='submitted')&&<button type="button" style={btn(true)} disabled={busy} onClick={()=>void continueEditing(d.id)}>{d.status==='submitted'?'Retomar edição':'Continuar editando'}</button>}
-      {d.status==='validated'&&<button type="button" style={btn(true)} disabled={busy} onClick={()=>setApplying(d.id)}>Aplicar e lançar respostas</button>}
-      {d.status==='draft'&&<button type="button" style={{...btn(false),borderColor:'#B84A4A',color:'#9B3434'}} disabled={busy} onClick={()=>void deleteDraft(d.id)}>Excluir</button>}
-     </span>
-    </li>)}
-   </ul>}
-    </div>
-   </details>}
-
-      {/* === BLOCO 5: Prévia visual === */}
    {preview&&<section style={{background:light,padding:16,borderRadius:11}}>
     <h3 style={{textAlign:'center',margin:'0 0 4px'}}>{title||'Avaliação sem título'}</h3>
     <p style={{textAlign:'center',fontSize:13}}>{courses.find(c=>c.id===courseId)?.name||'Curso não selecionado'} · {disciplineId||'Disciplina'} · {period} · {purpose}</p>

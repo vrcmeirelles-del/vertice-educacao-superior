@@ -2,11 +2,10 @@ import {useCallback,useEffect,useMemo,useRef,useState} from 'react';
 import type {ApplicationDetail} from './application-api';
 import {buildVariantMap,discursivePositions,objectivePositions,parseAnswerString,readerQuestions,snapshotQuestions,type VariantMap} from './answer-entry';
 import {loadAuthorizedClassRoster} from './class-roster';
-import {readSheet} from 'read-excel-file/browser';
-import {parseClassRosterRows} from './class-roster-spreadsheet';
+import {readClassRosterFile,rosterNameKey} from './class-roster-spreadsheet';
 import {buildXlsx} from './xlsx';
 import {editableQuestionsFromSnapshot,type StoredAssessmentDraft} from './draft-api';
-import {buildIndividualizedPdf,downloadPdf,registeredIssues} from './individualized-pdf';
+import {buildIndividualizedPdf,downloadPdf,registeredIssues,validatePrintAssessment} from './individualized-pdf';
 import {downloadDraftImages} from './private-image-upload';
 import {assignVariants,issuePapers,listPapers,normalizeScannedCode,savePaperSheet,scanPaper,voidPaper,type IssuedPaper} from './papers-api';
 import type {ShuffleMode} from './exam-variants';
@@ -41,7 +40,7 @@ export function matchingShuffleMode(draft:StoredAssessmentDraft,detail:Pick<Appl
 }
 
 type Student={id?:string;name:string;registration?:string;verified?:boolean;selected:boolean};
-const rosterKey=(student:Student)=>student.registration?.trim().toLowerCase()||student.id||'';
+const rosterKey=(student:Student)=>student.registration ? 'matricula:'+student.registration.trim().toLowerCase() : student.id ? 'id:'+student.id : 'nome:'+rosterNameKey(student.name);
 function mergeRoster(current:Student[], incoming:Student[]){
  const rows=new Map(current.map(s=>[rosterKey(s),s]));
  for(const next of incoming){
@@ -59,9 +58,9 @@ function downloadRosterTemplate(){
 }
 /** Etapas 1 e 2: cadernos com QR registrado e lançamento pela leitura do QR. O servidor corrige. */
 /** Sem draft (professor que não é o autor): só leitura do QR e lançamento; emissão e anulação ficam com quem administra. */
-export default function IssuedPapersPanel({institutionId,courseId,discipline,courseName,institutionName,detail,draft,canManage=true,onSaved}:{
+export default function IssuedPapersPanel({institutionId,courseId,discipline,courseName,institutionName,detail,draft,canManage=true,stage,onSaved}:{
  institutionId:string;courseId:string;discipline:string;courseName:string;institutionName:string;
- detail:ApplicationDetail;draft:StoredAssessmentDraft|null;canManage?:boolean;onSaved:()=>Promise<void>;
+ detail:ApplicationDetail;draft:StoredAssessmentDraft|null;canManage?:boolean;stage:'print'|'correct'|'results';onSaved:()=>Promise<void>;
 }){
  const [papers,setPapers]=useState<IssuedPaper[]>([]);
  const [students,setStudents]=useState<Student[]>([]);
@@ -72,6 +71,9 @@ export default function IssuedPapersPanel({institutionId,courseId,discipline,cou
  const [seq,setSeq]=useState('');const [disc,setDisc]=useState<Record<string,string>>({});
  const [omrNotes,setOmrNotes]=useState<string[]>([]);
  const photoRef=useRef<CardPhoto|null>(null);
+ const [pendingPdf,setPendingPdf]=useState<{
+  assessment:Parameters<typeof buildIndividualizedPdf>[0];issues:ReturnType<typeof registeredIssues>
+ }|null>(null);
  const questions=useMemo(()=>draft?snapshotQuestions(draft.snapshot.questions):readerQuestions(detail),[draft,detail]);
  const mode=useMemo(()=>draft?matchingShuffleMode(draft,detail):null,[draft,detail]);
  const canIssue=Boolean(draft)&&canManage;
@@ -92,21 +94,35 @@ export default function IssuedPapersPanel({institutionId,courseId,discipline,cou
  };
  const importRoster=async(file:File)=>{
   setErrs([]);setMsg('');
-  if(!/\.xlsx$/i.test(file.name)||file.size>5*1024*1024){
-   setErrs(['Selecione uma planilha .xlsx de até 5 MB.']);return;
-  }
   setBusy(true);
   try{
-   const rows=parseClassRosterRows(await readSheet(file,1));
+   const rows = await readClassRosterFile(file);
    setStudents(all=>mergeRoster(all,rows.map(row=>({...row,selected:true}))));
    setRosterConfirmed(false);
    setMsg(rows.length+' linha(s) carregadas da planilha. Confira a relação antes de emitir.');
   }catch(error){setErrs([error instanceof Error?error.message:'Não foi possível abrir a planilha.']);}
   finally{setBusy(false);}
  };
+ const downloadIssued=async(batch:NonNullable<typeof pendingPdf>)=>{
+  setMsg('Gerando o PDF de '+batch.issues.length+' caderno(s)…');
+  const bytes=await buildIndividualizedPdf(batch.assessment,batch.issues);
+  downloadPdf(bytes,'Avalia360-'+detail.classLabel+'-cadernos-QR');
+  setPendingPdf(null);
+  await refresh().catch(()=>{});
+  setStudents(all=>all.map(student=>({...student,selected:false})));
+  setRosterConfirmed(false);setExtra('');
+  setMsg(batch.issues.length+' caderno(s) registrado(s) e PDF gerado. Abra Corrigir cartões para lançar as respostas.');
+ };
+ const retryPdf=async()=>{
+  if(!pendingPdf)return;
+  setBusy(true);setErrs([]);
+  try{await downloadIssued(pendingPdf);}
+  catch(error){setMsg('');setErrs([error instanceof Error?error.message:'Não foi possível gerar o PDF.']);}
+  finally{setBusy(false);}
+ };
  const issue=async()=>{
   setErrs([]);setMsg('');
-  if(!draft)return;
+  if(!draft||pendingPdf)return;
   if(!mode){setErrs(['O mapa de versões desta aplicação não corresponde a nenhum embaralhamento do caderno. Registre uma nova aplicação para imprimir cadernos com QR.']);return;}
   const labels=extra.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
 
@@ -116,11 +132,16 @@ export default function IssuedPapersPanel({institutionId,courseId,discipline,cou
    ...selected.map(s=>s.id?{studentId:s.id,registration:s.registration}:{label:s.name,registration:s.registration}),
    ...labels.map(label=>({label})),
   ];
+  const allNames = selected.map(s=>rosterNameKey(s.name)).concat(labels.map(rosterNameKey));
+  if(chosen.some(entry=>!entry.studentId&&!entry.registration&&entry.label&&
+     allNames.filter(name=>name===rosterNameKey(entry.label!)).length>1)){
+   setErrs(['Há identificações com o mesmo nome. Use matrículas distintas para emitir cadernos de homônimos.']);return;
+  }
   if(!chosen.length){setErrs(['Selecione alunos ou informe identificações.']);return;}
   if(chosen.length>120){setErrs(['Emita no máximo 120 cadernos por PDF.']);return;}
   const already=chosen.filter(c=>papers.some(p=>
    (c.studentId&&p.studentId===c.studentId)||(c.registration&&p.enrollment?.trim().toLowerCase()===c.registration.trim().toLowerCase())||
-   (!c.studentId&&!c.registration&&p.label.toLowerCase()===String(c.label).toLowerCase()))).length;
+   (!c.studentId&&!c.registration&&rosterNameKey(p.label)===rosterNameKey(c.label||'')))).length;
   if(already&&!window.confirm(already+' aluno(s) já têm caderno emitido. Reemitir anula o caderno anterior. Continuar?'))return;
   setBusy(true);
   try{
@@ -132,16 +153,17 @@ export default function IssuedPapersPanel({institutionId,courseId,discipline,cou
    if(!full)throw new Error('Não foi possível recuperar todas as imagens do caderno validado.');
    if(!sameMap(buildVariantMap(snapshotQuestions(draft.snapshot.questions),detail.variantCount,mode),detail.variantMap))
     throw new Error('O caderno não reproduz o mapa de versões da aplicação.');
+   const meta=draft.snapshot.meta??{};
+   const assessment={institutionName,courseName,discipline,title:meta.title||detail.title,teacherName:meta.teacherName,
+    instructions:meta.instructions,semester:meta.semester||'',classLabel:detail.classLabel,questions:full.questions,
+    variantCount:detail.variantCount,shuffleMode:mode};
+   const problems=validatePrintAssessment(assessment);
+   if(problems.length){setErrs(problems);setMsg('');return;}
    const codes=Object.keys(detail.variantMap).sort();
    const issued=await issuePapers(institutionId,courseId,detail.id,assignVariants(chosen,codes));
-   setMsg('Gerando o PDF de '+issued.length+' caderno(s)…');
-   const meta=draft.snapshot.meta??{};
-   const bytes=await buildIndividualizedPdf({institutionName,courseName,discipline,title:meta.title||detail.title,teacherName:meta.teacherName,
-    instructions:meta.instructions,semester:meta.semester||'',classLabel:detail.classLabel,questions:full.questions,
-    variantCount:detail.variantCount,shuffleMode:mode},registeredIssues(issued));
-   downloadPdf(bytes,'Avalia360-'+detail.classLabel+'-cadernos-QR');
-   await refresh();setStudents(all=>all.map(student=>({...student,selected:false})));setRosterConfirmed(false);setExtra('');
-   setMsg(issued.length+' caderno(s) registrado(s) e PDF gerado. Cada QR identifica aluno e versão na correção.');
+   const batch={assessment,issues:registeredIssues(issued)};
+   setPendingPdf(batch);
+   await downloadIssued(batch);
   }catch(e){setErrs([e instanceof Error?e.message:'Emissão não concluída.']);setMsg('');await refresh().catch(()=>{});}
   finally{setBusy(false);}
  };
@@ -209,28 +231,27 @@ export default function IssuedPapersPanel({institutionId,courseId,discipline,cou
  const positions=current?objectivePositions(detail.variantMap,questions,current.variant):[];
  const check=current&&seq?parseAnswerString(seq,positions):{answers:{}};
  const pending=papers.filter(p=>!p.sheetId).length;
+ if(stage==="results")return null;
  return <section aria-label="Cadernos com QR" style={{border:'1px solid '+line,borderRadius:12,padding:14,margin:'14px 0',background:'#FAFCFF'}}>
-  <h4 style={{margin:'0 0 6px'}}>Cadernos com QR registrado</h4>
-  <p style={{fontSize:12,color:'#41566F',margin:'0 0 8px'}}>Cada caderno recebe um QR único ligado ao aluno e à versão desta aplicação. Na correção, fotografe o cartão: o sistema lê o QR e as bolinhas por algoritmo (sem IA) e você confere antes de salvar. Aluno e versão vêm do servidor. Também é possível ler só o QR e digitar as marcações.</p>
+  <h4 style={{margin:'0 0 6px'}}>{stage==='print'?'Imprimir cadernos individuais':'Corrigir cartões'}</h4>
+  {stage==='correct'&&<p style={{fontSize:13,margin:'0 0 8px'}}>{pending} de {papers.length} cartão(ões) com lançamento pendente.</p>}
   {msg&&<p role="status" style={{fontSize:13,background:'#F5F9FF',padding:'8px 12px',borderRadius:8}}>{msg}</p>}
   {errs.length>0&&<div role="alert" style={{background:'#FFF0F0',padding:10,borderRadius:9,color:'#982F2F',fontSize:13}}><ul style={{margin:0}}>{errs.map((e,i)=><li key={i}>{e}</li>)}</ul></div>}
-  {canIssue&&!mode&&<p role="alert" style={{fontSize:13,color:'#982F2F'}}>O mapa de versões desta aplicação não corresponde a nenhum embaralhamento do caderno; a emissão com QR fica indisponível.</p>}
+  {stage==='print'&&canIssue&&!mode&&<p role="alert" style={{fontSize:13,color:'#982F2F'}}>O mapa de versões desta aplicação não corresponde a nenhum embaralhamento do caderno; a emissão com QR fica indisponível.</p>}
 
-  {editable&&canIssue&&<details style={{marginTop:8}}>
-   <summary style={{cursor:'pointer',fontWeight:700}}>1. Emitir cadernos com QR</summary>
-   <div style={{display:'grid',gap:8,marginTop:8}}>
+  {stage==='print'&&editable&&canIssue&&<div style={{display:'grid',gap:8,marginTop:8}}>
     <div style={{display:'flex',gap:8,flexWrap:'wrap'}}>
 
-     <button type="button" style={btn(false)} disabled={busy} onClick={()=>void loadRoster()}>Buscar alunos na base ({detail.classLabel})</button>
-     <button type="button" style={btn(false)} disabled={busy} onClick={downloadRosterTemplate}>Baixar modelo da lista</button>
-     <label style={btn(false)}>Importar lista da turma
-      <input type="file" accept=".xlsx" aria-label="Importar lista da turma em Excel" disabled={busy}
+     <label style={btn(true)}>Importar lista de alunos
+      <input type="file" accept=".xlsx,.csv" aria-label="Importar lista de alunos em Excel ou CSV" disabled={busy}
        style={{display:'block',fontSize:12,maxWidth:'100%'}} onChange={event=>{
         const file=event.currentTarget.files?.[0];event.currentTarget.value='';if(file)void importRoster(file);
        }}/>
      </label>
+     <button type="button" style={btn(false)} disabled={busy} onClick={()=>void loadRoster()}>Buscar alunos na base ({detail.classLabel})</button>
+     <button type="button" style={btn(false)} disabled={busy} onClick={downloadRosterTemplate}>Baixar modelo da lista</button>
     </div>
-    <p style={{fontSize:12,margin:0}}>Use Nome e Matrícula na primeira linha. Formate a matrícula como texto para manter zeros à esquerda.</p>
+    <p style={{fontSize:13,margin:0}}>Aceita Excel (.xlsx) e CSV com a coluna Nome ou Aluno. A matrícula é necessária para distinguir homônimos. No Excel, formate a matrícula como texto para preservar zeros à esquerda.</p>
     {students.length>0&&<>
      <p style={{fontSize:13,margin:0}}>{students.filter(s=>s.selected).length} aluno(s) selecionado(s) · até 120 por PDF</p>
      <div style={{display:'flex',gap:8,flexWrap:'wrap'}}>
@@ -250,26 +271,30 @@ export default function IssuedPapersPanel({institutionId,courseId,discipline,cou
       Conferi os nomes e as matrículas dos alunos selecionados.
      </label>
     </>}
-    <label style={{fontSize:13,fontWeight:600}}>Identificações livres (uma por linha, para quem não está no cadastro)
-     <textarea style={{...input,minHeight:60}} value={extra} onChange={e=>setExtra(e.target.value)} placeholder={'Ouvinte 01\nOuvinte 02'}/></label>
+    <details>
+     <summary>Digitar ou colar nomes</summary>
+     <label style={{fontSize:13,fontWeight:600}}>Um nome por linha
+      <textarea style={{...input,minHeight:60}} value={extra} onChange={e=>setExtra(e.target.value)} /></label>
+    </details>
     <p style={{fontSize:12,color:'#64748b',margin:0}}>As versões são distribuídas alternadamente ({Object.keys(detail.variantMap).sort().join(', ')}). O PDF usa o caderno validado desta aplicação (versão {detail.revision}).</p>
-    <button type="button" style={btn(true)} disabled={busy||!mode} onClick={()=>void issue()}>{busy?'Processando…':'Emitir e gerar PDF'}</button>
-   </div>
-  </details>}
+    {pendingPdf
+     ? <button type="button" style={btn(true)} disabled={busy} onClick={()=>void retryPdf()}>Tentar baixar os cadernos já emitidos</button>
+     : <button type="button" style={btn(true)} disabled={busy||!mode||(!extra.trim()&&!students.some(s=>s.selected))} onClick={()=>void issue()}>{busy?'Processando…':'Gerar PDF individualizado com QR'}</button>}
+   </div>}
 
-  <details style={{marginTop:8}} open={papers.length>0}>
-   <summary style={{cursor:'pointer',fontWeight:700}}>2. Ler QR e lançar respostas · {papers.length} caderno(s), {pending} sem lançamento</summary>
-   <div style={{display:'grid',gap:10,marginTop:8}}>
+  {stage==='correct'&&editable&&<div style={{display:'grid',gap:10,marginTop:8}}>
     <div style={{display:'flex',gap:8,flexWrap:'wrap',alignItems:'center'}}>
      <label style={{...btn(true),display:'inline-block'}}>📷 Fotografar cartão (leitura automática)
       <input hidden type="file" accept="image/*" capture="environment" disabled={busy||!editable}
        onChange={e=>{const f=e.currentTarget.files?.[0];e.currentTarget.value='';if(f)void fromCardPhoto(f);}}/></label>
      <small style={{color:'#64748b'}}>Lê o QR e as bolinhas pela foto. Marcações duvidosas ficam com "?" para você confirmar.</small>
     </div>
+    <details><summary>Ler ou digitar apenas o código QR</summary>
     <QrPaperScanner disabled={busy} onCode={code=>{
      // Código digitado após foto sem QR legível: mantém a foto para ler as bolinhas; QR lido pela câmera descarta a foto pendente.
      if(!/^[A-Z0-9]{8}$/.test(normalizeScannedCode(code)))photoRef.current=null;
      void openCode(code);}}/>
+    </details>
     {omrNotes.length>0&&<ul style={{fontSize:13,margin:0,background:'#FFFBEB',padding:'8px 12px 8px 26px',borderRadius:8}}>{omrNotes.map((n,i)=><li key={i}>{n}</li>)}</ul>}
     {current&&<div style={{border:'2px solid '+blue,borderRadius:10,padding:12,background:'#fff'}}>
      <strong>{current.label}</strong>{current.enrollment&&<> · {current.enrollment}</>} · versão <strong>{current.variant}</strong> · caderno {short(current.shortCode)}
@@ -289,14 +314,13 @@ export default function IssuedPapersPanel({institutionId,courseId,discipline,cou
      </div>
      {!editable&&<p style={{fontSize:12,color:'#64748b'}}>Aplicação encerrada: só consulta.</p>}
     </div>}
-    {papers.length>0&&<div style={{overflowX:'auto'}}><table style={{width:'100%',borderCollapse:'collapse',fontSize:13}}>
+   </div>}
+    {stage==='correct'&&papers.length>0&&<div style={{overflowX:'auto'}}><table style={{width:'100%',borderCollapse:'collapse',fontSize:13}}>
      <thead><tr style={{textAlign:'left',borderBottom:'2px solid '+line}}><th style={{padding:5}}>Aluno</th><th style={{padding:5}}>Versão</th><th style={{padding:5}}>Código</th><th style={{padding:5}}>Lançamento</th><th/></tr></thead>
      <tbody>{papers.map(p=><tr key={p.paperId} style={{borderBottom:'1px solid '+line}}>
       <td style={{padding:5}}>{p.label}</td><td style={{padding:5}}>{p.variant}</td><td style={{padding:5,fontFamily:'monospace'}}>{short(p.shortCode)}</td>
       <td style={{padding:5}}>{p.sheet?Number(p.sheet.total).toFixed(2)+' / '+Number(p.sheet.max).toFixed(2):'pendente'}</td>
       <td style={{padding:5}}>{editable&&canManage&&<button type="button" style={{...btn(false),padding:'3px 8px'}} disabled={busy} onClick={()=>void annul(p)}>Anular</button>}</td>
      </tr>)}</tbody></table></div>}
-   </div>
-  </details>
  </section>;
 }

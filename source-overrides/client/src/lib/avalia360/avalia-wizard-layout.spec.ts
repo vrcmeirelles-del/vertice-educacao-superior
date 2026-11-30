@@ -21,14 +21,14 @@ describe('fluxo visual docente Avalia 360°',()=>{
   ])expect(source).toContain(value);
  });
  it('encaminha a emissão institucional para a aplicação do caderno validado',()=>{
-  expect(source).toContain('Emissão nominal com QR registrado');
-  expect(source).toContain('Abrir Aplicação e respostas');
+  expect(source).toContain('Minhas avaliações');
+  expect(source).toContain('Registrar aplicação');
   expect(source).toContain("receipt?.status==='validated'");
   expect(source).toContain('{previewMode&&<ClassBatchPublisher previewMode={true}');
   expect(source).not.toContain('{persistenceAvailable&&<ClassBatchPublisher');
  });
  it('valida pelo sistema e libera a aplicação sem fila de aprovação',()=>{
-  expect(source).toContain('Validar e liberar PDF com QR');
+  expect(source).toContain('Validar caderno');
   expect(source).toContain('await releaseAssessment(institutionId,courseId,version)');
   expect(source).toContain('setApplying(out.id)');
   expect(source).not.toContain('Enviar para validação do colegiado');
