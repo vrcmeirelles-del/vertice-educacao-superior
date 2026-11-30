@@ -33,8 +33,8 @@ function rowsFromDetail(d:ApplicationDetail):Row[]{
 
 /** Aplicação de caderno validado e lançamento de respostas. O servidor corrige. */
 /** Sem draftId: modo leitura de cartões, para qualquer professor do curso (aplicações abertas; sem gabarito no navegador). */
-export default function ApplicationPanel({institutionId,courseId,discipline,draftId,initialApplicationId,onClose,courseName='',institutionName=''}:{
- institutionId:string;courseId:string;discipline:string;draftId?:string;initialApplicationId?:string;onClose:()=>void;courseName?:string;institutionName?:string;
+export default function ApplicationPanel({institutionId,courseId,discipline,draftId,initialApplicationId,initialStage,onClose,courseName='',institutionName=''}:{
+ institutionId:string;courseId:string;discipline:string;draftId?:string;initialApplicationId?:string;initialStage?:'print'|'correct';onClose:()=>void;courseName?:string;institutionName?:string;
 }){
  const readerMode=!draftId;
  const [draft,setDraft]=useState<StoredAssessmentDraft|null>(null);
@@ -64,13 +64,13 @@ export default function ApplicationPanel({institutionId,courseId,discipline,draf
   try{const d=await getApplication(institutionId,courseId,id);
    if(readerMode)setQuestions(readerQuestions(d));
    setTitle(d.title||'Avaliação');setRevision(d.revision);
-   const issued = d.status==='open' && !readerMode && d.canManage!==false && !newApplication
+   const issued = d.status==='open' && !readerMode && d.canManage!==false && !newApplication && !initialStage
     ? await listPapers(institutionId,courseId,id).catch(()=>null) : null;
-   setStage(d.status==='closed'?'results':readerMode||d.canManage===false||issued?.length?'correct':'print');
+   setStage(d.status==='closed'?'results':readerMode||d.canManage===false?'correct':initialStage??(issued?.length?'correct':'print'));
    setDetail(d);setRows(rowsFromDetail(d));setShowAnalysis(false);setShowMastery(false);setShowErrors(false);setShowQuality(false);}
   catch(e){setMsg(e instanceof Error?e.message:'Aplicação indisponível.');}
   finally{setBusy(false);}
- },[institutionId,courseId,readerMode]);
+ },[institutionId,courseId,readerMode,initialStage]);
  useEffect(()=>{
   let live=true;
   void (async()=>{

@@ -146,6 +146,7 @@ export default function Avalia360Studio({institutionId,courses,institutionName,p
  const [savedFingerprint,setSavedFingerprint]=useState<string|null>(null);
  const [reviewEvents,setReviewEvents]=useState<ReviewEvent[]|null>(null);
  const [applying,setApplying]=useState<string|null>(null);
+ const [task,setTask]=useState<'prepare'|'print'|'correct'>('prepare');
  const [view,setView]=useState<'list'|'editor'|'bi'>(previewMode?'editor':'list');
  const [selectedApplication,setSelectedApplication]=useState<ApplicationSummary|null>(null);
  const [applications,setApplications]=useState<ApplicationSummary[]>([]);
@@ -468,7 +469,7 @@ export default function Avalia360Studio({institutionId,courses,institutionName,p
    <ApplicationPanel key={application?.id||applying} institutionId={institutionId} courseId={courseId}
     discipline={application?.discipline||(view==='list'?listDiscipline.trim():disciplineId)}
     draftId={applying||(application?.status==='open'&&application.canManage!==false?application.draftId:undefined)}
-    initialApplicationId={application?.id} onClose={closeApplicationView}
+    initialStage={application&&task!=='prepare'?task:undefined} initialApplicationId={application?.id} onClose={closeApplicationView}
     courseName={courses.find(c=>c.id===courseId)?.name||''} institutionName={institutionName}/>
   </section>;
  }
@@ -488,18 +489,26 @@ export default function Avalia360Studio({institutionId,courses,institutionName,p
  };
  const navigation=!previewMode&&<nav className="avalia-view-nav" aria-label="Navegação do Avalia 360°">
   <button type="button" style={btn(view==='list')} aria-pressed={view==='list'} onClick={()=>{setView('list');setStatus('');setErrors([]);if(disciplineId&&!listDiscipline)setListDiscipline(disciplineId);}}>Minhas avaliações</button>
-  {moduleBI&&<button type="button" style={btn(view==='bi')} aria-pressed={view==='bi'} onClick={()=>setView('bi')}>BI do Avalia 360°</button>}
+  {moduleBI&&<details><summary>Mais opções</summary><button type="button" style={btn(view==='bi')} aria-pressed={view==='bi'} onClick={()=>setView('bi')}>BI do Avalia 360°</button></details>}
  </nav>;
  if(view==='bi')return <section className="avalia-wizard">{navigation}{moduleBI}</section>;
  if(view==='list')return <section className="avalia-wizard" aria-label="Minhas avaliações">
   {navigation}
   <div style={cardStyle}>
+   <h2>O que você quer fazer?</h2>
+   <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(100%, 190px),1fr))',gap:12}}>
+    {([['prepare','Preparar uma prova'],['print','Imprimir cadernos'],['correct','Corrigir provas']] as const).map(([key,label])=>
+     <button key={key} type="button" aria-pressed={task===key} style={{...btn(task===key),minHeight:54,fontSize:16}}
+      onClick={()=>setTask(key)}>{label}</button>)}
+   </div>
+  </div>
+  <div style={cardStyle}>
    <div className="avalia-view-nav avalia-list-heading">
-    <h2>Minhas avaliações</h2>
-    <div className="avalia-view-nav">
-     {hasUnsavedEdits&&<button type="button" style={btn(false)} disabled={busy} onClick={()=>setView('editor')}>Retomar edição atual</button>}
-     <button type="button" style={btn(true)} disabled={busy} onClick={startNew}>Nova avaliação</button>
-    </div>
+    <h2>{task==='prepare'?'Minhas avaliações':task==='print'?'1. Selecionar prova e turma':'Selecionar prova para corrigir'}</h2>
+    {task==='prepare'&&<div className="avalia-view-nav">
+     {hasUnsavedEdits&&<button type="button" style={btn(false)} disabled={busy} onClick={()=>setView('editor')}>Continuar de onde parei</button>}
+     <button type="button" style={btn(true)} disabled={busy} onClick={startNew}>Criar prova</button>
+    </div>}
    </div>
    <div className="avalia-list-filters">
     <label style={labelStyle}>Curso
@@ -511,24 +520,26 @@ export default function Avalia360Studio({institutionId,courses,institutionName,p
       {courses.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}
      </select>
     </label>
+    {task!=='correct'&&<>
     <label style={labelStyle}>Disciplina do caderno
      <input style={inputStyle} value={listDiscipline} disabled={busy||!courseId}
       onChange={e=>{setListDiscipline(e.target.value);setDrafts(null);setLoaded(null);setStatus('');setErrors([]);}} placeholder="Ex.: Direito Civil I"/>
     </label>
-    <button type="button" style={btn(false)} disabled={busy||!courseId||!listDiscipline.trim()||!persistenceAvailable} onClick={()=>void listDrafts()}>Buscar cadernos salvos</button>
+    <button type="button" style={btn(false)} disabled={busy||!courseId||!listDiscipline.trim()||!persistenceAvailable} onClick={()=>void listDrafts()}>Buscar provas salvas</button>
+    </>}
    </div>
    {status&&<p role="status">{status}</p>}
    {errors.length>0&&<p role="alert" style={{color:'#982F2F'}}>{errors.join(' ')}</p>}
-   {drafts&&drafts.length>0&&<ul className="avalia-records" aria-label="Cadernos salvos">
-    {drafts.map(d=><li key={d.id}>
+   {task!=='correct'&&drafts&&drafts.some(d=>task==='prepare'||d.status==='validated')&&<ul className="avalia-records" aria-label="Cadernos salvos">
+    {drafts.filter(d=>task==='prepare'||d.status==='validated').map(d=><li key={d.id}>
      <span><strong>{d.title||'Avaliação sem título'}</strong><small>{d.semester} · v{d.revision} · {statusLabel[d.status]}</small></span>
      <div className="avalia-view-nav">
       {(d.status==='draft'||d.status==='submitted')&&<button type="button" style={btn(true)} disabled={busy} onClick={()=>{
        if(hasUnsavedEdits&&d.id!==receipt?.id&&!window.confirm('Abrir este caderno e descartar as alterações que ainda não foram salvas?'))return;
        if(hasUnsavedEdits&&d.id===receipt?.id){setView('editor');return;}
        void continueEditing(d.id,listDiscipline.trim());
-      }}>Continuar edição</button>}
-      {d.status==='validated'&&<button type="button" style={btn(true)} disabled={busy} onClick={()=>setApplying(d.id)}>Registrar aplicação</button>}
+      }}>Continuar de onde parei</button>}
+      {d.status==='validated'&&<button type="button" style={btn(true)} disabled={busy} onClick={()=>setApplying(d.id)}>{task==='print'?'Informar turma para imprimir':'Registrar aplicação'}</button>}
       <details><summary>Opções</summary>
        <button type="button" style={btn(false)} disabled={busy} onClick={()=>void reopen(d.id,listDiscipline.trim())}>Consultar versão salva</button>
        {deleteButton(d.id,d.title)}
@@ -536,20 +547,22 @@ export default function Avalia360Studio({institutionId,courses,institutionName,p
      </div>
     </li>)}
    </ul>}
+   {!courseId&&task!=='prepare'&&<p>Selecione o curso para ver as provas disponíveis.</p>}
    {courseId&&<section aria-label="Aplicações do curso">
-    <h3>Aplicações do curso</h3>
+    <h3>{task==='prepare'?'Aplicações do curso':'Provas por turma'}</h3>
     {applicationsLoading&&<p role="status">Carregando aplicações…</p>}
     {applicationsError&&<p role="alert">{applicationsError}</p>}
-    {!applicationsLoading&&!applicationsError&&!applications.length&&<p>Nenhuma aplicação encontrada neste curso.</p>}
-    {applications.length>0&&<ul className="avalia-records">
-     {applications.map(a=><li key={a.id}>
+    {!applicationsLoading&&!applicationsError&&!applications.some(a=>task==='prepare'||(a.status==='open'&&(task==='correct'||a.canManage!==false)))&&
+     <p>{task==='print'?'Nenhuma prova com turma disponível para impressão. Busque uma prova validada para informar a turma.':'Nenhuma aplicação disponível neste curso.'}</p>}
+    <ul className="avalia-records">
+     {applications.filter(a=>task==='prepare'||(a.status==='open'&&(task==='correct'||a.canManage!==false))).map(a=><li key={a.id}>
       <span><strong>{a.title||'Avaliação sem título'}</strong><small>{a.discipline} · {a.classLabel} · {new Date(a.appliedOn+'T12:00:00').toLocaleDateString('pt-BR')} · {a.status==='closed'?'Encerrada':'Em aberto'}</small></span>
       <div className="avalia-view-nav">
-       <button type="button" style={btn(true)} disabled={busy} onClick={()=>setSelectedApplication(a)}>{a.status==='closed'?'Ver resultados':a.canManage===false?'Corrigir cartões':'Abrir aplicação'}</button>
+       <button type="button" style={btn(true)} disabled={busy} onClick={()=>setSelectedApplication(a)}>{task==='print'?'Imprimir cadernos':task==='correct'||a.canManage===false?'Corrigir provas':a.status==='closed'?'Ver resultados':'Abrir aplicação'}</button>
        {canDeleteAssessments&&<details><summary>Opções</summary>{deleteButton(a.draftId,a.title)}</details>}
       </div>
      </li>)}
-    </ul>}
+    </ul>
    </section>}
    {persistenceAvailable&&<details className="avalia-deep-options">
     <summary>Consultar caderno por ID</summary>
