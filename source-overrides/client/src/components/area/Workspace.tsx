@@ -652,6 +652,7 @@ export default function Workspace({
       ) : tab === "avalia360" ? (
         role && allowedTabs.includes("avalia360") && instTier==="superior"
           ? <Avalia360AcademicEntry key={String(id)} institutionId={String(id)} institutionName={String(institution.name??'')}
+            canDeleteAssessments={role === "master"}
             moduleBI={<ModuleBIPanel module={MODULE_BY_TAB.avalia360} institutionId={String(id)} />}
             courses={data.courses.map(course => ({ id: String(course.id), name: String(course.display_name ?? course.name) }))} />
           : <p role="alert">Acesso restrito aos perfis acadêmicos autorizados.</p>

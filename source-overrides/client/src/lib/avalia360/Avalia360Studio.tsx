@@ -43,6 +43,7 @@ export interface Avalia360StudioProps {
  previewMode?:boolean;
  institutionalPersistence?:boolean;
  moduleBI?:ReactNode;
+ canDeleteAssessments?:boolean;
 }
 const blue='#164B92',light='#EFF5FC',line='#DCE7F4';
 const labelStyle={display:'grid',gap:5,fontWeight:600,fontSize:13} as const;
@@ -100,7 +101,7 @@ function fingerprintOf(v:{questions:QuestionDraft[];title:string;period:string;p
   questions:v.questions.map(q=>({...q,images:q.images.map(({file:_file,...meta})=>meta)}))});
 }
 const statusLabel={draft:'rascunho',submitted:'aguardava revisão anterior',validated:'validado',archived:'arquivado'} as const;
-export default function Avalia360Studio({institutionId,courses,institutionName,previewMode=false,institutionalPersistence=true,moduleBI}:Avalia360StudioProps){
+export default function Avalia360Studio({institutionId,courses,institutionName,previewMode=false,institutionalPersistence=true,moduleBI,canDeleteAssessments=false}:Avalia360StudioProps){
  const persistenceAvailable=previewMode||institutionalPersistence;
  const [courseId,setCourseId]=useState('');
  const [reviewPdfBusy,setReviewPdfBusy]=useState(false);
@@ -402,17 +403,30 @@ export default function Avalia360Studio({institutionId,courses,institutionName,p
   setLoaded(null);setPreview(false);setStep(2);
   setStatus('Rascunho carregado na versão '+found.draft.revision+'. Ao salvar, será gravada a versão '+(found.draft.revision+1)+'.');
  };
- const deleteDraft=async(draftId:string,scope=disciplineId)=>{
-  if(!window.confirm('Excluir permanentemente este rascunho? Esta ação não pode ser desfeita.'))return;
-  setBusy(true);setErrors([]);setStatus('Excluindo rascunho…');
+ const deleteAssessment=async(draftId:string|null,title:string)=>{
+  if(!canDeleteAssessments||busy)return;
+  setBusy(true);setErrors([]);setStatus('');
+  const scope={p_institution:institutionId,p_draft:draftId};
   try{
-   const {error}=await supabase.rpc('vertice_avalia_draft',{p_action:'delete',p_institution:institutionId,p_course:courseId,p_discipline:scope,p_payload:{id:draftId}});
-   if(error)throw error;
-   setDrafts(prev=>prev?.filter(d=>d.id!==draftId)??null);
-   if(receipt?.id===draftId){setReceipt(null);setSavedFingerprint(null);setReviewEvents(null);setApplying(null);}
-   setStatus('Rascunho excluído.');
-  }catch(e){setStatus('Falha ao excluir.');setErrors([e instanceof Error?e.message:'Erro ao excluir o rascunho.']);}
-  finally{setBusy(false);}
+   const preview=await supabase.rpc('vertice_avalia_delete',{...scope,p_action:'preview'});
+   if(preview.error)throw new Error(preview.error.message);
+   const counts=preview.data as {token:string;assessments:number;applications:number;papers:number;sheets:number};
+   if(!counts.assessments){setStatus('Nenhuma avaliação para excluir nesta instituição.');return;}
+   const target=draftId?`a avaliação “${title}”`:`todas as ${counts.assessments} avaliações de ${institutionName||'esta instituição'}`;
+   if(!window.confirm(`Excluir permanentemente ${target}?\n\nAplicações: ${counts.applications} · Cadernos com QR: ${counts.papers} · Folhas de resposta: ${counts.sheets}. A exclusão invalida os QR e remove os resultados associados.`))return;
+   const deleted=await supabase.rpc('vertice_avalia_delete',{...scope,p_action:'delete',p_expected:counts.token});
+   if(deleted.error)throw new Error(deleted.error.message);
+   setDrafts(previous=>draftId?previous?.filter(d=>d.id!==draftId)??null:[]);
+   setApplications(previous=>draftId?previous.filter(a=>a.draftId!==draftId):[]);
+   if(!draftId||loaded?.id===draftId)setLoaded(null);
+   if(receipt&&(!draftId||receipt.id===draftId)){
+    setReceipt(null);setSavedFingerprint(null);setReviewEvents(null);setApplying(null);
+    setQuestions([]);setTitle('');setInstructions('');setPreview(false);setStep(1);uploads.current.clear();
+   }
+   setStatus(draftId?'Avaliação excluída.':`${counts.assessments} avaliações excluídas.`);
+  }catch(error){
+   setErrors([error instanceof Error?error.message:'Não foi possível excluir a avaliação.']);
+  }finally{setBusy(false);}
  };
  const checklist=useMemo(()=>checkAssessment(questions,{
   requiredCompetencyIds:pedagogy.requiredCompetencyIds,requiredTopicIds:pedagogy.requiredTopicIds,
@@ -458,6 +472,9 @@ export default function Avalia360Studio({institutionId,courses,institutionName,p
     courseName={courses.find(c=>c.id===courseId)?.name||''} institutionName={institutionName}/>
   </section>;
  }
+ const deleteButton=(draftId:string|null,title:string)=>canDeleteAssessments&&<button type="button"
+  style={{...btn(false),borderColor:'#b84a4a',color:'#982f2f'}} disabled={busy}
+  onClick={()=>void deleteAssessment(draftId,title)}>{draftId?'Excluir avaliação':'Excluir todas as avaliações'}</button>;
  const hasUnsavedEdits=dirty&&Boolean(title.trim()||questions.length||instructions.trim());
  const startNew=()=>{
   if(hasUnsavedEdits&&!window.confirm('Iniciar uma nova avaliação e descartar as alterações que ainda não foram salvas?'))return;
@@ -514,7 +531,7 @@ export default function Avalia360Studio({institutionId,courses,institutionName,p
       {d.status==='validated'&&<button type="button" style={btn(true)} disabled={busy} onClick={()=>setApplying(d.id)}>Registrar aplicação</button>}
       <details><summary>Opções</summary>
        <button type="button" style={btn(false)} disabled={busy} onClick={()=>void reopen(d.id,listDiscipline.trim())}>Consultar versão salva</button>
-       {d.status==='draft'&&<button type="button" style={btn(false)} disabled={busy} onClick={()=>void deleteDraft(d.id,listDiscipline.trim())}>Excluir rascunho</button>}
+       {deleteButton(d.id,d.title)}
       </details>
      </div>
     </li>)}
@@ -527,7 +544,10 @@ export default function Avalia360Studio({institutionId,courses,institutionName,p
     {applications.length>0&&<ul className="avalia-records">
      {applications.map(a=><li key={a.id}>
       <span><strong>{a.title||'Avaliação sem título'}</strong><small>{a.discipline} · {a.classLabel} · {new Date(a.appliedOn+'T12:00:00').toLocaleDateString('pt-BR')} · {a.status==='closed'?'Encerrada':'Em aberto'}</small></span>
-      <button type="button" style={btn(true)} onClick={()=>setSelectedApplication(a)}>{a.status==='closed'?'Ver resultados':a.canManage===false?'Corrigir cartões':'Abrir aplicação'}</button>
+      <div className="avalia-view-nav">
+       <button type="button" style={btn(true)} disabled={busy} onClick={()=>setSelectedApplication(a)}>{a.status==='closed'?'Ver resultados':a.canManage===false?'Corrigir cartões':'Abrir aplicação'}</button>
+       {canDeleteAssessments&&<details><summary>Opções</summary>{deleteButton(a.draftId,a.title)}</details>}
+      </div>
      </li>)}
     </ul>}
    </section>}
@@ -538,6 +558,11 @@ export default function Avalia360Studio({institutionId,courses,institutionName,p
      <button type="button" style={btn(false)} disabled={busy||!courseId||!listDiscipline.trim()||!lookupId.trim()}
       onClick={()=>void reopen(lookupId,listDiscipline.trim())}>Consultar</button>
     </div>
+   </details>}
+   {canDeleteAssessments&&<details className="avalia-deep-options">
+    <summary>Gerenciar avaliações da instituição</summary>
+    <p>A exclusão em lote abrange todos os cursos de {institutionName||'esta instituição'}.</p>
+    {deleteButton(null,'')}
    </details>}
   </div>
   {loaded&&<SavedPreview value={loaded}/>}
