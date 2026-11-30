@@ -65,6 +65,7 @@ export default function IssuedPapersPanel({institutionId,courseId,discipline,cou
  const [papers,setPapers]=useState<IssuedPaper[]>([]);
  const [students,setStudents]=useState<Student[]>([]);
  const [rosterConfirmed,setRosterConfirmed]=useState(false);
+ const [officialMatch,setOfficialMatch]=useState<{registration:string;importedName:string;officialName:string}|null>(null);
  const [extra,setExtra]=useState('');
  const [busy,setBusy]=useState(false);const [msg,setMsg]=useState('');const [errs,setErrs]=useState<string[]>([]);
  const [current,setCurrent]=useState<IssuedPaper|null>(null);
@@ -121,7 +122,7 @@ export default function IssuedPapersPanel({institutionId,courseId,discipline,cou
   finally{setBusy(false);}
  };
  const issue=async()=>{
-  setErrs([]);setMsg('');
+  setErrs([]);setMsg('');setOfficialMatch(null);
   if(!draft||pendingPdf)return;
   if(!mode){setErrs(['O mapa de versões desta aplicação não corresponde a nenhum embaralhamento do caderno. Registre uma nova aplicação para imprimir cadernos com QR.']);return;}
   const labels=extra.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
@@ -234,7 +235,7 @@ export default function IssuedPapersPanel({institutionId,courseId,discipline,cou
  const mismatchStudent=mismatchRegistration?students.find(student=>
   student.selected&&!student.id&&rosterKey(student)==='matricula:'+mismatchRegistration.toLowerCase()
  ):undefined;
- const useOfficialName=async(student:Student)=>{
+ const compareNames=async(student:Student)=>{
   setBusy(true);setMsg('');
   try{
    const roster=await loadAuthorizedClassRoster({institutionId,courseId,disciplineId:discipline,classLabel:detail.classLabel,forPrinting:true});
@@ -244,10 +245,7 @@ export default function IssuedPapersPanel({institutionId,courseId,discipline,cou
     setMsg('A busca da turma não retornou um cadastro único para essa matrícula. Confira a planilha e o cadastro antes de emitir.');
     return;
    }
-   setStudents(all=>all.map(row=>rosterKey(row)===key?{...row,name:matches[0].name}:row));
-   setRosterConfirmed(false);
-   setErrs([]);
-   setMsg('Nome atualizado para esta impressão. Confira a lista, confirme os nomes e as matrículas e gere o PDF.');
+   setOfficialMatch({registration:key,importedName:student.name,officialName:matches[0].name});
   }catch(e){setMsg(e instanceof Error?e.message:'Consulta à turma indisponível.');}
   finally{setBusy(false);}
  };
@@ -260,23 +258,40 @@ export default function IssuedPapersPanel({institutionId,courseId,discipline,cou
   {stage==='correct'&&<p style={{fontSize:13,margin:'0 0 8px'}}>{pending} de {papers.length} cartão(ões) com lançamento pendente.</p>}
   {msg&&<p role="status" style={{fontSize:13,background:'#F5F9FF',padding:'8px 12px',borderRadius:8}}>{msg}</p>}
   {errs.length>0&&<div role="alert" style={{background:'#FFF0F0',padding:10,borderRadius:9,color:'#982F2F',fontSize:13}}><ul style={{margin:0}}>{errs.map((e,i)=><li key={i}>{e}</li>)}</ul>
-   {mismatchStudent&&<button type="button" style={{...btn(false),marginTop:8}} disabled={busy} onClick={()=>void useOfficialName(mismatchStudent)}>Ignorar divergência e usar nome do cadastro</button>}
+   {mismatchStudent&&(officialMatch?.registration===rosterKey(mismatchStudent)&&officialMatch.importedName===mismatchStudent.name
+    ? <>
+     <dl style={{display:'flex',gap:16,flexWrap:'wrap'}}>
+      <div><dt>Nome na planilha</dt><dd style={{margin:0}}>{officialMatch.importedName}</dd></div>
+      <div><dt>Nome no cadastro</dt><dd style={{margin:0}}>{officialMatch.officialName}</dd></div>
+     </dl>
+     <button type="button" style={btn(true)} disabled={busy} onClick={()=>{
+      setStudents(all=>all.map(row=>rosterKey(row)===officialMatch.registration?{...row,name:officialMatch.officialName}:row));
+      setRosterConfirmed(false);setOfficialMatch(null);setErrs([]);
+      setMsg('Nome atualizado para esta impressão. Confira a lista e confirme antes de gerar o PDF.');
+     }}>Usar nome do cadastro</button>
+    </>
+    : <button type="button" style={{...btn(false),marginTop:8}} disabled={busy} onClick={()=>void compareNames(mismatchStudent)}>Comparar nomes</button>)}
   </div>}
   {stage==='print'&&canIssue&&!mode&&<p role="alert" style={{fontSize:13,color:'#982F2F'}}>O mapa de versões desta aplicação não corresponde a nenhum embaralhamento do caderno; a emissão com QR fica indisponível.</p>}
 
   {stage==='print'&&editable&&canIssue&&<div style={{display:'grid',gap:8,marginTop:8}}>
-    <div style={{display:'flex',gap:8,flexWrap:'wrap'}}>
-
-     <label style={btn(true)}>Importar lista de alunos
+    <p style={{margin:0}}>Prova: <strong>{detail.title}</strong> · Turma: <strong>{detail.classLabel}</strong></p>
+    <h5 style={{margin:'8px 0 0',fontSize:16}}>2. Conferir alunos</h5>
+    <button type="button" style={btn(!students.length&&!extra.trim())} disabled={busy} onClick={()=>void loadRoster()}>Buscar alunos da turma</button>
+    <details>
+     <summary>Usar uma planilha</summary>
+     <div style={{display:'grid',gap:8,marginTop:8}}>
+     <label style={btn(false)}>Importar lista de alunos
       <input type="file" accept=".xlsx,.csv" aria-label="Importar lista de alunos em Excel ou CSV" disabled={busy}
        style={{display:'block',fontSize:12,maxWidth:'100%'}} onChange={event=>{
         const file=event.currentTarget.files?.[0];event.currentTarget.value='';if(file)void importRoster(file);
        }}/>
      </label>
-     <button type="button" style={btn(false)} disabled={busy} onClick={()=>void loadRoster()}>Buscar alunos na base ({detail.classLabel})</button>
+
      <button type="button" style={btn(false)} disabled={busy} onClick={downloadRosterTemplate}>Baixar modelo da lista</button>
-    </div>
-    <p style={{fontSize:13,margin:0}}>Aceita Excel (.xlsx) e CSV com a coluna Nome ou Aluno. A matrícula é necessária para distinguir homônimos. No Excel, formate a matrícula como texto para preservar zeros à esquerda.</p>
+     <p style={{fontSize:13,margin:0}}>Use Excel ou CSV com nome e matrícula. No Excel, formate a matrícula como texto para manter os zeros à esquerda.</p>
+     </div>
+    </details>
     {students.length>0&&<>
      <p style={{fontSize:13,margin:0}}>{students.filter(s=>s.selected).length} aluno(s) selecionado(s) · até 120 por PDF</p>
      <div style={{display:'flex',gap:8,flexWrap:'wrap'}}>
@@ -301,10 +316,11 @@ export default function IssuedPapersPanel({institutionId,courseId,discipline,cou
      <label style={{fontSize:13,fontWeight:600}}>Um nome por linha
       <textarea style={{...input,minHeight:60}} value={extra} onChange={e=>setExtra(e.target.value)} /></label>
     </details>
+    <h5 style={{margin:'8px 0 0',fontSize:16}}>3. Gerar PDF para impressão</h5>
     <p style={{fontSize:12,color:'#64748b',margin:0}}>As versões são distribuídas alternadamente ({Object.keys(detail.variantMap).sort().join(', ')}). O PDF usa o caderno validado desta aplicação (versão {detail.revision}).</p>
     {pendingPdf
      ? <button type="button" style={btn(true)} disabled={busy} onClick={()=>void retryPdf()}>Tentar baixar os cadernos já emitidos</button>
-     : <button type="button" style={btn(true)} disabled={busy||!mode||(!extra.trim()&&!students.some(s=>s.selected))} onClick={()=>void issue()}>{busy?'Processando…':'Gerar PDF individualizado com QR'}</button>}
+     : <button type="button" style={btn(true)} disabled={busy||!mode||(students.some(s=>s.selected)?!rosterConfirmed:!extra.trim())} onClick={()=>void issue()}>{busy?'Processando…':'Gerar PDF com QR'}</button>}
    </div>}
 
   {stage==='correct'&&editable&&<div style={{display:'grid',gap:10,marginTop:8}}>
