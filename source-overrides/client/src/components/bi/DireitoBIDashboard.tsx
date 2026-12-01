@@ -305,13 +305,12 @@ function EnsalamentoTab({ data, real, vacancies, evolucao, onDrill }: { data: an
   // For 2026/01 and 2026/02, supplement from turma_stats if not in real
   const realSems = new Set(real.map(r => r.semestre));
   const supplemented = [...source];
-  if (!realSems.has('2026/01')) {
+  if (real.length > 0 && !realSems.has('2026/01')) {
     for (const d of data.filter(d => d.semestre === '2026/01')) {
-      const ev = evolucao.find(e => e.semestre === '2026/01');
       supplemented.push({ semestre: d.semestre, turma: d.turma, periodo: d.serie, total: d.matriculados, mat: d.matriculados, tranc: 0, cancel: 0, transf: 0 });
     }
   }
-  if (!realSems.has('2026/02')) {
+  if (real.length > 0 && !realSems.has('2026/02')) {
     for (const d of data.filter(d => d.semestre === '2026/02')) {
       supplemented.push({ semestre: d.semestre, turma: d.turma, periodo: d.serie, total: d.matriculados, mat: d.matriculados, tranc: 0, cancel: 0, transf: 0 });
     }
