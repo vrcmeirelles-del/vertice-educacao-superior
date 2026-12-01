@@ -102,7 +102,7 @@ export default function DireitoBIDashboard({ institutionId, courseId, courseCode
     <div className="alumni-360">
       <header className="alumni-header" style={{ marginBottom: 4 }}>
         <h2 style={{ margin: 0 }}>📊 BI Analítico{isLawCourse ? ' — Direito' : ''}</h2>
-        <p className="alumni-subtitle">Dados cruzados de 2023/01 a 2026/02 · Clique em qualquer linha para detalhar</p>
+        <p className="alumni-subtitle">Clique em uma linha para detalhar os dados do curso</p>
       </header>
 
       {/* KPI strip */}
@@ -260,7 +260,7 @@ function EvolucaoTab({ data, vacancies, onDrill }: { data: any[]; vacancies: num
   return <div style={card}>
     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
       <div><strong style={{ fontSize: '1rem' }}>Evolução Semestral</strong><br/><span style={{ fontSize: '.75rem', color: 'var(--vx-muted, #64748b)' }}>Clique em um semestre para ver disciplinas</span></div>
-      <span style={badge('#7c3aed')}>{vacancies} vagas/sem</span>
+      <span style={badge('#7c3aed')}>{vacancies > 0 ? `${vacancies} vagas/sem` : 'Vagas autorizadas: N/D'}</span>
     </div>
     <table style={{ width: '100%', borderCollapse: 'collapse' }}>
       <thead><tr>{['Semestre','Total','Matric.','Tranc.','Cancel.','Transf.','Evasão',''].map(h => <th key={h} style={th}>{h}</th>)}</tr></thead>
@@ -324,7 +324,7 @@ function EnsalamentoTab({ data, real, vacancies, evolucao, onDrill }: { data: an
     <div style={card}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
         <div><strong style={{ fontSize: '1.05rem' }}>Ensalamento Real — Cada sala, cada semestre</strong><br/>
-        <span style={{ fontSize: '.75rem', color: 'var(--vx-muted, #64748b)' }}>Total de alunos que ESTAVAM na turma naquele semestre (matriculados + trancados + cancelados + transferidos). Ideal: {IDEAL}/sala.</span></div>
+        <span style={{ fontSize: '.75rem', color: 'var(--vx-muted, #64748b)' }}>{real.length > 0 ? 'Vínculos por turma, conforme o histórico disponível.' : 'Matrículas por turma e semestre.'} Referência: {IDEAL} alunos por sala.</span></div>
         <span style={badge('#7c3aed')}>{vacancies} vagas/sem</span>
       </div>
     </div>
@@ -399,9 +399,6 @@ function EnsalamentoTab({ data, real, vacancies, evolucao, onDrill }: { data: an
       </div>;
     })}
 
-    <div style={{ padding: 12, background: 'linear-gradient(135deg, #f5f3ff, #eff6ff)', borderRadius: 10, fontSize: '.85rem' }}>
-      🏫 <strong>2023/01:</strong> 1 sala com 44 alunos (110% do ideal). <strong>2026/02:</strong> {bySem['2026/02']?.filter((t: any) => t.total > 0).length || '?'} salas ativas. Ideal: {IDEAL} alunos/sala. Vagas autorizadas: {vacancies}/semestre.
-    </div>
   </div>;
 }
 
