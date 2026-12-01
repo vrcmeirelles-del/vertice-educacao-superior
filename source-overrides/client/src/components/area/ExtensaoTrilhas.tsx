@@ -86,6 +86,8 @@ export default function ExtensaoTrilhas({ institutionId, projects, students, can
         </div>
       </header>
 
+      <StudentLinkBox institutionId={institutionId} />
+
       <div className="trl-kpis">
         <div style={{ background: 'linear-gradient(135deg,#6366f1,#8b5cf6)' }}><span>Trilhas</span><strong>{rows.length}</strong></div>
         <div style={{ background: 'linear-gradient(135deg,#0ea5e9,#06b6d4)' }}><span>Progresso médio</span><strong>{avgProgress}%</strong></div>
@@ -390,6 +392,20 @@ function EvaluationPanel({ trail, canEvaluate, saving, suggestion, onSuggest, on
           )}
         </div>
       )}
+    </div>
+  );
+}
+
+function StudentLinkBox({ institutionId }: { institutionId: string }) {
+  const [copied, setCopied] = useState(false);
+  const origin = typeof window === 'undefined' ? 'https://www.verticesuperior.com.br' : window.location.origin;
+  const link = `${origin}/acesso-estudante?ies=${encodeURIComponent(institutionId)}&mod=trilha`;
+  return (
+    <div className="trl-link">
+      <strong>🔗 Link do aluno</strong>
+      <code>{link}</code>
+      <button type="button" className="trl-btn ghost" onClick={() => { void navigator.clipboard?.writeText(link).then(() => { setCopied(true); setTimeout(() => setCopied(false), 2500); }); }}>{copied ? 'Copiado ✓' : 'Copiar link'}</button>
+      <small className="trl-muted" style={{ flexBasis: '100%' }}>O aluno se identifica pela matrícula e pelo CPF (cruzados com a base da instituição) e informa um e-mail só para receber o link pessoal. Ele vê apenas os projetos em que está vinculado em “Alunos” — cadastre a matrícula do aluno no projeto.</small>
     </div>
   );
 }

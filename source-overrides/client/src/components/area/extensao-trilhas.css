@@ -116,3 +116,6 @@
   .trl-card-side { grid-column: 1 / -1; justify-items: start; display: flex; }
   .trl-students ul { columns: 1; }
 }
+.trl-input { border: 1px solid #d4d4f5; border-radius: 10px; padding: 8px 10px; font: inherit; background: #fff; }
+.trl-link { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; background: linear-gradient(135deg, #ecfeff, #eef2ff); border: 1px solid #c7d2fe; border-radius: 12px; padding: 10px 12px; }
+.trl-link code { flex: 1 1 260px; font-size: .78rem; background: #fff; border-radius: 8px; padding: 6px 8px; overflow-wrap: anywhere; }
