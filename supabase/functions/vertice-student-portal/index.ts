@@ -21,7 +21,7 @@ const MAX_FILE_BYTES = 10 * 1024 * 1024;
 const FILE_TYPES: Record<string, string> = { "application/pdf": "pdf", "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const HEX64 = /^[0-9a-f]{64}$/;
-const GENERIC_SENT = { ok: true, message: "Se os dados estiverem corretos, um link de acesso foi enviado ao e-mail cadastrado pela instituição." };
+const GENERIC_SENT = { ok: true, message: "Se os dados estiverem corretos, um link de acesso foi enviado ao e-mail informado." };
 
 const ORIGINS = new Set([
   "https://www.verticesuperior.com.br", "https://verticesuperior.com.br",
@@ -176,6 +176,18 @@ async function sendLinkEmail(to: string, name: string, link: string, mod: string
   await sendPortalEmail({module:mod==='ac'?'atividades-complementares':mod==='conecta'?'conecta':mod==='trilha'?'extensao':'estagio',recipient:to,institutionId,courseId,fingerprint:link},async()=>({subject:`Seu acesso — ${label}`,html}),{env:name=>Deno.env.get(name),db:admin,fetch,log:entry=>console.log(JSON.stringify(entry))});
 }
 
+const maskEmail = (e: string) => { const [u, d] = e.split("@"); return `${u.slice(0, 2)}${"*".repeat(Math.max(1, u.length - 2))}@${d ?? ""}`; };
+async function sendDeliveryNotice(to: string, name: string, destination: string, mod: string, link: string, institutionId?: string, courseId?: string) {
+  const label = mod === "trilha" ? "Trilhas de Extensão" : mod === "estagio" ? "Estágio Obrigatório" : "Atividades Complementares";
+  const html = `<div style="font-family:Arial,sans-serif;max-width:480px;margin:0 auto;padding:24px;color:#1e293b">
+  <h2 style="margin:0 0 12px">Olá, ${esc(name)}!</h2>
+  <p>Um link de acesso ao módulo <strong>${esc(label)}</strong> foi solicitado com a sua matrícula e o seu CPF e enviado para <strong>${esc(maskEmail(destination))}</strong>.</p>
+  <p>Se foi você, nada a fazer. Se não reconhece esta solicitação, procure a coordenação do seu curso.</p>
+  <hr style="border:none;border-top:1px solid #e2e8f0;margin:24px 0">
+  <p style="font-size:11px;color:#94a3b8">Plataforma Vértice Educação Superior</p></div>`;
+  await sendPortalEmail({module:mod==='ac'?'atividades-complementares':mod==='trilha'?'extensao':'estagio',recipient:to,institutionId,courseId,fingerprint:link+':aviso'},async()=>({subject:`Aviso de acesso — ${label}`,html}),{env:n=>Deno.env.get(n),db:admin,fetch,log:entry=>console.log(JSON.stringify(entry))});
+}
+
 async function handle(action: string, b: Record<string, unknown>, req: Request) {
   // Counters commit separately from credential validation, including failed requests.
   const throttle=async(bucket:string,limit:number)=>{
@@ -209,28 +221,39 @@ async function handle(action: string, b: Record<string, unknown>, req: Request) 
     return operation==='register'?{...data,access_link:`${BASE_URL}/conecta-parceiros?ies=${encodeURIComponent(inst)}&token=${token}`,token}:data;
   }
   if (action === "request") {
+    // Autenticação = matrícula + CPF cruzados com a base da IES. O e-mail informado é apenas o endereço
+    // de entrega do link (o aluno troca de e-mail com frequência) e NÃO autentica.
+    // Proteções: limite por IP e por matrícula, 3 links/h por aluno, link de uso único (30 min),
+    // aviso ao e-mail cadastrado quando o destino é diferente, e auditoria do destino (digest) e do IP.
     const institutionId = str(b.institution_id, 40);
     const enrollment = str(b.enrollment_code, 40);
     const cpf = str(b.cpf, 20).replace(/\D/g, "");
     const email = str(b.email, 254).toLowerCase();
     const mod = moduleOf(b.module);
     if (!UUID.test(institutionId) || !enrollment || cpf.length !== 11 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return GENERIC_SENT;
+    const ip = clientIp(req);
+    await throttle("student-link-ip:" + ip, 20);
+    await throttle("student-link-enrollment:" + institutionId + ":" + enrollment.toUpperCase(), 5);
     const { data: st } = await admin.from("vertice_student_registry")
       .select("id, institution_id, course_id, email, full_name, academic_status")
       .eq("institution_id", institutionId).eq("enrollment_code", enrollment).eq("cpf_hash", await sha256(cpf)).maybeSingle();
-    if (!st || !eligible(st.academic_status, mod) || String(st.email).trim().toLowerCase() !== email) return GENERIC_SENT;
+    if (!st || !eligible(st.academic_status, mod)) return GENERIC_SENT;
     const since = new Date(Date.now() - 3600_000).toISOString();
     const { count } = await admin.from("vertice_student_access_tokens")
       .select("id", { count: "exact", head: true }).eq("student_id", st.id).gte("created_at", since);
     if ((count ?? 0) >= MAX_LINKS_PER_HOUR) return GENERIC_SENT;
+    const registered = String(st.email ?? "").trim().toLowerCase();
+    const differs = !!registered && registered !== email;
     const token = randomHex(32);
     const { error } = await admin.from("vertice_student_access_tokens").insert({
       institution_id: st.institution_id, student_id: st.id, token_hash: await sha256(token), purpose: "session",
       expires_at: new Date(Date.now() + TOKEN_TTL_MIN * 60_000).toISOString(),
+      delivery_email_digest: await sha256(email), requested_ip: ip, delivery_differs: differs,
     });
     if (error) { console.error("student-portal: token insert", error.code); return GENERIC_SENT; }
     const link = `${BASE_URL}/acesso-estudante?ies=${encodeURIComponent(st.institution_id)}&mod=${mod}&token=${token}`;
-    await sendLinkEmail(st.email, st.full_name, link, mod, st.institution_id, st.course_id);
+    await sendLinkEmail(email, st.full_name, link, mod, st.institution_id, st.course_id);
+    if (differs && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(registered)) await sendDeliveryNotice(registered, st.full_name, email, mod, link, st.institution_id, st.course_id);
     return GENERIC_SENT;
   }
 

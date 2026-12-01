@@ -405,7 +405,7 @@ function StudentLinkBox({ institutionId }: { institutionId: string }) {
       <strong>🔗 Link do aluno</strong>
       <code>{link}</code>
       <button type="button" className="trl-btn ghost" onClick={() => { void navigator.clipboard?.writeText(link).then(() => { setCopied(true); setTimeout(() => setCopied(false), 2500); }); }}>{copied ? 'Copiado ✓' : 'Copiar link'}</button>
-      <small className="trl-muted" style={{ flexBasis: '100%' }}>O aluno informa matrícula, CPF e e-mail e recebe um acesso pessoal por e-mail. Ele vê apenas os projetos em que está vinculado em “Alunos” (mesma matrícula ou e-mail da base da instituição).</small>
+      <small className="trl-muted" style={{ flexBasis: '100%' }}>O aluno se identifica pela matrícula e pelo CPF (cruzados com a base da instituição) e informa um e-mail só para receber o link pessoal. Ele vê apenas os projetos em que está vinculado em “Alunos” — cadastre a matrícula do aluno no projeto.</small>
     </div>
   );
 }

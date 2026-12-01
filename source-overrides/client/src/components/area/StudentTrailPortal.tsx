@@ -25,6 +25,7 @@ const ERRORS: Record<string, string> = {
   trail_locked: 'A trilha já foi enviada e está em avaliação; não pode mais ser editada.',
   trail_denied: 'Você não está vinculado a este projeto.',
   request_too_large: 'O texto ficou grande demais para um único envio. Salve por etapa.',
+  too_many: 'Muitas tentativas em pouco tempo. Aguarde 15 minutos e tente de novo.',
 };
 const msg = (code: string) => ERRORS[code] ?? 'Não foi possível concluir agora. Tente novamente em instantes.';
 
@@ -97,7 +98,7 @@ export default function StudentTrailPortal({ institutionId, institutionName, tok
           <div style={{ textAlign: 'center' }} role="status">
             <div style={{ fontSize: '2.2rem' }} aria-hidden="true">📬</div>
             <h3 style={{ margin: '.5rem 0' }}>Verifique seu e-mail</h3>
-            <p className="trl-muted">Se os dados estiverem corretos, enviamos um link pessoal para o e-mail cadastrado na instituição. Ele vale por 30 minutos e só pode ser usado uma vez.</p>
+            <p className="trl-muted">Se a matrícula e o CPF estiverem corretos, enviamos um link pessoal para o e-mail informado. Ele vale por 30 minutos e só pode ser usado uma vez.</p>
             <button type="button" className="trl-btn ghost" onClick={() => setStep('form')}>Voltar</button>
           </div>
         )}
@@ -150,7 +151,7 @@ function RequestForm({ institutionId, notice, onSent }: { institutionId: string;
     if (cpf.replace(/\D/g, '').length !== 11) { setError('CPF deve conter 11 dígitos.'); return; }
     setBusy(true);
     try { await call({ action: 'request', institution_id: institutionId, enrollment_code: enrollment.trim(), cpf: cpf.replace(/\D/g, ''), email: email.trim() }); onSent(); }
-    catch { setError(msg('unavailable')); }
+    catch (err) { setError(msg((err as Error).message)); }
     finally { setBusy(false); }
   };
   return (
@@ -160,11 +161,11 @@ function RequestForm({ institutionId, notice, onSent }: { institutionId: string;
       <input id="st-mat" className="trl-input" value={enrollment} onChange={e => setEnrollment(e.target.value)} required autoComplete="off" />
       <label htmlFor="st-cpf">CPF</label>
       <input id="st-cpf" className="trl-input" value={cpf} onChange={e => setCpf(formatCpf(e.target.value))} required inputMode="numeric" autoComplete="off" placeholder="000.000.000-00" />
-      <label htmlFor="st-mail">E-mail cadastrado na instituição</label>
+      <label htmlFor="st-mail">E-mail para receber o link</label>
       <input id="st-mail" className="trl-input" type="email" value={email} onChange={e => setEmail(e.target.value)} required autoComplete="email" />
       {error && <p role="alert" className="trl-error">{error}</p>}
       <button type="submit" className="trl-btn" disabled={busy}>{busy ? 'Enviando…' : 'Receber link de acesso'}</button>
-      <small style={{ textAlign: 'center' }}>Não é preciso criar senha. O link chega no e-mail cadastrado pela instituição.</small>
+      <small style={{ textAlign: 'center' }}>Não é preciso criar senha. A identificação é feita pela matrícula e pelo CPF; o e-mail serve só para receber o link e pode ser o que você usa hoje.</small>
     </form>
   );
 }
