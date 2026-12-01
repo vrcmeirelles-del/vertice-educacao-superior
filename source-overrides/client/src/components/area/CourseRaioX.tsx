@@ -29,8 +29,42 @@ interface RaioX {
   evidencias_total: number; evidencias_validadas: number;
 }
 
-export default function CourseRaioX({ institutionId, courses, role, onNavigate }: Props) {
-  const [selectedCourse, setSelectedCourse] = useState('');
+export default function CourseRaioX(props: Props) {
+  const { courses, institutionId } = props;
+  const [courseId, setCourseId] = useState(() =>
+    typeof window === 'undefined' ? '' : new URLSearchParams(window.location.search).get('curso') ?? ''
+  );
+  const selectedCourse = courses.find(course => course.id === courseId)?.id ?? '';
+
+  function setSelectedCourse(id: string) {
+    setCourseId(id);
+    const url = new URL(window.location.href);
+    if (id) url.searchParams.set('curso', id);
+    else url.searchParams.delete('curso');
+    window.history.replaceState(window.history.state, '', url);
+  }
+
+  if (!selectedCourse) return (
+    <div className="alumni-360">
+      <header className="alumni-header"><h2>Raio-X do Curso</h2><p className="alumni-subtitle">Selecione um curso para ver a visão 360°</p></header>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: '1rem', marginTop: '1.5rem' }}>
+        {courses.map(c => (
+          <button key={c.id} onClick={() => setSelectedCourse(c.id)} className="alumni-finding-card" style={{ cursor: 'pointer', textAlign: 'left', border: '1px solid var(--vx-border, #e2e8f0)' }}>
+            <strong style={{ fontSize: '1rem' }}>{c.name}</strong>
+            <span style={{ fontSize: '.8125rem', color: 'var(--vx-muted, #64748b)' }}>{c.modality || '—'}{c.code ? ` · ${c.code}` : ''}</span>
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+
+  return <CourseRaioXDetails key={`${institutionId}:${selectedCourse}`} {...props} selectedCourse={selectedCourse} setSelectedCourse={setSelectedCourse} />;
+}
+
+function CourseRaioXDetails({ institutionId, courses, role, onNavigate, selectedCourse, setSelectedCourse }: Props & {
+  selectedCourse: string;
+  setSelectedCourse: (id: string) => void;
+}) {
   const [data, setData] = useState<RaioX | null>(null);
   const [loading, setLoading] = useState(false);
   const [matriculados, setMatriculados] = useState(0);
@@ -51,6 +85,7 @@ export default function CourseRaioX({ institutionId, courses, role, onNavigate }
   const [loadingAlunos, setLoadingAlunos] = useState(false);
 
   const course = courses.find(c => c.id === selectedCourse);
+  const rosterLabels = course?.code === '027' ? [course.name, 'DIREITO'] : [course?.name ?? ''];
   const nav = (tab: string) => onNavigate?.(tab, selectedCourse);
 
   useEffect(() => {
@@ -99,7 +134,7 @@ export default function CourseRaioX({ institutionId, courses, role, onNavigate }
       const delibs = ((govDelibs as any).data as any[] ?? []).filter((d: any) => meetingIds.has(d.meeting_id));
       setGovData({ bodies: bodies.length, meetings: meetings.length, deliberations: delibs.filter((d: any) => d.status === 'executed').length });
       // F&O linked students
-      Promise.resolve(supabase.from('vertice_roster_entries').select('id', { count: 'exact', head: true }).eq('institution_id', institutionId).eq('status', 'linked')).then(r => setFaoLinked(r.count ?? 0)).catch(() => {});
+      Promise.resolve(supabase.from('vertice_roster_entries').select('id', { count: 'exact', head: true }).eq('institution_id', institutionId).in('course_label', rosterLabels).eq('status', 'linked')).then(r => setFaoLinked(r.count ?? 0)).catch(() => {});
       // Evolução quantitativa
       Promise.resolve(supabase.from('vertice_academic_reports').select('payload,source_report_at').eq('institution_id', institutionId).eq('course_id', selectedCourse).eq('kind', 'quantitativo_alunos').order('source_report_at', { ascending: true })).then(r => {
         if (r.data) setEvolucao(r.data.map((d: any) => ({ ...d.payload, date: d.source_report_at })));
@@ -144,7 +179,7 @@ export default function CourseRaioX({ institutionId, courses, role, onNavigate }
     setLoadingAlunos(true);
     // Get roster entries with student contact info + offering outcomes for failures
     Promise.all([
-      supabase.from('vertice_roster_entries').select('student_name,cpf_hash,email,telefone,turma,periodo,status').eq('institution_id', institutionId).order('student_name'),
+      supabase.from('vertice_roster_entries').select('student_name,cpf_hash,email,telefone,turma,periodo,status').eq('institution_id', institutionId).in('course_label', rosterLabels).order('student_name'),
       supabase.from('vertice_offering_outcomes').select('semester,teachers,discipline,class_label,rf,rn,ra,avg_final,other_status').eq('institution_id', institutionId).eq('course_code', course?.code ?? '').gte('semester', '2023/01'),
     ]).then(([rosterR, ofR]) => {
       const roster = (rosterR.data || []) as any[];
@@ -182,20 +217,6 @@ export default function CourseRaioX({ institutionId, courses, role, onNavigate }
     }).finally(() => setLoadingAlunos(false));
   }, [viewMode, selectedCourse, institutionId]);
 
-  if (!selectedCourse) return (
-    <div className="alumni-360">
-      <header className="alumni-header"><h2>Raio-X do Curso</h2><p className="alumni-subtitle">Selecione um curso para ver a visão 360°</p></header>
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: '1rem', marginTop: '1.5rem' }}>
-        {courses.map(c => (
-          <button key={c.id} onClick={() => setSelectedCourse(c.id)} className="alumni-finding-card" style={{ cursor: 'pointer', textAlign: 'left', border: '1px solid var(--vx-border, #e2e8f0)' }}>
-            <strong style={{ fontSize: '1rem' }}>{c.name}</strong>
-            <span style={{ fontSize: '.8125rem', color: 'var(--vx-muted, #64748b)' }}>{c.modality || '—'}{c.code ? ` · ${c.code}` : ''}</span>
-          </button>
-        ))}
-      </div>
-    </div>
-  );
-
   const d = data;
   const pctDoc = (n: number) => d && d.docentes_total > 0 ? `${Math.round(100 * n / d.docentes_total)}%` : '—';
 
@@ -204,12 +225,12 @@ export default function CourseRaioX({ institutionId, courses, role, onNavigate }
       <header className="alumni-header">
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
           <div>
-            <button onClick={() => { setSelectedCourse(''); setData(null); }} className="alumni-btn-back">← Todos os cursos</button>
+            <button onClick={() => setSelectedCourse('')} className="alumni-btn-back">← Todos os cursos</button>
             <h2 style={{ margin: 0 }}>Raio-X · {course?.name}</h2>
             <p className="alumni-subtitle">{course?.modality}{course?.code ? ` · ${course.code}` : ''}</p>
           </div>
           <select value={selectedCourse} onChange={e => setSelectedCourse(e.target.value)} style={{ padding: '.375rem .75rem', border: '1px solid var(--vx-border, #e2e8f0)', borderRadius: 6, fontSize: '.8125rem' }}>
-            {courses.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+            {courses.map(c => <option key={c.id} value={c.id}>{c.name}{c.code ? ` · ${c.code}` : ''}</option>)}
           </select>
         </div>
       </header>

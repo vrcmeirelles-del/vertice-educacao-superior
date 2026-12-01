@@ -303,6 +303,7 @@ export default function Workspace({
   const institutionalBase = institutionalPath?.split('/').slice(0, 2).join('/');
   const sectionTab = (pathname: string) => {
     const section = pathname.split('/')[2];
+    if (section === 'raio-x') return 'raio-x-direito';
     return section === 'extensao-360' ? 'extensao' : section;
   };
   const [institutionAddress, setInstitutionAddress] = useState<{ id: string; slug: string } | null>(null);
@@ -318,7 +319,17 @@ export default function Workspace({
     return () => { active = false; };
   }, [id, institutionalBase, role]);
   const canonicalBase = institutionalBase ?? (institutionAddress?.id === String(id) ? '/' + institutionAddress.slug : undefined);
-  const tabPath = (key: Tab) => canonicalBase ? canonicalBase + '/' + (key === 'extensao' ? 'extensao-360' : key) : undefined;
+  const tabPath = (key: Tab) => {
+    const slug = key === 'raio-x-direito' ? 'raio-x' : key === 'extensao' ? 'extensao-360' : key;
+    return canonicalBase ? canonicalBase + '/' + slug : undefined;
+  };
+  useEffect(() => {
+    if (!institutionalBase) return;
+    const url = new URL(window.location.href);
+    if (url.pathname.replace(/\/$/, '') !== institutionalBase + '/raio-x-direito') return;
+    url.pathname = institutionalBase + '/raio-x';
+    window.history.replaceState(window.history.state, '', url);
+  }, [institutionalBase]);
   const [tab, setTab] = useState<Tab>(() => {
     const t = new URLSearchParams(window.location.hash.slice(1)).get("aba") as Tab | null;
     const requested = (institutionalPath && sectionTab(institutionalPath) || t) as Tab | null;
