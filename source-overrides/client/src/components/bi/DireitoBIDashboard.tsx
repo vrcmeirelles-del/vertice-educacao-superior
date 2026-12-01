@@ -27,15 +27,23 @@ export default function DireitoBIDashboard({ institutionId, courseId, courseCode
   const [tab, setTab] = useState('evolucao');
   const [drill, setDrill] = useState<{ type: string; data: any } | null>(null);
 
+  const isLawCourse = courseCode === '027';
+
   useEffect(() => {
+    let active = true;
     setLoading(true);
+    setEnsalamentoReal([]);
+    setFantasmas([]);
+    setDrill(null);
+    setTab('evolucao');
     Promise.all([
       supabase.from('vertice_academic_reports').select('payload,source_report_at').eq('institution_id', institutionId).eq('course_id', courseId).eq('kind', 'quantitativo_alunos').order('source_report_at', { ascending: true }),
       supabase.from('vertice_turma_stats').select('semestre,serie,turma,matriculados').eq('institution_id', institutionId).eq('codigo', courseCode).order('semestre', { ascending: true }),
       supabase.from('vertice_offering_outcomes').select('semester,teachers,discipline,class_label,academic_period,discipline_enrollments,passed_direct,passed_final,rf,rn,ra,avg_final,other_status').eq('institution_id', institutionId).eq('course_code', courseCode).gte('semester', '2023/01').order('semester', { ascending: true }),
-      Promise.resolve(supabase.from('v_ghost_students_analysis').select('*')).then(r => r).catch(() => ({ data: [] })),
-      Promise.resolve(supabase.from('vertice_eorbit_direito_raio_x').select('semestre,dados').eq('institution_id', institutionId).eq('tipo', 'quantitativo_turma').order('semestre')).then(r => r).catch(() => ({ data: [] })),
+      isLawCourse ? Promise.resolve(supabase.from('v_ghost_students_analysis').select('*')).catch(() => ({ data: [] })) : { data: [] },
+      isLawCourse ? Promise.resolve(supabase.from('vertice_eorbit_direito_raio_x').select('semestre,dados').eq('institution_id', institutionId).eq('tipo', 'quantitativo_turma').order('semestre')).catch(() => ({ data: [] })) : { data: [] },
     ]).then(([evR, enR, ofR, ghR, enRealR]) => {
+      if (!active) return;
       if (ghR.data) setFantasmas((ghR.data as any[]).filter(g => g.semester < '2026/02'));
       if (evR.data) setEvolucao(evR.data.map((d: any) => ({ ...d.payload, date: d.source_report_at })));
       if (enR.data) setEnsalamento(enR.data);
@@ -73,8 +81,9 @@ export default function DireitoBIDashboard({ institutionId, courseId, courseCode
         for (const [sem, ps] of Object.entries(bySemProf)) for (const p of Object.values(ps) as any[]) semArr.push({ sem, ...p, media: p.n > 0 ? Math.round(100 * p.somas / p.n) / 100 : null, pct: p.alunos > 0 ? Math.round(1000 * p.total_rep / p.alunos) / 10 : 0 });
         setProfsPerSem(semArr);
       }
-    }).finally(() => setLoading(false));
-  }, [institutionId, courseId, courseCode]);
+    }).finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [institutionId, courseId, courseCode, isLawCourse]);
 
   if (loading) return <p className="alumni-loading">Carregando BI…</p>;
 
@@ -87,12 +96,12 @@ export default function DireitoBIDashboard({ institutionId, courseId, courseCode
     { key: 'estrategia', label: '🎯 Estratégia', color: '#059669' },
     { key: 'vagas', label: '📊 Vagas & Extensão', color: '#7c3aed' },
     { key: 'alerta262', label: '🚨 Alertas 26.2', color: '#dc2626' },
-  ];
+  ].filter(item => isLawCourse || ['evolucao', 'ensalamento', 'profs', 'disciplinas'].includes(item.key));
 
   return (
     <div className="alumni-360">
       <header className="alumni-header" style={{ marginBottom: 4 }}>
-        <h2 style={{ margin: 0 }}>📊 BI Analítico — Direito</h2>
+        <h2 style={{ margin: 0 }}>📊 BI Analítico{isLawCourse ? ' — Direito' : ''}</h2>
         <p className="alumni-subtitle">Dados cruzados de 2023/01 a 2026/02 · Clique em qualquer linha para detalhar</p>
       </header>
 
