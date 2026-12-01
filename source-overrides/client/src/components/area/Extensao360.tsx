@@ -24,10 +24,11 @@ import ExtensaoRelatorios from "./ExtensaoRelatorios";
 import ExtensaoProjectWorkflow from "./ExtensaoProjectWorkflow";
 import ExtensaoConformidade from "./ExtensaoConformidade";
 import ExtensaoNotificacoes from "./ExtensaoNotificacoes";
+import ExtensaoTrilhas from "./ExtensaoTrilhas";
 
-type View = 'formularios' | 'projetos' | 'equipe' | 'alunos' | 'entregas' | 'cobertura' | 'revisoes' | 'ods' | 'governanca' | 'atividades' | 'evidencias' | 'parceiros' | 'competencias' | 'achados' | 'ia' | 'perfis' | 'importacao' | 'relatorios' | 'conformidade';
+type View = 'trilhas' | 'formularios' | 'projetos' | 'equipe' | 'alunos' | 'entregas' | 'cobertura' | 'revisoes' | 'ods' | 'governanca' | 'atividades' | 'evidencias' | 'parceiros' | 'competencias' | 'achados' | 'ia' | 'perfis' | 'importacao' | 'relatorios' | 'conformidade';
 
-const PRIMARY_VIEWS: View[] = ['projetos','formularios','equipe','alunos','entregas','atividades','evidencias','revisoes'];
+const PRIMARY_VIEWS: View[] = ['projetos','trilhas','formularios','equipe','alunos','entregas','atividades','evidencias','revisoes'];
 const OTHER_VIEWS: View[] = ['competencias','parceiros','achados','conformidade','cobertura','ods','governanca','ia','perfis','importacao','relatorios'];
 
 interface ExtProject extends ProjectSource {
@@ -446,6 +447,7 @@ Este documento constitui evidência para fins de avaliação institucional (INEP
   const viewButton=(v:View)=>(
     <button key={v} className={view === v ? 'active' : ''} aria-current={view===v?'page':undefined} onClick={() => {if(v==='formularios'&&view!=='formularios'){setTargetForm(undefined);setShowProjectInvites(false);}if(v==='evidencias')setEvidencePanel(null);setView(v);}}>
             {v === 'projetos' ? `Projetos (${projects.length})` :
+             v === 'trilhas' ? '🧭 Trilhas' :
              v === 'formularios' ? 'Formulários e PDF' :
              v === 'equipe' ? `Equipe (${team.length})` :
              v === 'alunos' ? `Alunos (${students.length})` :
@@ -1033,6 +1035,15 @@ Este documento constitui evidência para fins de avaliação institucional (INEP
                   return <tr key={c.id}><td><strong>{c.name}</strong></td><td className="num">{tp}</td><td className="num">{ts}</td><td className="num">{th}h</td></tr>;
                 })}
               </tbody></table>
+            </div>
+          )}
+
+          {/* ===== TRILHAS ===== */}
+          {view === 'trilhas' && (
+            <div className="ext-section">
+              <ExtensaoTrilhas institutionId={institutionId} projects={projects} students={students}
+                canManage={id => { const p = projects.find(x => x.id === id); return !!p && canManage(p); }}
+                canEvaluate={id => { const p = projects.find(x => x.id === id); return canEdit || (!!p && canManage(p)); }} />
             </div>
           )}
 
