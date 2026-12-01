@@ -38,7 +38,53 @@ const str = (v: unknown, max: number) => (typeof v === "string" ? v.trim().slice
 const hex = (buf: ArrayBuffer) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
 const sha256 = async (s: string) => hex(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)));
 const randomHex = (bytes = 32) => hex(crypto.getRandomValues(new Uint8Array(bytes)).buffer);
-const moduleOf = (v: unknown) => v === "conecta" ? "conecta" : (v === "estagio" || v === "mandatory_internship" ? "estagio" : "ac");
+const moduleOf = (v: unknown) => v === "conecta" ? "conecta" : v === "trilha" ? "trilha" : (v === "estagio" || v === "mandatory_internship" ? "estagio" : "ac");
+
+// Trilhas de Extensão: o aluno vê e preenche apenas a trilha dos projetos em que está vinculado.
+// Vínculo = mesma IES e mesma matrícula (ou e-mail institucional) em vertice_extension_students, ativo.
+const TRAIL_KEYS = new Set(["ods_link","team_roles","territory","audience","community_images","central_problem","causes","challenges",
+  "service_definition","learning_goals","work_plan","partners_resources","ethics","activity_log","evidences","results","impact","self_assessment"]);
+const TRAIL_EDITABLE = new Set(["em_andamento", "devolvido"]);
+type RegistryStudent = { id: string; institution_id: string; enrollment_code: string; full_name: string };
+async function trailProjectIds(student: RegistryStudent) {
+  const { data: reg } = await admin.from("vertice_student_registry").select("email").eq("id", student.id).maybeSingle();
+  const email = String(reg?.email ?? "").trim().toLowerCase();
+  const { data: links } = await admin.from("vertice_extension_students")
+    .select("project_id, registration_number, email, status, removed_at, deleted_at")
+    .eq("institution_id", student.institution_id);
+  const enrollment = String(student.enrollment_code ?? "").trim().toUpperCase();
+  return [...new Set((links ?? []).filter((l) => !l.removed_at && !l.deleted_at && (l.status ?? "ativo") === "ativo" && (
+    (enrollment && String(l.registration_number ?? "").trim().toUpperCase() === enrollment) ||
+    (email && String(l.email ?? "").trim().toLowerCase() === email))).map((l) => l.project_id as string))];
+}
+async function trailDashboard(student: RegistryStudent) {
+  const ids = await trailProjectIds(student);
+  if (!ids.length) return { student: { full_name: student.full_name, enrollment_code: student.enrollment_code }, trails: [] };
+  const [projects, trails, members] = await Promise.all([
+    admin.from("vertice_extension_projects").select("id, title, code, semester, coordinator_name, deleted_at").in("id", ids).eq("institution_id", student.institution_id),
+    admin.from("vertice_extension_trails").select("project_id, class_label, answers, status, submitted_at, evaluation, grade, general_comment, evaluated_at, updated_at").in("project_id", ids).eq("institution_id", student.institution_id),
+    admin.from("vertice_extension_students").select("project_id, full_name, removed_at, deleted_at").in("project_id", ids).eq("institution_id", student.institution_id),
+  ]);
+  const byProject = new Map((trails.data ?? []).map((t) => [t.project_id, t]));
+  return {
+    student: { full_name: student.full_name, enrollment_code: student.enrollment_code },
+    trails: (projects.data ?? []).filter((p) => !p.deleted_at).map((p) => {
+      const t = byProject.get(p.id);
+      const closed = t && (t.status === "avaliado" || t.status === "devolvido");
+      return {
+        project: { id: p.id, title: p.title, code: p.code, semester: p.semester, coordinator_name: p.coordinator_name },
+        members: (members.data ?? []).filter((m) => m.project_id === p.id && !m.removed_at && !m.deleted_at).map((m) => m.full_name),
+        trail: {
+          class_label: t?.class_label ?? null, answers: t?.answers ?? {}, status: t?.status ?? "em_andamento",
+          submitted_at: t?.submitted_at ?? null, updated_at: t?.updated_at ?? null,
+          // Nota e devolutiva só aparecem para o aluno depois de concluída ou devolvida.
+          grade: closed ? t?.grade ?? null : null, general_comment: closed ? t?.general_comment ?? null : null,
+          evaluation: closed ? t?.evaluation ?? {} : {}, evaluated_at: closed ? t?.evaluated_at ?? null : null,
+        },
+      };
+    }),
+  };
+}
 
 function clientIp(req: Request) {
   return req.headers.get("cf-connecting-ip")?.trim() || req.headers.get("x-real-ip")?.trim() || "unknown";
@@ -46,7 +92,7 @@ function clientIp(req: Request) {
 
 async function readJson(req: Request): Promise<Record<string, unknown>> {
   const text = await req.text();
-  if (text.length > 16384) throw new Fail(413, "request_too_large");
+  if (text.length > 65536) throw new Fail(413, "request_too_large");
   try { const v = JSON.parse(text); if (v && typeof v === "object" && !Array.isArray(v)) return v; } catch { /* fallthrough */ }
   throw new Fail(400, "invalid_request");
 }
@@ -77,6 +123,7 @@ async function activeRule(student: { institution_id: string; course_id: string; 
 }
 
 async function dashboard(student: { id: string; institution_id: string; course_id: string; full_name: string; enrollment_code: string; curriculum_version: string | null }, mod: string) {
+  if(mod === "trilha") return trailDashboard(student);
   if(mod === "conecta") return {student:{full_name:student.full_name,enrollment_code:student.enrollment_code},conecta:true};
   const [course, rule, subs] = await Promise.all([
     admin.from("vertice_courses").select("name").eq("id", student.course_id).maybeSingle(),
@@ -117,7 +164,7 @@ async function dashboard(student: { id: string; institution_id: string; course_i
 
 async function sendLinkEmail(to: string, name: string, link: string, mod: string, institutionId?:string, courseId?:string) {
 
-  const label = mod === "conecta" ? "Conecta 360°" : mod === "estagio" ? "Estágio Obrigatório" : "Atividades Complementares";
+  const label = mod === "trilha" ? "Trilhas de Extensão" : mod === "conecta" ? "Conecta 360°" : mod === "estagio" ? "Estágio Obrigatório" : "Atividades Complementares";
   const html = `<div style="font-family:Arial,sans-serif;max-width:480px;margin:0 auto;padding:24px;color:#1e293b">
   <h2 style="margin:0 0 12px">Olá, ${esc(name)}!</h2>
   <p>Você solicitou acesso ao módulo de <strong>${esc(label)}</strong> da sua instituição.</p>
@@ -126,7 +173,7 @@ async function sendLinkEmail(to: string, name: string, link: string, mod: string
   <p style="font-size:13px;color:#64748b">Se você não fez esta solicitação, ignore este e-mail. Ninguém acessa sua conta sem este link.</p>
   <hr style="border:none;border-top:1px solid #e2e8f0;margin:24px 0">
   <p style="font-size:11px;color:#94a3b8">Plataforma Vértice Educação Superior</p></div>`;
-  await sendPortalEmail({module:mod==='ac'?'atividades-complementares':mod==='conecta'?'conecta':'estagio',recipient:to,institutionId,courseId,fingerprint:link},async()=>({subject:`Seu acesso — ${label}`,html}),{env:name=>Deno.env.get(name),db:admin,fetch,log:entry=>console.log(JSON.stringify(entry))});
+  await sendPortalEmail({module:mod==='ac'?'atividades-complementares':mod==='conecta'?'conecta':mod==='trilha'?'extensao':'estagio',recipient:to,institutionId,courseId,fingerprint:link},async()=>({subject:`Seu acesso — ${label}`,html}),{env:name=>Deno.env.get(name),db:admin,fetch,log:entry=>console.log(JSON.stringify(entry))});
 }
 
 async function handle(action: string, b: Record<string, unknown>, req: Request) {
@@ -234,6 +281,26 @@ async function handle(action: string, b: Record<string, unknown>, req: Request) 
     await admin.from("vertice_student_sessions").update({ revoked_at: new Date().toISOString() }).eq("id", session.id);
     return { ok: true };
   }
+
+  if (action === "trail_save" || action === "trail_submit") {
+    if (mod !== "trilha") throw new Fail(400, "invalid_action");
+    const projectId = str(b.project_id, 40);
+    if (!UUID.test(projectId) || !(await trailProjectIds(student)).includes(projectId)) throw new Fail(403, "trail_denied");
+    const { data: current } = await admin.from("vertice_extension_trails").select("status, answers")
+      .eq("project_id", projectId).eq("institution_id", student.institution_id).maybeSingle();
+    if (current && !TRAIL_EDITABLE.has(current.status)) throw new Fail(409, "trail_locked");
+    const incoming = (b.answers && typeof b.answers === "object" && !Array.isArray(b.answers)) ? b.answers as Record<string, unknown> : {};
+    const answers: Record<string, string> = { ...(current?.answers ?? {}) };
+    for (const [k, v] of Object.entries(incoming)) if (TRAIL_KEYS.has(k) && typeof v === "string") answers[k] = v.slice(0, 8000);
+    const row: Record<string, unknown> = { institution_id: student.institution_id, project_id: projectId, answers };
+    if (action === "trail_submit") { row.status = "enviado"; row.submitted_at = new Date().toISOString(); }
+    else if (!current) row.status = "em_andamento";
+    const { error } = await admin.from("vertice_extension_trails").upsert(row, { onConflict: "project_id" });
+    if (error) { console.error("student-portal: trail", error.code); throw new Fail(503, "unavailable"); }
+    return { data: await trailDashboard(student) };
+  }
+
+  if (mod === "trilha") throw new Fail(400, "invalid_action");
 
   if (action === "upload_url") {
     const type = str(b.content_type, 80);
