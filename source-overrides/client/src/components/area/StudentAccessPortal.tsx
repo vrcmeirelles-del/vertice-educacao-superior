@@ -1,6 +1,6 @@
 // StudentAccessPortal.tsx — Acesso do estudante sem senha (Atividades Complementares / Estágio)
 //
-// Fluxo: o estudante informa matrícula, CPF e e-mail → recebe um link pessoal por e-mail →
+// Fluxo: o estudante se identifica por matrícula + CPF e informa um e-mail só para receber o link pessoal →
 // o link (token de uso único, 30 min) abre uma sessão própria → saldo, solicitações e envio de atividades.
 // Toda leitura e escrita passa pela Edge Function vertice-student-portal; o navegador não consulta
 // tabelas de estudantes diretamente.
@@ -44,7 +44,8 @@ const ERROR_LABEL: Record<string, string> = {
   invalid_submission: 'Preencha título, categoria e carga horária (em horas).',
   invalid_category: 'Categoria indisponível para o seu regulamento.',
   no_rule: 'O regulamento do seu curso ainda não foi cadastrado pela coordenação.',
-  too_many: 'Limite diário de envios atingido. Tente novamente amanhã.',
+  too_many: 'Muitas tentativas em pouco tempo. Aguarde alguns minutos e tente de novo.',
+  duplicate: 'Este documento já foi enviado anteriormente.',
 };
 
 const box: React.CSSProperties = { padding: '8px 12px', border: '1px solid var(--vx-border,#e2e8f0)', borderRadius: 8, background: 'var(--vx-surface,#fff)', marginBottom: 8 };
@@ -154,12 +155,13 @@ export default function StudentAccessPortal({ institutionId, institutionName, pu
         </div>
 
         {step === 'loading' && <p role="status" style={{ textAlign: 'center', ...small }}>Abrindo seu acesso…</p>}
-        {step === 'form' && <RequestForm institutionId={institutionId} module={mod} notice={notice} onLogin={(s, d) => { setSession(s); setData(d); setStep('dashboard'); }} />}
+        {step === 'form' && <RequestForm institutionId={institutionId} module={mod} notice={notice} onSent={() => setStep('sent')} />}
         {step === 'sent' && (
           <div style={{ textAlign: 'center', padding: '1rem 0' }}>
-            <div style={{ fontSize: '2.5rem', marginBottom: 12 }} aria-hidden="true">✅</div>
-            <h3 style={{ margin: '0 0 8px' }}>Acesso verificado</h3>
-            <p style={{ fontSize: '.875rem', color: 'var(--vx-muted)', lineHeight: 1.5 }}>Carregando seus dados…</p>
+            <div style={{ fontSize: '2.5rem', marginBottom: 12 }} aria-hidden="true">📬</div>
+            <h3 style={{ margin: '0 0 8px' }}>Verifique seu e-mail</h3>
+            <p style={{ fontSize: '.875rem', color: 'var(--vx-muted)', lineHeight: 1.5 }}>Se a matrícula e o CPF estiverem corretos, enviamos um link pessoal para o e-mail informado. Ele vale por 30 minutos e só pode ser usado uma vez.</p>
+            <button type="button" onClick={() => { setNotice(''); setStep('form'); }} style={ghost}>Voltar</button>
           </div>
         )}
         {step === 'dashboard' && data && session && (
@@ -173,9 +175,10 @@ export default function StudentAccessPortal({ institutionId, institutionName, pu
   );
 }
 
-function RequestForm({ institutionId, module, notice, onLogin }: { institutionId: string; module: string; notice: string; onLogin: (session: string, data: Dashboard) => void }) {
+function RequestForm({ institutionId, module, notice, onSent }: { institutionId: string; module: string; notice: string; onSent: () => void }) {
   const [enrollment, setEnrollment] = useState('');
   const [cpf, setCpf] = useState('');
+  const [email, setEmail] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
@@ -187,6 +190,7 @@ function RequestForm({ institutionId, module, notice, onLogin }: { institutionId
     return `${c.slice(0, 3)}.${c.slice(3, 6)}.${c.slice(6, 9)}-${c.slice(9)}`;
   };
 
+  // Identificação = matrícula + CPF (conferidos no servidor). O e-mail é só o destino do link.
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
@@ -194,25 +198,10 @@ function RequestForm({ institutionId, module, notice, onLogin }: { institutionId
     if (cleanCpf.length !== 11) { setError('CPF deve conter 11 dígitos.'); return; }
     setLoading(true);
     try {
-      // Validar CPF + matrícula via RPC (sem email, sem magic link)
-      const { data: loginResult } = await supabase.rpc('vertice_ac_student_login', { p_matricula: enrollment.trim(), p_cpf: cleanCpf, p_institution_id: institutionId });
-      if (!loginResult?.ok) { setError(loginResult?.error || 'Matrícula ou CPF não encontrado na base de alunos.'); setLoading(false); return; }
-      // Criar sessão local com student_id
-      const sessionKey = `student:${loginResult.student_id}`;
-      saveSession(sessionKey, institutionId, new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString());
-      // Carregar dashboard via edge function
-      try {
-        const dashboard = await call<Dashboard>({ action: 'dashboard', session: sessionKey, module });
-        onLogin(sessionKey, dashboard);
-      } catch {
-        // Se edge function falhar, montar dashboard mínimo dos dados da RPC
-        onLogin(sessionKey, {
-          student: { full_name: loginResult.name, enrollment_code: loginResult.enrollment_code, course_name: loginResult.course_name, current_semester: loginResult.current_semester || 1 },
-          rule: null, credited_minutes: 0, categories: [], submissions: [], placements: [],
-        });
-      }
-    } catch {
-      setError('Não foi possível verificar. Tente novamente.');
+      await call({ action: 'request', institution_id: institutionId, enrollment_code: enrollment.trim(), cpf: cleanCpf, email: email.trim(), module });
+      onSent();
+    } catch (err) {
+      setError(ERROR_LABEL[(err as Error).message] || 'Não foi possível enviar agora. Tente novamente.');
     } finally { setLoading(false); }
   };
 
@@ -225,11 +214,14 @@ function RequestForm({ institutionId, module, notice, onLogin }: { institutionId
       <label style={label}>CPF
         <input type="text" value={cpf} onChange={e => setCpf(formatCpf(e.target.value))} placeholder="000.000.000-00" required autoComplete="off" inputMode="numeric" style={input} />
       </label>
+      <label style={label}>E-mail para receber o link
+        <input type="email" value={email} onChange={e => setEmail(e.target.value)} required autoComplete="email" style={input} />
+      </label>
       {error && <p role="alert" style={{ color: '#dc2626', fontSize: '.8125rem', margin: 0 }}>{error}</p>}
       <button type="submit" disabled={loading} style={{ ...primary, marginTop: 4, opacity: loading ? .7 : 1, cursor: loading ? 'wait' : 'pointer' }}>
-        {loading ? 'Verificando…' : 'Acessar'}
+        {loading ? 'Enviando…' : 'Receber link de acesso'}
       </button>
-      <p style={{ ...small, textAlign: 'center', margin: '8px 0 0' }}>Informe sua matrícula e CPF. Não é preciso criar senha.</p>
+      <p style={{ ...small, textAlign: 'center', margin: '8px 0 0' }}>Não é preciso criar senha. A identificação é feita pela matrícula e pelo CPF; o e-mail serve só para receber o link e pode ser o que você usa hoje.</p>
     </form>
   );
 }
@@ -355,7 +347,7 @@ function StudentDashboard({ data, session, institutionId, purpose, onLogout, onC
   );
 }
 
-function SubmitActivity({ session, categories, institutionId, onDone }: { session: string; categories: Category[]; institutionId: string; onDone: () => Promise<void> }) {
+function SubmitActivity({ session, categories, onDone }: { session: string; categories: Category[]; institutionId?: string; onDone: () => Promise<void> }) {
   const [open, setOpen] = useState(false);
   const [title, setTitle] = useState('');
   const [issuer, setIssuer] = useState('');
@@ -373,41 +365,20 @@ function SubmitActivity({ session, categories, institutionId, onDone }: { sessio
     e.preventDefault();
     setMsg(null);
     if (!file) { setMsg({ ok: false, text: 'Anexe o comprovante.' }); return; }
-    const studentId = session.replace('student:', '');
-    if (!studentId) { setMsg({ ok: false, text: ERROR_LABEL.session_invalid }); return; }
     setSaving(true);
     try {
-      // Hash do arquivo para detecção de duplicidade
+      // Hash do arquivo: o servidor recusa o mesmo documento enviado duas vezes.
       let contentHash: string | null = null;
       try {
-        const buffer = await file.arrayBuffer();
-        const hash = await crypto.subtle.digest('SHA-256', buffer);
+        const hash = await crypto.subtle.digest('SHA-256', await file.arrayBuffer());
         contentHash = Array.from(new Uint8Array(hash)).map(b => b.toString(16).padStart(2, '0')).join('');
-      } catch { /* ok sem hash */ }
-
-      // Upload direto ao Storage (path compatível com policy existente: ac/{institution_id}/...)
-      const ext = file.name.split('.').pop() || 'pdf';
-      const path = `ac/${institutionId}/${studentId}_${Date.now()}.${ext}`;
-      const { error: upErr } = await supabase.storage.from('vertice-documents').upload(path, file, { contentType: file.type, upsert: false });
-      // Se upload falhar (anon sem permissão), submeter sem arquivo — coordenador verá aviso
-      if (upErr) console.warn('Upload falhou (permissão), submetendo sem arquivo:', upErr.message);
-
-      // Submeter via RPC
-      const hrs = Number(hours.replace(',', '.'));
-      const minutes = Math.round(hrs * 60);
-      const { data: result } = await supabase.rpc('vertice_ac_student_submit', {
-        p_student_id: studentId,
-        p_institution_id: institutionId,
-        p_category_id: categoryId || null,
-        p_title: title.trim(),
-        p_issuer: issuer.trim(),
-        p_documentary_minutes: minutes,
-        p_content_hash: contentHash,
-      });
-      if (result && !result.ok) {
-        setMsg({ ok: false, text: result.duplicate ? '⚠️ Este documento já foi enviado anteriormente.' : (result.error || 'Erro ao enviar.') });
-        setSaving(false); return;
-      }
+      } catch { /* segue sem hash */ }
+      // Upload por URL assinada emitida pela função (o navegador não grava direto no Storage).
+      const up = await call<{ path: string; token: string }>({ action: 'upload_url', session, module: 'ac', content_type: file.type, size: file.size });
+      const { error: upErr } = await supabase.storage.from('vertice-documents').uploadToSignedUrl(up.path, up.token, file, { contentType: file.type });
+      if (upErr) throw new Error('file_missing');
+      await call({ action: 'submit', session, module: 'ac', title: title.trim(), issuer: issuer.trim(), category_id: categoryId,
+        hours: Number(hours.replace(',', '.')), start_date: start || null, end_date: end || null, path: up.path, content_hash: contentHash });
       reset();
       setOpen(false);
       setMsg({ ok: true, text: 'Atividade enviada. Ela aparece abaixo como "Enviada" até a análise da coordenação.' });
