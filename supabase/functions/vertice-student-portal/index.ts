@@ -106,7 +106,7 @@ async function sessionFrom(key: unknown, mod = "ac") {
   if (!s || s.revoked_at || new Date(s.expires_at).getTime() <= Date.now()) throw new Fail(401, "session_invalid");
   if(s.access_scope !== (mod === 'conecta' ? 'conecta' : 'academic')) throw new Fail(401, 'session_invalid');
   const { data: st } = await admin.from("vertice_student_registry")
-    .select("id, institution_id, course_id, enrollment_code, full_name, curriculum_version, academic_status")
+    .select("id, institution_id, course_id, enrollment_code, full_name, curriculum_version, academic_status, current_semester")
     .eq("id", s.student_id).eq("institution_id", s.institution_id).maybeSingle();
   if (!st || !eligible(st.academic_status, mod)) throw new Fail(401, "session_invalid");
   return { session: s, student: st };
@@ -122,7 +122,7 @@ async function activeRule(student: { institution_id: string; course_id: string; 
   return valid.find((r) => student.curriculum_version && r.curriculum_version === student.curriculum_version) ?? valid[0] ?? null;
 }
 
-async function dashboard(student: { id: string; institution_id: string; course_id: string; full_name: string; enrollment_code: string; curriculum_version: string | null }, mod: string) {
+async function dashboard(student: { id: string; institution_id: string; course_id: string; full_name: string; enrollment_code: string; curriculum_version: string | null; current_semester?: number | null }, mod: string) {
   if(mod === "trilha") return trailDashboard(student);
   if(mod === "conecta") return {student:{full_name:student.full_name,enrollment_code:student.enrollment_code},conecta:true};
   const [course, rule, subs] = await Promise.all([
@@ -153,7 +153,7 @@ async function dashboard(student: { id: string; institution_id: string; course_i
     placements = pl ?? [];
   }
   return {
-    student: { full_name: student.full_name, enrollment_code: student.enrollment_code, course_name: course.data?.name ?? null },
+    student: { full_name: student.full_name, enrollment_code: student.enrollment_code, course_name: course.data?.name ?? null, current_semester: student.current_semester ?? 1 },
     rule: rule ? { id: rule.id, rule_version: rule.rule_version, total_required_minutes: rule.total_required_minutes } : null,
     credited_minutes: credited,
     categories,
@@ -267,7 +267,7 @@ async function handle(action: string, b: Record<string, unknown>, req: Request) 
     const t = used?.[0];
     if (!t) throw new Fail(401, "link_invalid");
     const { data: st } = await admin.from("vertice_student_registry")
-      .select("id, institution_id, course_id, enrollment_code, full_name, curriculum_version, academic_status")
+      .select("id, institution_id, course_id, enrollment_code, full_name, curriculum_version, academic_status, current_semester")
       .eq("id", t.student_id).eq("institution_id", t.institution_id).maybeSingle();
     if (!st || !eligible(st.academic_status, moduleOf(b.module))) throw new Fail(401, "link_invalid");
     const key = randomHex(32);
@@ -357,11 +357,17 @@ async function handle(action: string, b: Record<string, unknown>, req: Request) 
     const { count } = await admin.from("vertice_ac_submissions").select("id", { count: "exact", head: true })
       .eq("student_id", student.id).gte("created_at", since);
     if ((count ?? 0) >= MAX_SUBMISSIONS_PER_DAY) throw new Fail(429, "too_many");
+    const contentHash = HEX64.test(str(b.content_hash, 64)) ? str(b.content_hash, 64) : null;
+    if (contentHash) {
+      const { count: dup } = await admin.from("vertice_ac_submissions").select("id", { count: "exact", head: true })
+        .eq("student_id", student.id).eq("content_hash", contentHash);
+      if ((dup ?? 0) > 0) throw new Fail(409, "duplicate");
+    }
     const { data: row, error } = await admin.from("vertice_ac_submissions").insert({
       institution_id: student.institution_id, student_id: student.id, rule_id: rule.id, category_id: cat.id,
       title, issuer, participant_name: student.full_name,
       start_date: date(b.start_date), end_date: date(b.end_date),
-      documentary_minutes: Math.round(hours * 60), external_url: path, status: "submitted",
+      documentary_minutes: Math.round(hours * 60), external_url: path, status: "submitted", content_hash: contentHash,
     }).select("id, title, issuer, documentary_minutes, status, created_at, category_id").single();
     if (error) throw new Fail(503, "unavailable");
     return { submission: row };
