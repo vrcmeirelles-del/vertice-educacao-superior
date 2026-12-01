@@ -105,11 +105,11 @@ export default function CourseRaioX({ institutionId, courses, role, onNavigate }
         if (r.data) setEvolucao(r.data.map((d: any) => ({ ...d.payload, date: d.source_report_at })));
       }).catch(() => {});
       // Ensalamento
-      Promise.resolve(supabase.from('vertice_turma_stats').select('semestre,serie,turma,matriculados').eq('institution_id', institutionId).eq('codigo', course?.code || '027').order('semestre', { ascending: true })).then(r => {
+      Promise.resolve(supabase.from('vertice_turma_stats').select('semestre,serie,turma,matriculados').eq('institution_id', institutionId).eq('codigo', course?.code ?? '').order('semestre', { ascending: true })).then(r => {
         if (r.data) setEnsalamento(r.data);
       }).catch(() => {});
       // Top reprovadores
-      Promise.resolve(supabase.from('vertice_offering_outcomes').select('semester,teachers,discipline_enrollments,rf,rn,ra,avg_final').eq('institution_id', institutionId).eq('course_code', course?.code || '027').gte('semester', '2023/01')).then(r => {
+      Promise.resolve(supabase.from('vertice_offering_outcomes').select('semester,teachers,discipline_enrollments,rf,rn,ra,avg_final').eq('institution_id', institutionId).eq('course_code', course?.code ?? '').gte('semester', '2023/01')).then(r => {
         if (!r.data) return;
         const byProf: Record<string, { turmas: number; alunos: number; rf: number; rn: number; ra: number; total: number; somas_media: number; n_medias: number }> = {};
         for (const row of r.data as any[]) {
@@ -145,7 +145,7 @@ export default function CourseRaioX({ institutionId, courses, role, onNavigate }
     // Get roster entries with student contact info + offering outcomes for failures
     Promise.all([
       supabase.from('vertice_roster_entries').select('student_name,cpf_hash,email,telefone,turma,periodo,status').eq('institution_id', institutionId).order('student_name'),
-      supabase.from('vertice_offering_outcomes').select('semester,teachers,discipline,class_label,rf,rn,ra,avg_final,other_status').eq('institution_id', institutionId).eq('course_code', course?.code || '027').gte('semester', '2023/01'),
+      supabase.from('vertice_offering_outcomes').select('semester,teachers,discipline,class_label,rf,rn,ra,avg_final,other_status').eq('institution_id', institutionId).eq('course_code', course?.code ?? '').gte('semester', '2023/01'),
     ]).then(([rosterR, ofR]) => {
       const roster = (rosterR.data || []) as any[];
       const outcomes = (ofR.data || []) as any[];
@@ -221,7 +221,7 @@ export default function CourseRaioX({ institutionId, courses, role, onNavigate }
         })}
       </div>
 
-      {viewMode === 'bi' && <DireitoBIDashboard institutionId={institutionId} courseId={selectedCourse} courseCode={course?.code || '027'} vacancies={vagasAutorizadas} />}
+      {viewMode === 'bi' && <DireitoBIDashboard institutionId={institutionId} courseId={selectedCourse} courseCode={course?.code ?? ''} vacancies={vagasAutorizadas} />}
 
       {viewMode === 'alunos' && (
         loadingAlunos ? <p className="alumni-loading">Carregando alunos…</p> : (
@@ -470,7 +470,7 @@ export default function CourseRaioX({ institutionId, courses, role, onNavigate }
               </table>;
             })()}
             <Row label="Vagas autorizadas/semestre" value={vagasAutorizadas > 0 ? `${vagasAutorizadas} (${vagasAutorizadas * 2}/ano)` : 'N/D'} />
-            <Hint>Crescimento de 1 turma (2023) para {ensalamento.filter(e => e.semestre === ensalamento[ensalamento.length - 1]?.semestre).length} turmas. Ensalamento reflete demanda real.</Hint>
+            <Hint>Turmas e matrículas registradas para o curso em cada semestre.</Hint>
           </Block>}
 
           {/* BI: Top Reprovadores */}
