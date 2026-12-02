@@ -1,7 +1,7 @@
 // source-overrides/client/src/components/area/CardIndicadoresExternos.tsx
 // Card "Indicadores externos homologados" para o Raio-X do Curso.
-// Le a view public.v_course_external_indicators (migracao 09_mapa_eorbit_curso.sql).
-// Segue o padrao do repositorio: cliente @/lib/supabase + estilo inline dos cards.
+// Lê a view public.v_course_external_indicators (migração 09_mapa_eorbit_curso.sql).
+// Segue o padrão do repositório: cliente @/lib/supabase + estilo inline dos cards.
 
 import { useEffect, useState } from 'react';
 import { supabase } from '@/lib/supabase';
@@ -66,7 +66,7 @@ export default function CardIndicadoresExternos({
       }}
     >
       <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8 }}>
-        <h3 style={{ margin: '0 0 2px' }}>Indicadores externos homologados</h3>
+        <h3 style={{ margin: '0 0 2px' }}>📥 Indicadores externos homologados</h3>
         {homologadoEm && (
           <span style={{ fontSize: '.75rem', color: muted }}>
             Homologado em {new Date(homologadoEm).toLocaleDateString('pt-BR')}
@@ -79,7 +79,7 @@ export default function CardIndicadoresExternos({
           <tr style={{ color: muted, textAlign: 'left' }}>
             <th style={{ padding: '4px 0' }}>Semestre</th>
             <th style={{ padding: '4px 0', textAlign: 'right' }}>Matriculados</th>
-            <th style={{ padding: '4px 0', textAlign: 'right' }}>Nao matriculados</th>
+            <th style={{ padding: '4px 0', textAlign: 'right' }}>Não matriculados</th>
           </tr>
         </thead>
         <tbody>
@@ -94,7 +94,7 @@ export default function CardIndicadoresExternos({
       </table>
 
       <p style={{ fontSize: '.75rem', color: muted, margin: '8px 0 0' }}>
-        Fonte externa homologada (e-ORBIT). Exibido separadamente dos KPIs academicos oficiais.
+        Fonte externa homologada (e-ORBIT). Exibido separadamente dos KPIs acadêmicos oficiais.
       </p>
     </section>
   );
