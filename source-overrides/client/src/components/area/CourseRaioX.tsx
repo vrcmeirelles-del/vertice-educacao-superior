@@ -3,6 +3,7 @@
 // Cada bloco com link "Abrir aba →" para detalhar na aba de origem.
 import { useState, useEffect } from 'react';
 import { supabase } from '@/lib/supabase';
+import CardIndicadoresExternos from './CardIndicadoresExternos';
 import './egressos360.css';
 import DireitoBIDashboard from '../bi/DireitoBIDashboard';
 
@@ -308,6 +309,7 @@ function CourseRaioXDetails({ institutionId, courses, role, onNavigate, selected
             {d.docentes_total === 0 && <Empty>Sem dados de docentes.</Empty>}
           </Block>
 
+          <CardIndicadoresExternos institutionId={institutionId} courseId={selectedCourse} />
           <Block title="Risco Acadêmico" icon="⚠" onClick={() => nav('auditoria')}>
             <Row label="Alunos em risco" value={d.alunos_risco} bad={d.alunos_risco > 0} />
             <Row label="Reprovações totais" value={d.reprovacoes_total} />
