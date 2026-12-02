@@ -5,6 +5,10 @@ on:
     paths:
       - "source-overrides/client/src/pages/OwnerDashboard.tsx"
       - "source-overrides/client/src/pages/ExperienceAdmin.tsx"
+      - "source-overrides/client/src/components/DemoLeads.tsx"
+      - "source-overrides/client/src/components/CommercialScripts.tsx"
+      - "source-overrides/client/src/lib/commercial-scripts.ts"
+      - "source-overrides/server/commercial-scripts.test.ts"
       - "source-overrides/client/src/pages/MasterCommercialSuite.tsx"
       - "source-overrides/client/src/pages/master-commercial-suite.css"
       - "source-overrides/server/master-commercial-suite.test.ts"
@@ -38,12 +42,13 @@ jobs:
           test -f .master-build/server/master-demo-invitations.test.ts
           test -f .master-build/server/master-commercial-suite.test.ts
           test -f .master-build/client/src/pages/ExperienceAdmin.tsx
+          test -f .master-build/server/commercial-scripts.test.ts
       - name: Instalar dependências
         working-directory: .master-build
         run: npm ci --legacy-peer-deps --no-audit --no-fund
       - name: Testar navegação e escopo Master
         working-directory: .master-build
-        run: npx vitest run server/master-demo-invitations.test.ts server/master-commercial-suite.test.ts
+        run: npx vitest run server/master-demo-invitations.test.ts server/master-commercial-suite.test.ts server/commercial-scripts.test.ts
       - name: Compilar portal real
         working-directory: .master-build
         run: npm run build:static
@@ -55,3 +60,5 @@ jobs:
           grep -Rql 'Gerar convite comercial' .master-build/dist/public/assets
           grep -Rql 'Captação sem permanência' .master-build/dist/public/assets
           grep -Rql 'Fato & Ordem' .master-build/dist/public/assets
+          grep -Rql 'Biblioteca de roteiros comerciais' .master-build/dist/public/assets
+          grep -Rql 'Roteiros sugeridos' .master-build/dist/public/assets
