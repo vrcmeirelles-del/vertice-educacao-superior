@@ -5,7 +5,7 @@ import { can, deleteRow, explain, fmtDate, saveRow, today, type Role, type Row }
 import { supabase } from "@/lib/supabase";
 import {
   ANDAMENTO, ANDAMENTO_BADGE, ANDAMENTO_COR, CICLO_BASE, CONFORMIDADE, CONFORMIDADE_BADGE, CONFORMIDADE_COR, DIMENSOES_INSTRUMENTO,
-  EIXOS_INSTITUCIONAL, OBJETOS_INSTITUCIONAL, TIPOS_INSTRUMENTO,
+  EIXOS_INSTITUCIONAL, OBJETOS_INSTITUCIONAL, TIPOS_INSTRUMENTO, ESCALA_MATURIDADE, ESCALA_IMPACTO, PROGRESSAO_MATURIDADE, FONTE_INSTITUCIONAL, maturidadeValida,
   FASES, ITENS_CPA, MARCOS, NI_TABLES, PERFIL_ROTULO, TEMAS, VAZIO, carregarInstrumento, cicloRotulo, garantirLinhaChecklist,
   mesmoEscopo, objetosDoEscopo, perfilArea, resumir, semearChecklist, semearCiclo, semearCpa, statusValido, urlSegura, usuarioAtual,
   type AndamentoStatus, type Conformidade, type DadosInstrumento, type ObjetoInstrumento, type Tema, type TipoInstrumento,
@@ -139,10 +139,10 @@ function InstitucionalPanel({ institutionId, role, onUploadDocument }: { institu
   return (
     <div className="ni-inst-panel">
       <p className="area-note" style={{marginBottom:12}}>
-        <strong>[Não verificado]</strong> Instrumento institucional de recredenciamento em fase de consulta pública.
-        Os eixos e objetos abaixo são baseados no parecer CONIF/FDE (jul/2026) e na ata da 211ª reunião da CONAES.
-        Serão atualizados quando a versão definitiva for publicada pelo INEP.
+        <strong>Proposta do Inep.</strong> Eixos e temas conforme {FONTE_INSTITUCIONAL}.
+        Os roteiros de verificação são do Vértice. Os títulos serão confirmados quando o instrumento definitivo for publicado.
       </p>
+      <EscalasInep />
       <NovoDocumentosResumo2026 state={documents} role={role}/>
       <CorrespondenciasInstitucionais institutionId={institutionId} role={role} onLinksUpdated={setLinkedDocs} />
       <div className="ni-inst-eixos">
@@ -325,6 +325,7 @@ function ChecklistPanel({ institutionId, role, data, reload, fail, courses, cour
           <h3>Checklist diagnóstico · {objetos.length} objetos de avaliação</h3>
           <SeletorEscopo courses={courses} value={courseId ?? ""} onChange={onCourse} />
         </div>
+        <EscalasInep />
         {course && !perfilArea(course) && (
           <p className="area-note">A dimensão 4 está catalogada para a Área 04 (Negócios, Administração e Direito). Este curso é avaliado nas dimensões 1 a 3.</p>
         )}
@@ -436,7 +437,7 @@ function ChecklistPanel({ institutionId, role, data, reload, fail, courses, cour
               <div className="table-scroll">
                 <table className="area-table ni-table">
                   <thead>
-                    <tr><th>Código</th><th>Objeto de avaliação</th><th>Situação</th><th>Responsável<ContextHelp title="Responsável" /></th><th>Evidências</th><th /></tr>
+                    <tr><th>Código</th><th>Objeto de avaliação</th><th>Situação</th><th>Maturidade</th><th>Responsável<ContextHelp title="Responsável" /></th><th>Evidências</th><th /></tr>
                   </thead>
                   <tbody>
                     {lista.map(({ o, row, status }) => {
@@ -446,6 +447,7 @@ function ChecklistPanel({ institutionId, role, data, reload, fail, courses, cour
                         <ObjetoLinhas key={o.code} o={o} row={row} status={status} ev={ev} aberto={aberto} edit={edit} ocupado={busy === o.code}
                           onToggle={() => setOpen(aberto ? null : o.code)}
                           onStatus={v => gravar(o, row, { status: v })}
+                          onMaturity={v => gravar(o, row, { maturity: v })}
                           onSalvar={(notes, responsible) => gravar(o, row, { notes: notes || null, responsible: responsible || null })}
                           onUpload={undefined} onDocumentPanel={course? <NovoObjetoDocumentos2026 state={documents} role={role} object={{code:o.code,title:o.title,hint:o.hint}}/>:null} />
                       );
@@ -461,9 +463,9 @@ function ChecklistPanel({ institutionId, role, data, reload, fail, courses, cour
   );
 }
 
-function ObjetoLinhas({ o, row, status, ev, aberto, edit, ocupado, onToggle, onStatus, onSalvar, onUpload, onDocumentPanel }: {
+function ObjetoLinhas({ o, row, status, ev, aberto, edit, ocupado, onToggle, onStatus, onMaturity, onSalvar, onUpload, onDocumentPanel }: {
   o: ObjetoInstrumento; row?: Row; status: Conformidade; ev: number; aberto: boolean; edit: boolean; ocupado: boolean;
-  onToggle: () => void; onStatus: (v: Conformidade) => void; onSalvar: (notes: string, responsible: string) => void; onUpload?: () => void; onDocumentPanel?: ReactNode;
+  onToggle: () => void; onStatus: (v: Conformidade) => void; onMaturity?: (v: number | null) => void; onSalvar: (notes: string, responsible: string) => void; onUpload?: () => void; onDocumentPanel?: ReactNode;
 }) {
   const [notes, setNotes] = useState(String(row?.notes ?? ""));
   const [resp, setResp] = useState(String(row?.responsible ?? ""));
@@ -497,6 +499,17 @@ function ObjetoLinhas({ o, row, status, ev, aberto, edit, ocupado, onToggle, onS
             <span className={`badge ${CONFORMIDADE_BADGE[status]}`}>{CONFORMIDADE.find(([k]) => k === status)?.[1]}</span>
           )}
         </td>
+        <td>{(() => {
+          const m = maturidadeValida(row?.maturity);
+          const info = m ? ESCALA_MATURIDADE[m - 1] : null;
+          return edit && onMaturity ? (
+            <select value={m ?? ""} disabled={ocupado} aria-label={`Nível de maturidade do objeto ${o.code}`} title={info?.descricao}
+              onChange={e => onMaturity(e.target.value ? Number(e.target.value) : null)}>
+              <option value="">—</option>
+              {ESCALA_MATURIDADE.map(n => <option key={n.nivel} value={n.nivel}>{n.nivel} · {n.sintese}</option>)}
+            </select>
+          ) : info ? <span className="ni-maturity" style={{ background: info.cor }} title={info.descricao}>{info.nivel} · {info.sintese}</span> : <small>—</small>;
+        })()}</td>
         <td><small>{String(row?.responsible ?? "—")}</small></td>
         <td>
           {ev}
@@ -511,7 +524,7 @@ function ObjetoLinhas({ o, row, status, ev, aberto, edit, ocupado, onToggle, onS
       {aberto && (
         <tr className="ni-detail">
           <td />
-          <td colSpan={5}>
+          <td colSpan={6}>
             <p className="area-muted small"><strong>Roteiro de verificação:</strong> {o.hint}</p>
             {onUpload && <button type="button" className="corp-button small" onClick={onUpload}>Enviar arquivo deste objeto</button>}
             {onDocumentPanel}
@@ -1001,7 +1014,7 @@ const OBJECT_MODULE_MAP: Record<string, { module: string; label: string; query: 
     { module: 'extensao', label: 'Projetos extensão', query: 'vertice_extension_projects', valueKey: 'count', icon: '🤝' },
   ],
   // Institucional
-  'E3.6': [ // Egressos institucional
+  'E1.4': [ // Atendimento ao estudante e egressos (institucional)
     { module: 'egressos', label: 'Egressos na base', query: 'vertice_alumni_education', valueKey: 'count', icon: '🎓' },
   ],
 };
@@ -1025,5 +1038,28 @@ function ModuleAutoIndicators({ objectCode }: { objectCode: string }) {
         Dados extraídos em tempo real dos módulos TCC, AC, Estágio, Extensão e Egressos. Use como evidência complementar na avaliação.
       </p>
     </div>
+  );
+}
+
+/** Escalas apresentadas pelo Inep (25/11/2026): maturidade de 1 a 5 e classificação de impacto dos objetos. */
+function EscalasInep() {
+  return (
+    <details className="ni-escalas">
+      <summary>Como o Inep vai pontuar: escala de maturidade (1 a 5) e escala de impacto</summary>
+      <p className="area-muted small">A escala não é contagem de itens atendidos: caracteriza o que o curso ou a instituição demonstra fazer de forma institucionalizada, numa progressão {PROGRESSAO_MATURIDADE.join(" → ")}.</p>
+      <div className="ni-escalas-grid">
+        {ESCALA_MATURIDADE.map(n => (
+          <div key={n.nivel} className="ni-escala-nivel" style={{ borderTopColor: n.cor }}>
+            <strong><span style={{ background: n.cor }}>{n.nivel}</span> {n.sintese}</strong>
+            <small>{n.descricao}</small>
+          </div>
+        ))}
+      </div>
+      <table className="area-table ni-escala-impacto">
+        <thead><tr><th>Classificação</th><th>Marco central</th><th>Definição</th></tr></thead>
+        <tbody>{ESCALA_IMPACTO.map(i => <tr key={i.classe}><td><strong>{i.classe}</strong></td><td>{i.marco}</td><td>{i.definicao}</td></tr>)}</tbody>
+      </table>
+      <p className="area-muted small">Fonte: {FONTE_INSTITUCIONAL}.</p>
+    </details>
   );
 }

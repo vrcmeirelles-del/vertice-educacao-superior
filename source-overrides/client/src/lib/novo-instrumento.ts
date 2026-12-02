@@ -148,64 +148,100 @@ export function objetosDoEscopo(course?: Row | null): ObjetoInstrumento[] {
 }
 
 // ================================================================ instrumento institucional (recredenciamento)
-// 5 eixos da proposta de avaliação institucional externa em construção pelo INEP.
-// [Não verificado] Baseado no parecer CONIF/FDE jul/2026 e na ata da 211ª reunião da CONAES.
-// Os títulos e objetos serão atualizados quando a versão definitiva for publicada.
+// 5 eixos do Instrumento de Avaliação Institucional Externa conforme apresentação do Inep/DAES
+// (UFMG em Diálogo, 25/11/2026). Os temas de cada eixo são os do slide; os roteiros (hint) são do Vértice.
+// Ainda é proposta: os títulos ficam marcados como provisórios até a publicação do instrumento em portaria.
+// Versão anterior (parecer CONIF/FDE jul/2026 e 211ª reunião da CONAES) preservada em
+// scripts/instrumentos/fontes/novo-instrumento.2026-11-25.ts; vínculos migrados em 20261202170000.
 
 export type Dimensao = 1 | 2 | 3 | 4 | 5;
 export type EixoInstitucional = { code: string; eixo: number; title: string; hint: string; temas: Tema[]; provisorio?: boolean };
 
+export const FONTE_INSTITUCIONAL = "Apresentação Inep/DAES — UFMG em Diálogo, 25/11/2026 (proposta, ainda não publicada em portaria)";
+
 export const EIXOS_INSTITUCIONAL: [number, string][] = [
-  [1, "Planejamento e Avaliação Institucional"],
-  [2, "Responsabilidade Social"],
-  [3, "Desenvolvimento Institucional e Políticas Acadêmicas"],
+  [1, "Desenvolvimento Institucional e Políticas Acadêmicas"],
+  [2, "Planejamento e Avaliação Institucional"],
+  [3, "Responsabilidade Social"],
   [4, "Políticas de Gestão"],
   [5, "Infraestrutura"],
 ];
 
 const EI1: EixoInstitucional[] = [
-  { code: "E1.1", eixo: 1, title: "Plano de Desenvolvimento Institucional (PDI)", hint: "PDI vigente, coerente com a missão, objetivos e metas da IES.", temas: ["autoavaliacao"], provisorio: true },
-  { code: "E1.2", eixo: 1, title: "Comissão Própria de Avaliação (CPA)", hint: "Constituição, composição, plano de trabalho, instrumentos e resultados.", temas: ["autoavaliacao"], provisorio: true },
-  { code: "E1.3", eixo: 1, title: "Autoavaliação institucional e meta-avaliação", hint: "Ciclos de autoavaliação, uso de indicadores, ciência de dados e devolutivas.", temas: ["autoavaliacao", "ia"], provisorio: true },
-  { code: "E1.4", eixo: 1, title: "Monitoramento de indicadores de qualidade", hint: "Painel de indicadores (CC, CPC, IGC, ENADE) com série histórica e plano de melhoria.", temas: ["autoavaliacao"], provisorio: true },
-  { code: "E1.5", eixo: 1, title: "Planejamento estratégico e orçamentário", hint: "Articulação entre PDI, PPI, orçamento e plano de ação.", temas: ["sustentabilidade", "autoavaliacao"], provisorio: true },
+  { code: "E1.1", eixo: 1, title: "Missão, PDI e planejamento estratégico", hint: "PDI vigente, coerente com a missão; planejamento estratégico e orçamentário articulado ao PPI e ao plano de ação.", temas: ["autoavaliacao", "sustentabilidade"], provisorio: true },
+  { code: "E1.2", eixo: 1, title: "Políticas para o ensino (graduação)", hint: "PPI coerente com o PDI e as DCN; inovação pedagógica, metodologias ativas e integração ensino-pesquisa-extensão.", temas: ["interdisciplinaridade", "ia"], provisorio: true },
+  { code: "E1.3", eixo: 1, title: "Pesquisa, inovação e extensão", hint: "Iniciação científica, grupos de pesquisa e inovação; curricularização, registro e impacto social da extensão.", temas: ["interdisciplinaridade", "sustentabilidade", "inclusao"], provisorio: true },
+  { code: "E1.4", eixo: 1, title: "Atendimento ao estudante", hint: "Apoio psicopedagógico, permanência e nivelamento; acompanhamento de egressos com indicadores de empregabilidade.", temas: ["inclusao", "autoavaliacao"], provisorio: true },
+  { code: "E1.5", eixo: 1, title: "Internacionalização", hint: "Acordos, mobilidade, dupla diplomação e cooperação internacional.", temas: ["interdisciplinaridade"], provisorio: true },
+  { code: "E1.6", eixo: 1, title: "Comunicação com a sociedade", hint: "Canais de comunicação, ouvidoria, transparência das informações institucionais e prestação de contas.", temas: ["acessibilidade"], provisorio: true },
 ];
 const EI2: EixoInstitucional[] = [
-  { code: "E2.1", eixo: 2, title: "Responsabilidade social e compromisso com os ODS", hint: "Política de responsabilidade social vinculada à Agenda 2030.", temas: ["sustentabilidade", "inclusao"], provisorio: true },
-  { code: "E2.2", eixo: 2, title: "Inclusão, diversidade e equidade", hint: "Políticas de inclusão, cotas, ações afirmativas e acessibilidade.", temas: ["inclusao", "acessibilidade"], provisorio: true },
-  { code: "E2.3", eixo: 2, title: "Extensão e relação com a comunidade", hint: "Programas de extensão, impacto social e parcerias territoriais.", temas: ["sustentabilidade", "interdisciplinaridade"], provisorio: true },
-  { code: "E2.4", eixo: 2, title: "Educação ambiental e sustentabilidade", hint: "Política ambiental, práticas sustentáveis e integração curricular.", temas: ["sustentabilidade"], provisorio: true },
+  { code: "E2.1", eixo: 2, title: "Comissão Própria de Avaliação (CPA)", hint: "Constituição, composição, plano de trabalho, instrumentos e resultados.", temas: ["autoavaliacao"], provisorio: true },
+  { code: "E2.2", eixo: 2, title: "Autoavaliação institucional", hint: "Ciclos de autoavaliação e meta-avaliação, uso de indicadores (CC, CPC, IGC, Enade) e devolutivas.", temas: ["autoavaliacao", "ia"], provisorio: true },
+  { code: "E2.3", eixo: 2, title: "Planejamento e ciclo avaliativo", hint: "Ciclo trienal (Enade, CPA e visita in loco) planejado, com cronograma, responsáveis e metas.", temas: ["autoavaliacao"], provisorio: true },
+  { code: "E2.4", eixo: 2, title: "Cultura de avaliação e melhoria contínua", hint: "Uso dos resultados nas decisões da gestão, plano de melhoria e acompanhamento das ações.", temas: ["autoavaliacao"], provisorio: true },
 ];
 const EI3: EixoInstitucional[] = [
-  { code: "E3.1", eixo: 3, title: "Projeto Pedagógico Institucional (PPI)", hint: "Coerência do PPI com o PDI, as DCN e a identidade da IES.", temas: ["interdisciplinaridade"], provisorio: true },
-  { code: "E3.2", eixo: 3, title: "Políticas de ensino", hint: "Inovação pedagógica, metodologias ativas, integração ensino-pesquisa-extensão.", temas: ["ia", "interdisciplinaridade"], provisorio: true },
-  { code: "E3.3", eixo: 3, title: "Políticas de pesquisa e inovação", hint: "Programas de IC, grupos de pesquisa, produção e impacto.", temas: ["interdisciplinaridade"], provisorio: true },
-  { code: "E3.4", eixo: 3, title: "Políticas de extensão", hint: "Curricularização, creditação, registro e impacto social.", temas: ["sustentabilidade", "inclusao"], provisorio: true },
-  { code: "E3.5", eixo: 3, title: "Políticas de gestão de pessoas", hint: "Plano de carreira, formação continuada e avaliação docente.", temas: ["autoavaliacao"], provisorio: true },
-  { code: "E3.6", eixo: 3, title: "Acompanhamento de egressos (institucional)", hint: "Sistema centralizado, indicadores de empregabilidade e retroalimentação dos PPCs.", temas: ["autoavaliacao", "ia"], provisorio: true },
-  { code: "E3.7", eixo: 3, title: "Internacionalização", hint: "Acordos, mobilidade, dupla diplomação e cooperação internacional.", temas: ["interdisciplinaridade"], provisorio: true },
+  { code: "E3.1", eixo: 3, title: "Inclusão e diversidade", hint: "Políticas de inclusão, cotas, ações afirmativas e acessibilidade.", temas: ["inclusao", "acessibilidade"], provisorio: true },
+  { code: "E3.2", eixo: 3, title: "Sustentabilidade ambiental", hint: "Política ambiental, práticas sustentáveis e integração curricular.", temas: ["sustentabilidade"], provisorio: true },
+  { code: "E3.3", eixo: 3, title: "Desenvolvimento econômico e impacto social", hint: "Contribuição ao desenvolvimento regional, parcerias territoriais, compromisso com os ODS e impacto social das ações.", temas: ["sustentabilidade", "inclusao"], provisorio: true },
+  { code: "E3.4", eixo: 3, title: "Ética, transparência e cidadania", hint: "Código de ética e integridade, transparência ativa e formação cidadã.", temas: ["inclusao"], provisorio: true },
 ];
 const EI4: EixoInstitucional[] = [
-  { code: "E4.1", eixo: 4, title: "Governança e estrutura organizacional", hint: "Organograma, regimentos, colegiados e fluxos decisórios.", temas: ["autoavaliacao"], provisorio: true },
-  { code: "E4.2", eixo: 4, title: "Transformação digital e sistemas de informação", hint: "ERP, BI, integração de dados, portais e automação de processos.", temas: ["ia"], provisorio: true },
-  { code: "E4.3", eixo: 4, title: "LGPD e proteção de dados", hint: "Política de privacidade, encarregado (DPO), mapeamento de dados e consentimentos.", temas: ["ia"], provisorio: true },
-  { code: "E4.4", eixo: 4, title: "Sustentabilidade financeira", hint: "Equilíbrio receita-despesa, reservas, investimento e projeção.", temas: ["sustentabilidade"], provisorio: true },
-  { code: "E4.5", eixo: 4, title: "Comunicação institucional", hint: "Canais, ouvidoria, transparência e atendimento.", temas: ["acessibilidade"], provisorio: true },
+  { code: "E4.1", eixo: 4, title: "Gestão de pessoas", hint: "Plano de carreira, formação continuada e avaliação de docentes e técnicos.", temas: ["autoavaliacao"], provisorio: true },
+  { code: "E4.2", eixo: 4, title: "Governança", hint: "Organograma, regimentos, colegiados e fluxos decisórios.", temas: ["autoavaliacao"], provisorio: true },
+  { code: "E4.3", eixo: 4, title: "Gestão acadêmica", hint: "Processos acadêmicos, secretaria, registros, calendário e sistemas de gestão acadêmica.", temas: ["autoavaliacao"], provisorio: true },
+  { code: "E4.4", eixo: 4, title: "Sustentabilidade econômico-financeira", hint: "Equilíbrio receita-despesa, reservas, investimento e projeção.", temas: ["sustentabilidade"], provisorio: true },
+  { code: "E4.5", eixo: 4, title: "Transformação digital", hint: "ERP, BI, integração de dados e automação de processos; LGPD e proteção de dados (encarregado/DPO, política de privacidade).", temas: ["ia"], provisorio: true },
+  { code: "E4.6", eixo: 4, title: "Gestão da qualidade", hint: "Indicadores de gestão, processos documentados, auditorias e certificações.", temas: ["autoavaliacao"], provisorio: true },
 ];
 const EI5: EixoInstitucional[] = [
-  { code: "E5.1", eixo: 5, title: "Estruturas de aprendizagem", hint: "Salas, laboratórios e ambientes flexíveis; manutenção e adequação.", temas: ["acessibilidade"], provisorio: true },
-  { code: "E5.2", eixo: 5, title: "Ambiente híbrido de aprendizagem (Biblioteca)", hint: "Acervo físico e digital, base de dados, acesso remoto e acessibilidade.", temas: ["acessibilidade", "ia"], provisorio: true },
-  { code: "E5.3", eixo: 5, title: "Acessibilidade arquitetônica e digital", hint: "Design universal, rotas acessíveis, tecnologias assistivas e sinalização.", temas: ["acessibilidade", "inclusao"], provisorio: true },
+  { code: "E5.1", eixo: 5, title: "Bibliotecas", hint: "Acervo físico e digital, bases de dados, acesso remoto e acessibilidade.", temas: ["acessibilidade", "ia"], provisorio: true },
+  { code: "E5.2", eixo: 5, title: "Ambientes de aprendizagem", hint: "Salas e ambientes flexíveis; manutenção e adequação ao uso.", temas: ["acessibilidade"], provisorio: true },
+  { code: "E5.3", eixo: 5, title: "Laboratórios", hint: "Laboratórios com regulamento, equipamentos, segurança, manutenção e uso registrado.", temas: ["acessibilidade", "sustentabilidade"], provisorio: true },
   { code: "E5.4", eixo: 5, title: "Infraestrutura tecnológica", hint: "Rede, datacenter, nuvem, segurança e suporte técnico.", temas: ["ia"], provisorio: true },
-  { code: "E5.5", eixo: 5, title: "Polos EaD (quando aplicável)", hint: "Polos com infraestrutura, tutoria e avaliação conforme Decreto nº 12.456/2025.", temas: ["acessibilidade"], provisorio: true },
+  { code: "E5.5", eixo: 5, title: "Acessibilidade", hint: "Design universal, rotas acessíveis, tecnologias assistivas e sinalização.", temas: ["acessibilidade", "inclusao"], provisorio: true },
+  { code: "E5.6", eixo: 5, title: "Ambientes físicos e digitais", hint: "Espaços administrativos e de convivência, ambientes virtuais e polos EaD (quando aplicável, Decreto nº 12.456/2025).", temas: ["acessibilidade"], provisorio: true },
 ];
 
 export const OBJETOS_INSTITUCIONAL: EixoInstitucional[] = [...EI1, ...EI2, ...EI3, ...EI4, ...EI5];
 
+/** Códigos da versão anterior (até 25/11/2026) → códigos atuais. Usado na migração dos vínculos. */
+export const CODIGOS_INSTITUCIONAL_ANTERIOR: Record<string, string> = {
+  "E1.1": "E1.1", "E1.2": "E2.1", "E1.3": "E2.2", "E1.4": "E2.2", "E1.5": "E1.1",
+  "E2.1": "E3.3", "E2.2": "E3.1", "E2.3": "E1.3", "E2.4": "E3.2",
+  "E3.1": "E1.2", "E3.2": "E1.2", "E3.3": "E1.3", "E3.4": "E1.3", "E3.5": "E4.1", "E3.6": "E1.4", "E3.7": "E1.5",
+  "E4.1": "E4.2", "E4.2": "E4.5", "E4.3": "E4.5", "E4.4": "E4.4", "E4.5": "E1.6",
+  "E5.1": "E5.2", "E5.2": "E5.1", "E5.3": "E5.5", "E5.4": "E5.4", "E5.5": "E5.6",
+};
+
+// ================================================================ escalas apresentadas pelo Inep (25/11/2026)
+/** Escala de desempenho por maturidade: não é contagem de itens atendidos. */
+export const ESCALA_MATURIDADE: { nivel: 1 | 2 | 3 | 4 | 5; sintese: string; descricao: string; cor: string }[] = [
+  { nivel: 1, sintese: "Presença limitada", cor: "#c0594f", descricao: "Condições, processos ou práticas incipientes; evidências pontuais e fragmentadas, sem implementação consistente." },
+  { nivel: 2, sintese: "Atendimento inicial", cor: "#e08a3c", descricao: "Atende de forma inadequada aos referenciais; organização frágil e só parte dos processos em funcionamento." },
+  { nivel: 3, sintese: "Implementação", cor: "#d1a54a", descricao: "Desempenho regular: práticas implementadas de forma básica, com acompanhamento e uso das informações para aperfeiçoamento." },
+  { nivel: 4, sintese: "Integração", cor: "#4f9a76", descricao: "Desempenho avançado: práticas consolidadas, que articulam atores e contextos, avaliadas regularmente e orientadas por resultados." },
+  { nivel: 5, sintese: "Resultados e melhoria contínua", cor: "#2f6fb0", descricao: "Elevada institucionalização, com evidências consistentes de resultados, inovação, impacto e melhoria contínua." },
+];
+/** Progressão de maturidade que a escala considera. */
+export const PROGRESSAO_MATURIDADE = ["Formalização/presença", "Implementação", "Articulação", "Integração", "Resultados/impacto e melhoria contínua"];
+/** Classificação dos objetos pela escala de impacto. */
+export const ESCALA_IMPACTO: { classe: string; marco: string; definicao: string }[] = [
+  { classe: "Requisitos básicos", marco: "Fora da escala de impacto", definicao: "Atendimento obrigatório a DCNs, CNCST, legislação, regulamentação, normas de segurança e de funcionamento." },
+  { classe: "Baixo impacto", marco: "Existência, previsão ou descrição", definicao: "Exige registro, previsão, formalização ou indicação básica em documento institucional." },
+  { classe: "Médio impacto", marco: "Implantação, adequação ou funcionamento", definicao: "Exige condição, processo ou estrutura implantada, adequada e em funcionamento regular." },
+  { classe: "Alto impacto", marco: "Articulação, aprimoramento, inovação ou impacto", definicao: "Exige integração entre processos e atores, com acompanhamento, uso de evidências e ações de melhoria, inovação ou impacto formativo e social." },
+];
+export const maturidadeValida = (v: unknown): 1 | 2 | 3 | 4 | 5 | null => {
+  const n = Number(v);
+  return Number.isInteger(n) && n >= 1 && n <= 5 ? (n as 1 | 2 | 3 | 4 | 5) : null;
+};
+
 export type TipoInstrumento = "curso" | "institucional";
 export const TIPOS_INSTRUMENTO: [TipoInstrumento, string][] = [
   ["curso", "Avaliação de Curso (Dimensões 1–4)"],
-  ["institucional", "Recredenciamento Institucional (5 Eixos)"],
+  ["institucional", "Avaliação Institucional Externa (5 Eixos)"],
 ];
 
 // ================================================================ cálculo

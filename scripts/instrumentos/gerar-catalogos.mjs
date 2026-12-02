@@ -13,6 +13,11 @@ import { pathToFileURL } from 'node:url';
 
 const root = new URL('../../', import.meta.url);
 const LIB = 'source-overrides/client/src/lib/';
+// A migração 20261125150000 já foi aplicada e é imutável. O catálogo do Novo Instrumento evoluiu depois
+// (estrutura apresentada pelo Inep em 25/11/2026 — migração própria), então esta migração passa a ser
+// gerada a partir da cópia congelada do arquivo como estava na época (mesmo conteúdo e mesmo sha256).
+const FROZEN = { 'novo-instrumento.ts': 'scripts/instrumentos/fontes/novo-instrumento.2026-11-25.ts' };
+const src = (file) => FROZEN[file] ?? LIB + file;
 // Depois de aplicada, a migração passa a supabase/migrations/ e fica imutável: o --check passa a acusar
 // qualquer mudança nos catálogos do portal, que então exige migração nova (não reescrever esta).
 const NAME = '20261125150000_instrumentos_catalogos.sql';
@@ -36,7 +41,7 @@ const j = (v) => `'${JSON.stringify(v).replace(/'/g, "''")}'::jsonb`;
 
 export async function sources() {
   const recred = JSON.parse(read(LIB + 'avaliacao-institucional.json'));
-  const ni = await loadTs(LIB + 'novo-instrumento.ts');
+  const ni = await loadTs(src('novo-instrumento.ts'));
   const map = await loadTs(LIB + 'instrumento-mapping.ts');
   const direito = Object.fromEntries(ni.dimensao4('direito').map((o) => [o.code, o]));
   const negocios = ni.dimensao4('negocios');
@@ -53,7 +58,7 @@ export async function sources() {
 
 export async function migrationSql() {
   const { recred, ni, curso, institucional, pairs, mapCount } = await sources();
-  const prov = (file, extra) => ({ origin: 'portal', source_file: LIB + file, sha256_source_file: sha(LIB + file), official_text_verified: false, ...extra });
+  const prov = (file, extra) => ({ origin: 'portal', source_file: LIB + file, sha256_source_file: sha(src(file)), official_text_verified: false, ...extra });
   const catalogs = [
     { code: 'recredenciamento_institucional', version: '2017', scope: 'instituicao',
       label: `${recred.instrument} — ${recred.edition}`,
