@@ -327,7 +327,7 @@ function ChecklistPanel({ institutionId, role, data, reload, fail, courses, cour
         </div>
         <EscalasInep />
         {course && !perfilArea(course) && (
-          <p className="area-note">A dimensão 4 está catalogada para a Área 04 (Negócios, Administração e Direito). Este curso é avaliado nas dimensões 1 a 3.</p>
+          <p className="area-note">A dimensão 4 está catalogada para Direito, Negócios e Administração (Área 04) e para Engenharia, Produção e Construção. Este curso é avaliado nas dimensões 1 a 3.</p>
         )}
         {course && perfilArea(course) && <p className="area-muted small">Perfil da dimensão 4: {PERFIL_ROTULO[perfilArea(course)!]}.</p>}
         {!course && <p className="area-note">Visão institucional: as dimensões 1 a 3 compõem este diagnóstico. A dimensão 4 é específica do curso e aparece abaixo como <strong>seleção necessária</strong>, sem nota zero ou resultado institucional artificial. Selecione um curso para consultar e registrar seus objetos.</p>}
@@ -529,7 +529,8 @@ function ObjetoLinhas({ o, row, status, ev, aberto, edit, ocupado, onToggle, onS
             {onUpload && <button type="button" className="corp-button small" onClick={onUpload}>Enviar arquivo deste objeto</button>}
             {onDocumentPanel}
             {(() => {
-              const fontes = indicadoresDoObjeto2026(o.code);
+              // A equivalência 2017→2026 foi feita para a dimensão 4 da Área 04; não vale para Engenharia.
+              const fontes = o.dimension === 4 && o.group === "Engenharia, Produção e Construção" ? [] : indicadoresDoObjeto2026(o.code);
               if (!fontes.length) return null;
               const names = indicatorNames as Record<string, string>;
               return (
