@@ -109,3 +109,14 @@
 .ni-linked-evidence li {font-size:.87rem;margin:5px 0}
 .ni-linked-evidence li small {color:#5a6d65}
 .ni-linked-evidence p {margin:6px 0 0}
+
+/* Escalas do Inep (25/11/2026) */
+.ni-escalas { margin: 10px 0 14px; border: 1px solid #e2e8f0; border-radius: 12px; padding: 10px 12px; background: #f8fafc; }
+.ni-escalas > summary { cursor: pointer; font-weight: 700; color: #1e3a8a; }
+.ni-escalas-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 8px; margin: 10px 0; }
+.ni-escala-nivel { background: #fff; border: 1px solid #e2e8f0; border-top: 4px solid; border-radius: 10px; padding: 8px 10px; display: grid; gap: 4px; }
+.ni-escala-nivel strong { display: flex; align-items: center; gap: 6px; font-size: .85rem; }
+.ni-escala-nivel strong span { color: #fff; border-radius: 6px; width: 22px; height: 22px; display: inline-grid; place-items: center; font-size: .8rem; }
+.ni-escala-nivel small { color: #475569; line-height: 1.35; }
+.ni-escala-impacto { margin-top: 6px; }
+.ni-maturity { display: inline-block; color: #fff; border-radius: 999px; padding: 2px 8px; font-size: .72rem; font-weight: 700; white-space: nowrap; }
