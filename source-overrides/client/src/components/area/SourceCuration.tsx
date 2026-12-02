@@ -42,17 +42,20 @@ export default function SourceCuration({institutionId,files}:Props){
  const [message,setMessage]=useState("");
  const [error,setError]=useState("");
  const [userId,setUserId]=useState<string|null>(null);
+ const [maySelfApprove,setMaySelfApprove]=useState(false);
  const [conflicts,setConflicts]=useState<Array<{indicador:string;periodo:string;valor_proposto:number;valor_homologado:number}>>([]);
  const [legacy,setLegacy]=useState<Record<string,number>>({});
  const [legacyNote,setLegacyNote]=useState("");
  const [legacyWarnings,setLegacyWarnings]=useState<Array<{indicador:string;periodo:string;proposto:number;legado:number}>>([]);
  const load=useCallback(async()=>{
-  const [{data,error:loadError},{data:user}]=await Promise.all([
+  const [{data,error:loadError},{data:user},{data:selfApproval,error:selfApprovalError}]=await Promise.all([
    supabase.from("vertice_source_analyses").select("*").eq("institution_id",institutionId).order("created_at",{ascending:false}).limit(100),
-   supabase.auth.getUser()
+   supabase.auth.getUser(),
+   supabase.rpc("vertice_source_can_self_approve")
   ]);
   if(loadError)throw loadError;
   setReviews((data??[]) as Review[]);setUserId(user.user?.id??null);
+  setMaySelfApprove(Boolean(user.user?.id) && !selfApprovalError && selfApproval === true);
  },[institutionId]);
  useEffect(()=>{void load().catch(()=>setError("Curadoria indisponível para este perfil."));},[load]);
  useEffect(()=>{let active=true;
@@ -343,14 +346,14 @@ export default function SourceCuration({institutionId,files}:Props){
    {review&&["analisado","devolvido"].includes(review.state)&&<button type="button" disabled={busy||!consent||!matchingReview} onClick={()=>void move("submetido")}>Submeter à validação superior</button>}
    {review?.state==="submetido"&&<>
      <button type="button" onClick={()=>void compare()}>Comparar com versões aprovadas</button>
-     {review.submitted_by!==userId&&<><HelpLabel>Justificativa da decisão<textarea rows={2} value={reviewNote} onChange={e=>setReviewNote(e.target.value)} placeholder="Fundamente a aprovação ou devolução; consulte a fonte e o mapeamento."/></HelpLabel>
+     {userId&&(review.submitted_by!==userId||maySelfApprove)&&<><HelpLabel>Justificativa da decisão<textarea rows={2} value={reviewNote} onChange={e=>setReviewNote(e.target.value)} placeholder="Fundamente a aprovação ou devolução; consulte a fonte e o mapeamento."/></HelpLabel>
       <div className="vx-curation-actions"><button type="button" disabled={busy||reviewNote.trim().length<8||!consent} onClick={()=>void move("aprovado")}>Aprovar e incorporar ao BI externo</button>
-      <button type="button" disabled={busy||reviewNote.trim().length<8} onClick={()=>void move("devolvido")}>Devolver para correções</button></div>
+      {review.submitted_by!==userId&&<button type="button" disabled={busy||reviewNote.trim().length<8} onClick={()=>void move("devolvido")}>Devolver para correções</button>}</div>
      </>}
-     {review.submitted_by===userId&&<p>O autor do envio não pode aprovar a própria carga.</p>}
+     {review.submitted_by===userId&&(maySelfApprove?<p>Publicação pelo Master autorizado. A conferência e a justificativa ficam registradas.</p>:<p>O autor do envio não pode aprovar a própria carga.</p>)}
    </>}
    {review&&review.state!=="aprovado"&&<HelpLabel className="vx-curation-check"><input type="checkbox" checked={consent} onChange={e=>setConsent(e.target.checked)}/> Confirmo a conferência das fontes, colunas, valores e divergências. Entendo que os dados aprovados integrarão somente o BI externo homologado, sem substituir métricas legadas.</HelpLabel>}
-   {review?.state==="aprovado"&&<p role="status">Dataset homologado por revisor diferente do autor. Disponível no painel de Indicadores externos homologados.</p>}
+   {review?.state==="aprovado"&&<p role="status">{review.reviewed_by&&review.reviewed_by===review.submitted_by?"Dataset homologado pelo Master autorizado.":"Dataset homologado por revisor diferente do autor."} Disponível no painel de Indicadores externos homologados.</p>}
   </div>}
   {error&&<p role="alert" className="vx-curation-error">{error}</p>}
   {message&&<p role="status" className="vx-curation-success">{message}</p>}
