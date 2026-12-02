@@ -53,7 +53,7 @@ export const DIMENSOES_INSTRUMENTO: [1 | 2 | 3 | 4, string][] = [
   [1, "Organização didático-pedagógica"],
   [2, "Corpo docente e mediação pedagógica"],
   [3, "Infraestrutura"],
-  [4, "Específica da área (Área 04)"],
+  [4, "Específica da área"],
 ];
 
 // ================================================================ catálogo do instrumento
@@ -111,21 +111,39 @@ const D3: ObjetoInstrumento[] = [
   { code: "3.9", dimension: 3, group: "Biblioteca", title: "Biblioteca (acervo, acervo digital e acessibilidade)", hint: "Acervo físico e digital, plano de atualização, contratos e acessibilidade.", temas: ["acessibilidade", "inclusao", "ia"] },
 ];
 
-type PerfilArea = "direito" | "negocios";
+export type PerfilArea = "direito" | "negocios" | "engenharia";
 
-/** Perfil de Dimensão 4 conforme o nome do curso. Fora da Área 04 não há catálogo próprio. */
+/** Perfil de Dimensão 4 conforme o nome do curso. Áreas sem catálogo próprio ficam só com as dimensões 1 a 3. */
 export function perfilArea(course?: Row | null): PerfilArea | null {
   const name = String(course?.name ?? "");
   if (/direito/i.test(name)) return "direito";
+  // Engenharia, Produção e Construção (objetos 4.1–4.8 apresentados pelo Inep em 25/11/2026).
+  if (/engenharia|arquitetura|constru[cç][aã]o civil|edifica[cç]|produ[cç][aã]o industrial|mecatr[oô]nica|automa[cç][aã]o industrial|agrimensura/i.test(name)) return "engenharia";
   if (/administra|contábe|contabe|gest[aã]o|neg[oó]cios|econom|log[ií]stic|marketing|com[eé]rcio|recursos humanos|finan[cç]/i.test(name)) return "negocios";
   return null;
 }
 export const PERFIL_ROTULO: Record<PerfilArea, string> = {
   direito: "Direito (Área 04)",
   negocios: "Negócios e Administração (Área 04)",
+  engenharia: "Engenharia, Produção e Construção",
 };
 
+/** Dimensão 4 de Engenharia, Produção e Construção: objetos 4.1 a 4.8 do slide do Inep (25/11/2026).
+ *  Títulos do Inep; roteiros resumem os tópicos do slide. Ainda proposta: marcados como provisórios. */
+const D4_ENGENHARIA: { code: string; title: string; hint: string; temas: Tema[] }[] = [
+  { code: "4.1", title: "Laboratórios específicos para o desenvolvimento do perfil e competências esperadas do egresso", hint: "Adequação e articulação com o PPC, as DCNs e o perfil do egresso; atividades planejadas e implementadas; infraestrutura, equipamentos, segurança, acessibilidade e manutenção; suporte técnico e gestão de resíduos; avaliação de uso por estudantes e docentes; uso dos resultados para melhoria, pesquisa e inovação.", temas: ["acessibilidade", "sustentabilidade"] },
+  { code: "4.2", title: "Espaços, recursos e ferramentas para o desenvolvimento de projetos", hint: "Recursos pedagógicos que estimulam criação e inovação; espaços físicos e virtuais para simulação e experimentação; ferramentas e softwares especializados; suporte técnico e orientação; integração com ensino, pesquisa, extensão e setor produtivo.", temas: ["interdisciplinaridade", "ia"] },
+  { code: "4.3", title: "Formação com foco em sustentabilidade", hint: "Sustentabilidade no PPC e nas atividades curriculares; articulação com os ODS; competências para práticas sustentáveis; projetos, pesquisas e extensão ligados à sustentabilidade; ambiente institucional favorável.", temas: ["sustentabilidade"] },
+  { code: "4.4", title: "Conexões do curso com organizações da sociedade relacionadas ao ecossistema da área", hint: "Parcerias e convênios com empresas, instituições e organizações do setor; participação de profissionais externos; projetos conjuntos; inserção dos estudantes em redes profissionais; contribuição para a formação e atualização do curso.", temas: ["interdisciplinaridade", "sustentabilidade"] },
+  { code: "4.5", title: "Estágio curricular obrigatório", hint: "Planejamento, regulamentação e acompanhamento; articulação com o perfil do egresso e as DCNs; campos de estágio adequados e supervisionados; experiência prática relevante; avaliação dos resultados e contribuições ao estudante.", temas: ["inclusao"] },
+  { code: "4.6", title: "Trabalho de Conclusão de Curso", hint: "Regulamentação e diretrizes claras; temas alinhados ao perfil do egresso e às demandas da área; orientação qualificada; competências de pesquisa, inovação e solução de problemas; avaliação com critérios definidos e transparentes.", temas: ["interdisciplinaridade"] },
+  { code: "4.7", title: "Programas e estudos para a inserção no ambiente profissional dos estudantes", hint: "Orientação profissional e de carreira; programas de estágio, trainee e primeiro emprego; estudos e acompanhamento da inserção dos egressos; articulação com o setor produtivo e entidades da área; uso das informações para aprimorar o curso.", temas: ["autoavaliacao"] },
+  { code: "4.8", title: "Relevância e estado atual da tecnologia nos cursos", hint: "Atualização curricular frente aos avanços tecnológicos; equipamentos, ferramentas e softwares atuais; tecnologias emergentes no ensino, pesquisa e extensão; capacitação docente; monitoramento contínuo das tendências da área.", temas: ["ia"] },
+];
+
 export function dimensao4(perfil: PerfilArea): ObjetoInstrumento[] {
+  if (perfil === "engenharia")
+    return D4_ENGENHARIA.map(o => ({ ...o, dimension: 4 as const, group: "Engenharia, Produção e Construção", provisorio: true }));
   const d = perfil === "direito";
   const g = "Específica da área";
   return [
@@ -141,7 +159,7 @@ export function dimensao4(perfil: PerfilArea): ObjetoInstrumento[] {
 
 export const OBJETOS_BASE: ObjetoInstrumento[] = [...D1, ...D2, ...D3];
 
-/** Objetos esperados no escopo: institucional (null) traz as dimensões 1 a 3; curso da Área 04 traz também a 4. */
+/** Objetos esperados no escopo: institucional (null) traz as dimensões 1 a 3; curso com perfil catalogado traz também a 4. */
 export function objetosDoEscopo(course?: Row | null): ObjetoInstrumento[] {
   const p = course ? perfilArea(course) : null;
   return p ? [...OBJETOS_BASE, ...dimensao4(p)] : OBJETOS_BASE;
