@@ -1,0 +1,61 @@
+name: Matrícula 360° - indicadores agregados
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "source-overrides/shared/m360/**"
+      - "source-overrides/server/m360-indicadores.test.ts"
+      - "source-overrides/client/src/lib/matricula360.ts"
+      - "source-overrides/client/src/components/area/Matricula360Indicadores*"
+      - "source-overrides/client/src/components/area/matricula360.css"
+      - "source-overrides/client/src/components/area/Workspace.tsx"
+      - "source-overrides/client/src/pages/OwnerDashboard.tsx"
+      - "supabase/functions/vertice-m360-indicadores/**"
+      - "supabase/migrations/*matricula360_indicadores.sql"
+      - "supabase/tests/matricula360_indicadores.sql"
+      - "scripts/m360.vitest.config.ts"
+      - ".github/workflows/verify-matricula360-indicadores.yml"
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  m360:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: |
+            source-overrides/package-lock.json
+            scripts/tests/**/package-lock.json
+      - name: Handler da função idêntico ao testado
+        run: cmp source-overrides/shared/m360/handler.ts supabase/functions/vertice-m360-indicadores/handler.ts
+      - name: Compor fontes e overrides usados pelo Render
+        shell: bash
+        run: |
+          mkdir -p .m360-build
+          unzip -qo vertice-servidor-source.zip -d .m360-build
+          cp -a source-overrides/. .m360-build/
+          cp scripts/m360.vitest.config.ts .m360-build/scripts/
+      - name: Instalar dependências
+        run: |
+          npm ci --prefix .m360-build --legacy-peer-deps --no-audit --no-fund
+          npm ci --prefix scripts/tests/runtime --no-audit --no-fund
+          ln -s "$GITHUB_WORKSPACE/scripts/tests/runtime/node_modules/jsdom" .m360-build/node_modules/jsdom
+      - name: Testar função, validação do contrato e painel
+        working-directory: .m360-build
+        run: npx vitest run --config scripts/m360.vitest.config.ts
+      - name: Verificar tipos
+        working-directory: .m360-build
+        run: npm run check
+      - name: Compilar portal real
+        working-directory: .m360-build
+        run: npm run build:static
+      - name: Verificar artefato de publicação
+        run: grep -Rql 'Captação · Matrícula 360' .m360-build/dist/public/assets
