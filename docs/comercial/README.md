@@ -8,4 +8,6 @@ Material de apoio à venda da Vértice para instituições de ensino superior, g
 
 Somente documentação: não altera o portal, o Supabase nem a implantação.
 
+**Status:** rascunho para revisão interna (versão 1.1, 03/12/2026). Não liberado para envio externo: ver "Liberação para uso externo" no fim do documento.
+
 Os itens marcados **[a preencher]** (preço, casos, garantias) e **[Não verificado]** (fontes de dados públicos e base legal do contato B2B) precisam ser completados e validados antes do uso externo.

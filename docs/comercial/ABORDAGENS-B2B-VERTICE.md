@@ -1,5 +1,12 @@
 # Vértice: abordagens B2B e roteiros comerciais
 
+| Controle | Situação |
+|---|---|
+| Versão | 1.1, de 03/12/2026 |
+| Status | **Rascunho para revisão interna. Não liberado para envio externo.** |
+| Fonte canônica | Este documento. Os roteiros da interface do Master (`source-overrides/client/src/lib/commercial-scripts.ts`, PR #314) reproduzem trechos dele: qualquer mudança de texto se faz aqui primeiro e depois na interface, com a versão atualizada nesta tabela. |
+| Aprovação | Pendente. Ver "Liberação para uso externo" no fim do documento. |
+
 Venda da Vértice a instituições de ensino superior e a grupos educacionais.
 
 **Base:** os módulos descritos no repositório da Vértice:
@@ -67,6 +74,8 @@ Prefira sinais públicos e datados. [Não verificado] Confirme, em cada caso, a 
 **Não use como argumento:** processo de supervisão, medida cautelar ou dificuldade financeira de terceiros. É delicado, pode ser impreciso e soa como ameaça. Se o próprio cliente trouxer o tema, acolha e ofereça ajuda.
 
 ## 3. Abordagens prontas (primeiro contato)
+
+**Prospecção ativa** (seções 3.1 a 3.9): contato com quem ainda não pediu conversa. Só com base legal registrada, fato público com fonte e data anotadas, e nunca para quem pediu para não ser contatado. Na interface do Master, estes roteiros aparecem só na biblioteca e nunca como sugestão para contatos da demonstração, que pediram conversa (atendimento receptivo).
 
 Envio sempre **por uma pessoa**, com mensagem revisada. Nada de disparo automático em massa nem de automação de LinkedIn ou Instagram.
 
@@ -220,6 +229,8 @@ Quem recebe um encerramento educado costuma voltar quando o problema aparece.
 
 ## 7. Depois da venda
 
+Só depois da contratação **confirmada**. Na interface do Master, a situação "Concluído" não indica contrato (pode ser perda ou pedido de não contato), por isso não gera sugestão de pós-venda: o responsável escolhe o roteiro na biblioteca.
+
 - **30 dias:** primeira entrega visível, como o painel regulatório do curso prioritário.
 
 - **90 dias:** revisão com o reitor, mostrando o que mudou em indicadores e prazos.
@@ -240,3 +251,17 @@ Quem recebe um encerramento educado costuma voltar quando o problema aparece.
 | Contratos fechados | |
 | Ciclo médio (do primeiro contato à assinatura) | |
 | Valor médio por contrato | |
+
+## Liberação para uso externo
+
+Critérios do parecer técnico de 03/12/2026. Todos precisam estar cumpridos, com responsável e data, antes de enviar este material ou as mensagens a clientes.
+
+| Critério | Responsável sugerido | Situação |
+|---|---|---|
+| Precificação, módulos, descontos, prazos, SLA, garantias e metas comerciais aprovados | Master | Pendente |
+| Base legal da prospecção, opt-out e regras de parada validados; fonte e data de cada fato público registradas | Jurídico (LGPD e contratos) | Pendente |
+| Casos de clientes só com autorização escrita; alegações sobre segurança, MFA, isolamento, armazenamento, permissões e política de IA validadas | Gestão técnica e Jurídico | Pendente |
+| Nenhum campo **[a preencher]** nas versões de envio; nenhuma promessa de nota, conceito ou resultado regulatório | Comercial | Pendente |
+| Textos sincronizados com os roteiros da interface (PR #314) e aprovação formal registrada | Master | Pendente |
+
+Enquanto houver item pendente, o material serve para revisão interna. Nenhuma decisão comercial é presumida aprovada.
