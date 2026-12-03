@@ -7,7 +7,9 @@ import type { DemoTrack } from './commercial-demo';
 export type EtapaRoteiro = 'primeiro_contato' | 'follow_up' | 'objecao' | 'proposta' | 'pos_venda';
 export type FrenteRoteiro = DemoTrack | 'todas';
 export type SituacaoAtendimento = 'novo' | 'em_contato' | 'concluido';
-export type Roteiro = { id: string; etapa: EtapaRoteiro; frentes: FrenteRoteiro[]; titulo: string; quando: string; texto: string; evitar?: string };
+// prospeccao: abordagem ativa a quem não pediu contato. Exige base legal registrada, fato público com fonte e data, e respeito
+// a qualquer pedido de não contato. Nunca é sugerida a contatos da demonstração (que pediram conversa: atendimento receptivo).
+export type Roteiro = { id: string; etapa: EtapaRoteiro; frentes: FrenteRoteiro[]; titulo: string; quando: string; texto: string; evitar?: string; prospeccao?: true };
 
 export const etapasRoteiro: Record<EtapaRoteiro, string> = {
   primeiro_contato: 'Primeiro contato',
@@ -31,14 +33,14 @@ export const roteirosComerciais: Roteiro[] = [
     quando: 'Visitante da frente de captação pediu conversa.',
     texto: 'Olá, {{nome}}. Aqui é [seu nome], da Vértice. Vi que a {{instituicao}} explorou a jornada de captação e permanência. Para começar pelo que mais pesa: hoje vocês perdem mais interessados antes da inscrição, entre a inscrição e a matrícula, ou depois que o aluno entra? Com isso, preparo uma conversa de 20 minutos focada nessa etapa.',
     evitar: 'Prometer número de matrículas ou redução de evasão.' },
-  { id: 'gatilho-reconhecimento', etapa: 'primeiro_contato', frentes: ['regulacao'], titulo: 'Abordagem por gatilho: reconhecimento ou renovação',
+  { id: 'gatilho-reconhecimento', prospeccao: true, etapa: 'primeiro_contato', frentes: ['regulacao'], titulo: 'Abordagem por gatilho: reconhecimento ou renovação',
     quando: 'Prospecção ativa: processo de reconhecimento ou renovação visto no e-MEC (conferir fonte e data).',
     texto: 'Olá, {{nome}}. Sou [seu nome], da Vértice. Vi no e-MEC que o curso de [curso] da {{instituicao}} está com o processo de [reconhecimento/renovação] em andamento. Trabalhamos com instituições nessa fase organizando as evidências por indicador do instrumento, para a visita não depender de uma corrida de última hora. Faz sentido eu te mostrar em 20 minutos como funciona?',
     evitar: 'Citar supervisão, medida cautelar ou fragilidade da instituição.' },
-  { id: 'gatilho-enade', etapa: 'primeiro_contato', frentes: ['regulacao'], titulo: 'Abordagem por gatilho: ano de ENADE',
+  { id: 'gatilho-enade', prospeccao: true, etapa: 'primeiro_contato', frentes: ['regulacao'], titulo: 'Abordagem por gatilho: ano de ENADE',
     quando: 'Prospecção ativa: ano de ENADE da área do curso (conferir calendário oficial).',
     texto: '{{nome}}, [ano] é ano de ENADE para [área]. O ENADE 360 organiza a preparação e, depois, a leitura do resultado por competência e por questão, para o curso agir no que pesou. Quer ver como fica com um curso da sua área?' },
-  { id: 'gatilho-mantenedor', etapa: 'primeiro_contato', frentes: ['aquisicoes', 'regulacao'], titulo: 'Abordagem ao mantenedor ou grupo',
+  { id: 'gatilho-mantenedor', prospeccao: true, etapa: 'primeiro_contato', frentes: ['aquisicoes', 'regulacao'], titulo: 'Abordagem ao mantenedor ou grupo',
     quando: 'Prospecção ativa: mantenedor, CEO ou controladoria de grupo educacional.',
     texto: '{{nome}}, na Vértice o mantenedor vê numa tela só o regulatório, a evasão, a captação e o resultado financeiro de cada mantida, inclusive o EBITDA por instituição. Você pode testar o cálculo agora, sem cadastro, em [link da área do reitor]. Se ajudar, te mostro a versão completa com a {{instituicao}}.' },
   // follow-up
@@ -101,15 +103,22 @@ export const roteirosComerciais: Roteiro[] = [
 ];
 
 // Roteiros sugeridos para um contato da demonstração: pela frente escolhida e pela situação do atendimento.
+// Só atendimento receptivo (a pessoa pediu conversa): roteiros de prospecção ativa nunca entram na sugestão.
+// "Concluído" não diz se houve contrato, perda ou pedido para não ser contatado: nada é sugerido. Pós-venda fica na biblioteca,
+// para uso manual quando a contratação estiver confirmada.
 export function roteirosSugeridos(track: DemoTrack | undefined, situacao: SituacaoAtendimento | string | null | undefined): Roteiro[] {
-  const etapas: EtapaRoteiro[] = situacao === 'concluido' ? ['pos_venda'] : situacao === 'em_contato' ? ['follow_up', 'objecao', 'proposta'] : ['primeiro_contato', 'follow_up'];
+  if (situacao === 'concluido') return [];
+  const etapas: EtapaRoteiro[] = situacao === 'em_contato' ? ['follow_up', 'objecao', 'proposta'] : ['primeiro_contato', 'follow_up'];
   const daFrente = (r: Roteiro) => r.frentes.includes('todas') || (track ? r.frentes.includes(track) : true);
-  const lista = roteirosComerciais.filter((r) => etapas.includes(r.etapa) && daFrente(r));
-  // No primeiro contato, o retorno específico da frente vem antes das abordagens por gatilho (que são de prospecção ativa).
+  const lista = roteirosComerciais.filter((r) => !r.prospeccao && etapas.includes(r.etapa) && daFrente(r));
   return lista.sort((a, b) => etapas.indexOf(a.etapa) - etapas.indexOf(b.etapa) || Number(b.id.startsWith('retorno-')) - Number(a.id.startsWith('retorno-')));
 }
 
-// Preenche {{nome}} (primeiro nome) e {{instituicao}}; quando faltar o dado, deixa um marcador visível para a pessoa completar.
+// Campos entre [colchetes] que ainda precisam de dado verificado antes do envio (sem repetição, na ordem em que aparecem).
+export function camposPendentes(texto: string): string[] {
+  return [...new Set([...texto.matchAll(/\[([^\[\]]{1,80})\]/g)].map((m) => m[1].trim()))];
+}
+
 export function preencherRoteiro(texto: string, contato?: { name?: string | null; institution?: string | null } | null): string {
   const nome = contato?.name?.trim().split(/\s+/)[0] || '[nome]';
   const instituicao = contato?.institution?.trim() || '[instituição]';

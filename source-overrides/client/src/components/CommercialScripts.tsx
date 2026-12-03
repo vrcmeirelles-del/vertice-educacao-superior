@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { demoTracks, type DemoTrack } from '@/lib/commercial-demo';
-import { etapasRoteiro, preencherRoteiro, roteirosComerciais, roteirosSugeridos, type EtapaRoteiro, type Roteiro } from '@/lib/commercial-scripts';
+import { camposPendentes, etapasRoteiro, preencherRoteiro, roteirosComerciais, roteirosSugeridos, type EtapaRoteiro, type Roteiro } from '@/lib/commercial-scripts';
 
 type Contato = { name?: string | null; institution?: string | null } | null | undefined;
 
@@ -8,16 +8,20 @@ type Contato = { name?: string | null; institution?: string | null } | null | un
 function RoteiroItem({ r, contato }: { r: Roteiro; contato?: Contato }) {
   const [aviso, setAviso] = useState('');
   const texto = preencherRoteiro(r.texto, contato);
+  const pendentes = camposPendentes(texto);
   return (
     <li className="commercial-script">
-      <p><strong>{r.titulo}</strong> · <span>{etapasRoteiro[r.etapa]}</span></p>
+      <p><strong>{r.titulo}</strong> · <span>{etapasRoteiro[r.etapa]}</span>{r.prospeccao && <> · <span>Prospecção ativa: só com base legal registrada, fato público com fonte e data, e nunca para quem pediu para não ser contatado</span></>}</p>
       <p><em>Quando usar:</em> {r.quando}</p>
       <blockquote style={{ whiteSpace: 'pre-line', margin: '6px 0', paddingLeft: 10, borderLeft: '3px solid #cbd5e1' }}>{texto}</blockquote>
       {r.evitar && <p><strong>Evite:</strong> {r.evitar}</p>}
       <button type="button" className="repo-secondary" onClick={async () => {
-        try { await navigator.clipboard.writeText(texto); setAviso('Texto copiado. Complete os [colchetes] com dados verificados antes de enviar.'); }
+        try {
+          await navigator.clipboard.writeText(texto);
+          setAviso(pendentes.length ? `Texto copiado com ${pendentes.length} campo(s) a completar antes de enviar: ${pendentes.join('; ')}.` : 'Texto copiado. Revise antes de enviar.');
+        }
         catch { setAviso('Selecione e copie o texto acima.'); }
-      }}>Copiar roteiro</button>
+      }}>{pendentes.length ? `Copiar roteiro (${pendentes.length} campo(s) a completar)` : 'Copiar roteiro'}</button>
       {aviso && <span role="status" style={{ marginLeft: 8 }}>{aviso}</span>}
     </li>
   );
@@ -26,11 +30,14 @@ function RoteiroItem({ r, contato }: { r: Roteiro; contato?: Contato }) {
 // Roteiros sugeridos para um contato da demonstração, pela frente escolhida e pela situação do atendimento.
 export function RoteirosSugeridos({ track, situacao, contato }: { track?: DemoTrack; situacao?: string | null; contato?: Contato }) {
   const lista = roteirosSugeridos(track, situacao);
+  if (situacao === 'concluido') return (
+    <p>Atendimento concluído: nenhum roteiro é sugerido, porque "Concluído" não indica se houve contratação, perda ou pedido para não ser contatado. Se a contratação estiver confirmada, use os roteiros de pós-venda da biblioteca; se a pessoa pediu para não ser contatada, não envie mensagens.</p>
+  );
   if (!lista.length) return null;
   return (
     <details>
       <summary>Roteiros sugeridos ({lista.length})</summary>
-      <p>Sugestões para {track ? demoTracks[track]?.label : 'a frente a definir'} na situação "{situacao === 'em_contato' ? 'Em contato' : situacao === 'concluido' ? 'Concluído' : 'Novo'}". Revise antes de enviar; nada é enviado pelo sistema.</p>
+      <p>Sugestões para {track ? demoTracks[track]?.label : 'a frente a definir'} na situação "{situacao === 'em_contato' ? 'Em contato' : situacao === 'concluido' ? 'Concluído' : 'Novo'}". Revise antes de enviar; nada é enviado pelo sistema. Se a pessoa pediu para não ser contatada, não use os roteiros e marque o atendimento como Concluído.</p>
       <ul style={{ listStyle: 'none', padding: 0 }}>{lista.map((r) => <RoteiroItem key={r.id} r={r} contato={contato} />)}</ul>
     </details>
   );
