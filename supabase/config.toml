@@ -39,3 +39,7 @@ verify_jwt = true
 # Executor da Automação 360°: só a rotina agendada; o handler confere x-cron-secret no banco.
 [functions.vertice-automacao360-run]
 verify_jwt = false
+
+# Matrícula 360°: indicadores agregados; o handler e a RPC exigem JWT, AAL2 e papel de Gestor ou Master.
+[functions.vertice-m360-indicadores]
+verify_jwt = true
