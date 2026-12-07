@@ -4,6 +4,8 @@
 import { useState, useEffect } from 'react';
 import { supabase } from '@/lib/supabase';
 import CardIndicadoresExternos from './CardIndicadoresExternos';
+import CardSimulacaoEnamed from './CardSimulacaoEnamed';
+import { isMedicineCourse } from '@/lib/enamed-pcp-rules';
 import './egressos360.css';
 import DireitoBIDashboard from '../bi/DireitoBIDashboard';
 
@@ -310,6 +312,7 @@ function CourseRaioXDetails({ institutionId, courses, role, onNavigate, selected
           </Block>
 
           <CardIndicadoresExternos institutionId={institutionId} courseId={selectedCourse} />
+          {isMedicineCourse(course?.name) && <CardSimulacaoEnamed key={`${selectedCourse}:${vagasAutorizadas}`} vagasAnuais={vagasAutorizadas * 2} />}
           <Block title="Risco Acadêmico" icon="⚠" onClick={() => nav('auditoria')}>
             <Row label="Alunos em risco" value={d.alunos_risco} bad={d.alunos_risco > 0} />
             <Row label="Reprovações totais" value={d.reprovacoes_total} />
