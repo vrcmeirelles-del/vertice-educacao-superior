@@ -12,6 +12,21 @@
 -- (ver UPDATE_MATRICULA360_ALUNOS_20261207.md).
 begin;
 
+-- Pré-requisitos: sem eles, a migração para aqui com uma mensagem clara e nada é gravado.
+do $pre$
+begin
+  if to_regclass('public.vertice_student_registry') is null then
+    raise exception 'Pré-requisito ausente: tabela public.vertice_student_registry (cadastro de alunos). Confira se está no projeto da Vértice.';
+  end if;
+  if to_regprocedure('public.vertice_m360_access(uuid)') is null then
+    raise exception 'Pré-requisito ausente: aplique antes a migração 20261203120000_matricula360_indicadores (função vertice_m360_access).';
+  end if;
+  if to_regclass('vault.secrets') is null or not exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+                                                       where n.nspname = 'vault' and p.proname = 'create_secret') then
+    raise exception 'Pré-requisito ausente: cofre do Supabase (extensão supabase_vault).';
+  end if;
+end $pre$;
+
 create table if not exists vertice_private.m360_alunos_links (
   institution_id uuid primary key references public.vertice_institutions(id) on delete cascade,
   endpoint text not null check (endpoint ~ '^https://[a-z0-9]{20}\.supabase\.co$'),
