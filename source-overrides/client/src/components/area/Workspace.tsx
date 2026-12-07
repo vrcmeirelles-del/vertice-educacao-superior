@@ -36,6 +36,7 @@ import RepositoryTab from "./RepositoryTab";
 import PreValidationQueue from "./PreValidationQueue";
 import EbitdaCalculator from "../EbitdaCalculator";
 import Matricula360Indicadores from "./Matricula360Indicadores";
+import Matricula360Alunos from "./Matricula360Alunos";
 import InepLibrary from "./InepLibrary";
 import AvaliacaoInstitucional from "./AvaliacaoInstitucional";
 import NovoInstrumento from "./NovoInstrumento";
@@ -743,7 +744,7 @@ export default function Workspace({
       ) : tab === "repositorio" ? (
         <RepositoryTab institutionId={id} role={role} courses={data.courses} goals={data.goals} requests={data.requests.filter(r=>!["recredenciamento_2017","novo_instrumento_2026_institucional","novo_instrumento_2026_curso"].includes(String(r.repository_section??"")))} files={data.files.filter(f=>data.requests.some(r=>r.id===f.request_id&&!["recredenciamento_2017","novo_instrumento_2026_institucional","novo_instrumento_2026_curso"].includes(String(r.repository_section??""))))} reload={reload} goalFilter={repositoryGoal} setGoalFilter={setRepositoryGoal} initialCourseId={instrumentUpload?.courseId} initialUpload={!!instrumentUpload} initialDocumentTitle={instrumentUpload?.title} initialDocumentInstructions={instrumentUpload?.reference}/>
       ) : tab === "reitor" ? (
-        role === "master" || role === "gestor" ? <><EbitdaCalculator reserved={{institutionId:id,name:String(institution.name)}}/><Matricula360Indicadores institutionId={id} institutionName={String(institution.name)}/></> : <p>Os dados financeiros são reservados ao Gestor da instituição e ao Master.</p>
+        role === "master" || role === "gestor" ? <><EbitdaCalculator reserved={{institutionId:id,name:String(institution.name)}}/><Matricula360Indicadores institutionId={id} institutionName={String(institution.name)}/><Matricula360Alunos institutionId={id} institutionName={String(institution.name)}/></> : <p>Os dados financeiros são reservados ao Gestor da instituição e ao Master.</p>
       ) : tab === "aprendizagem" ? (
         <LearningConnected key={id} institutionId={id} courses={data.courses} role={role}/>
       ) : tab === "enade" ? (
