@@ -1,6 +1,6 @@
 // DireitoBIDashboard.tsx — BI Analítico completo do Direito
 // Visual profissional, drill-down clicável, layout responsivo
-import { useState, useEffect, Fragment } from 'react';
+import { useState, useEffect, useMemo, Fragment } from 'react';
 import { supabase } from '@/lib/supabase';
 import '../area/egressos360.css';
 
@@ -15,13 +15,35 @@ const td = { padding: '8px 6px', fontSize: '.8rem', borderBottom: '1px solid #f1
 const tdR = { ...td, textAlign: 'right' as const };
 const mini = (color: string, val: number, max: number) => ({ width: Math.min(100, Math.round(100 * val / Math.max(max, 1))) + '%', height: 6, borderRadius: 3, background: color, transition: 'width .4s ease' });
 
+function aggregateProfessors(outcomes: any[]) {
+  // Aggregate by professor
+  const byProf: Record<string, any> = {};
+  const bySemProf: Record<string, Record<string, any>> = {};
+  for (const r of outcomes) {
+    if (!r.teachers || r.discipline_enrollments === 0) continue;
+    const k = r.teachers;
+    if (!byProf[k]) byProf[k] = { nome: k, turmas: 0, alunos: 0, ad: 0, af: 0, rf: 0, rn: 0, ra: 0, total_rep: 0, somas: 0, n: 0, semesters: new Set() };
+    byProf[k].turmas++; byProf[k].alunos += r.discipline_enrollments; byProf[k].ad += r.passed_direct; byProf[k].af += r.passed_final;
+    byProf[k].rf += r.rf; byProf[k].rn += r.rn; byProf[k].ra += r.ra; byProf[k].total_rep += r.rf + r.rn + r.ra;
+    if (r.avg_final) { byProf[k].somas += parseFloat(r.avg_final); byProf[k].n++; }
+    byProf[k].semesters.add(r.semester);
+    if (!bySemProf[r.semester]) bySemProf[r.semester] = {};
+    if (!bySemProf[r.semester][k]) bySemProf[r.semester][k] = { nome: k, turmas: 0, alunos: 0, rf: 0, rn: 0, ra: 0, total_rep: 0, somas: 0, n: 0 };
+    const sp = bySemProf[r.semester][k]; sp.turmas++; sp.alunos += r.discipline_enrollments; sp.rf += r.rf; sp.rn += r.rn; sp.ra += r.ra; sp.total_rep += r.rf + r.rn + r.ra;
+    if (r.avg_final) { sp.somas += parseFloat(r.avg_final); sp.n++; }
+  }
+  const profs = Object.values(byProf).map((p: any) => ({ ...p, semesters: p.semesters.size, media: p.n > 0 ? Math.round(100 * p.somas / p.n) / 100 : null, pct_rep: p.alunos > 0 ? Math.round(1000 * p.total_rep / p.alunos) / 10 : 0, pct_ad: p.alunos > 0 ? Math.round(1000 * p.ad / p.alunos) / 10 : 0 })).sort((a: any, b: any) => b.alunos - a.alunos);
+  const semArr: any[] = [];
+  for (const [sem, ps] of Object.entries(bySemProf)) for (const p of Object.values(ps) as any[]) semArr.push({ sem, ...p, media: p.n > 0 ? Math.round(100 * p.somas / p.n) / 100 : null, pct: p.alunos > 0 ? Math.round(1000 * p.total_rep / p.alunos) / 10 : 0 });
+  return { profs, profsPerSem: semArr };
+}
+
 export default function DireitoBIDashboard({ institutionId, courseId, courseCode, vacancies }: Props) {
-  const [evolucao, setEvolucao] = useState<any[]>([]);
+  const [allReports, setEvolucao] = useState<any[]>([]);
   const [ensalamento, setEnsalamento] = useState<any[]>([]);
   const [ensalamentoReal, setEnsalamentoReal] = useState<any[]>([]);
-  const [profs, setProfs] = useState<any[]>([]);
-  const [profsPerSem, setProfsPerSem] = useState<any[]>([]);
-  const [outcomes, setOutcomes] = useState<any[]>([]);
+  const [allOutcomes, setAllOutcomes] = useState<any[]>([]);
+  const [selectedSemester, setSelectedSemester] = useState<string | null>(null);
   const [fantasmas, setFantasmas] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState('evolucao');
@@ -36,6 +58,7 @@ export default function DireitoBIDashboard({ institutionId, courseId, courseCode
     setFantasmas([]);
     setDrill(null);
     setTab('evolucao');
+    setSelectedSemester(null);
     Promise.all([
       supabase.from('vertice_academic_reports').select('payload,source_report_at').eq('institution_id', institutionId).eq('course_id', courseId).eq('kind', 'quantitativo_alunos').order('source_report_at', { ascending: true }),
       supabase.from('vertice_turma_stats').select('semestre,serie,turma,matriculados').eq('institution_id', institutionId).eq('codigo', courseCode).order('semestre', { ascending: true }),
@@ -45,7 +68,7 @@ export default function DireitoBIDashboard({ institutionId, courseId, courseCode
     ]).then(([evR, enR, ofR, ghR, enRealR]) => {
       if (!active) return;
       if (ghR.data) setFantasmas((ghR.data as any[]).filter(g => g.semester < '2026/02'));
-      if (evR.data) setEvolucao(evR.data.map((d: any) => ({ ...d.payload, date: d.source_report_at })));
+      setEvolucao((evR.data ?? []).map((d: any) => ({ ...d.payload, date: d.source_report_at })));
       if (enR.data) setEnsalamento(enR.data);
       // Build ensalamento real
       if (enRealR.data) {
@@ -57,33 +80,28 @@ export default function DireitoBIDashboard({ institutionId, courseId, courseCode
         }
         setEnsalamentoReal(real);
       }
-      if (ofR.data) {
-        const rows = ofR.data as any[];
-        setOutcomes(rows);
-        // Aggregate by professor
-        const byProf: Record<string, any> = {};
-        const bySemProf: Record<string, Record<string, any>> = {};
-        for (const r of rows) {
-          if (!r.teachers || r.discipline_enrollments === 0) continue;
-          const k = r.teachers;
-          if (!byProf[k]) byProf[k] = { nome: k, turmas: 0, alunos: 0, ad: 0, af: 0, rf: 0, rn: 0, ra: 0, total_rep: 0, somas: 0, n: 0, semesters: new Set() };
-          byProf[k].turmas++; byProf[k].alunos += r.discipline_enrollments; byProf[k].ad += r.passed_direct; byProf[k].af += r.passed_final;
-          byProf[k].rf += r.rf; byProf[k].rn += r.rn; byProf[k].ra += r.ra; byProf[k].total_rep += r.rf + r.rn + r.ra;
-          if (r.avg_final) { byProf[k].somas += parseFloat(r.avg_final); byProf[k].n++; }
-          byProf[k].semesters.add(r.semester);
-          if (!bySemProf[r.semester]) bySemProf[r.semester] = {};
-          if (!bySemProf[r.semester][k]) bySemProf[r.semester][k] = { nome: k, turmas: 0, alunos: 0, rf: 0, rn: 0, ra: 0, total_rep: 0, somas: 0, n: 0 };
-          const sp = bySemProf[r.semester][k]; sp.turmas++; sp.alunos += r.discipline_enrollments; sp.rf += r.rf; sp.rn += r.rn; sp.ra += r.ra; sp.total_rep += r.rf + r.rn + r.ra;
-          if (r.avg_final) { sp.somas += parseFloat(r.avg_final); sp.n++; }
-        }
-        setProfs(Object.values(byProf).map((p: any) => ({ ...p, semesters: p.semesters.size, media: p.n > 0 ? Math.round(100 * p.somas / p.n) / 100 : null, pct_rep: p.alunos > 0 ? Math.round(1000 * p.total_rep / p.alunos) / 10 : 0, pct_ad: p.alunos > 0 ? Math.round(1000 * p.ad / p.alunos) / 10 : 0 })).sort((a: any, b: any) => b.alunos - a.alunos));
-        const semArr: any[] = [];
-        for (const [sem, ps] of Object.entries(bySemProf)) for (const p of Object.values(ps) as any[]) semArr.push({ sem, ...p, media: p.n > 0 ? Math.round(100 * p.somas / p.n) / 100 : null, pct: p.alunos > 0 ? Math.round(1000 * p.total_rep / p.alunos) / 10 : 0 });
-        setProfsPerSem(semArr);
-      }
+      setAllOutcomes(ofR.data ?? []);
     }).finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, [institutionId, courseId, courseCode, isLawCourse]);
+
+  const scopedTab = ['evolucao', 'profs', 'disciplinas'].includes(tab);
+  const semesters = useMemo(() => Array.from(new Set<string>([
+    ...allReports.map(row => row.semestre),
+    ...allOutcomes.map(row => row.semester),
+  ].filter(Boolean))).sort().reverse(), [allReports, allOutcomes]);
+  const semester = scopedTab ? selectedSemester ?? semesters[0] ?? '' : '';
+  const outcomes = useMemo(() => semester ? allOutcomes.filter(row => row.semester === semester) : allOutcomes, [allOutcomes, semester]);
+  const { profs, profsPerSem } = useMemo(() => aggregateProfessors(outcomes), [outcomes]);
+  const evolucao = useMemo(() => {
+    if (!scopedTab) return allReports;
+    // Reports arrive in extraction order. Keep the latest version for each semester.
+    const latest = new Map<string, any>();
+    for (const row of allReports) {
+      if (row.semestre && (!semester || row.semestre === semester)) latest.set(row.semestre, row);
+    }
+    return [...latest.values()].sort((a, b) => a.semestre.localeCompare(b.semestre));
+  }, [allReports, scopedTab, semester]);
 
   if (loading) return <p className="alumni-loading">Carregando BI…</p>;
 
@@ -105,14 +123,24 @@ export default function DireitoBIDashboard({ institutionId, courseId, courseCode
         <p className="alumni-subtitle">Clique em uma linha para detalhar os dados do curso</p>
       </header>
 
+      {scopedTab && semesters.length > 0 && (
+        <label style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 12, fontWeight: 600 }}>
+          Semestre
+          <select value={semester} onChange={event => { setSelectedSemester(event.target.value); setDrill(null); }}
+            style={{ padding: '6px 12px', borderRadius: 6, border: '1px solid var(--vx-border, #e2e8f0)' }}>
+            <option value="">Todos os semestres</option>
+            {semesters.map(value => <option key={value} value={value}>{value}</option>)}
+          </select>
+        </label>
+      )}
       {/* KPI strip */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: 8, margin: '12px 0' }}>
         {[
-          { label: 'Matriculados', value: evolucao[evolucao.length-1]?.matriculados || evolucao[evolucao.length-1]?.total_matriculados || 0, color: '#2563eb' },
+          { label: 'Matriculados', value: evolucao[evolucao.length-1]?.matriculados ?? evolucao[evolucao.length-1]?.total_matriculados ?? '—', color: '#2563eb' },
           { label: 'Vagas/sem', value: vacancies, color: '#7c3aed' },
           { label: 'Docentes', value: profs.length, color: '#0891b2' },
           { label: 'Reprovações', value: profs.reduce((s,p) => s + p.total_rep, 0), color: '#dc2626' },
-          { label: 'Disciplinas', value: new Set(outcomes.map(o => o.discipline)).size, color: '#f59e0b' },
+          { label: 'Disciplinas', value: new Set(outcomes.filter(o => o.discipline && o.discipline_enrollments > 0).map(o => o.discipline)).size, color: '#f59e0b' },
         ].map((k,i) => (
           <div key={i} style={{ ...card, padding: '10px 12px', borderLeft: `3px solid ${k.color}` }}>
             <div style={{ fontSize: '1.25rem', fontWeight: 800, color: k.color }}>{typeof k.value === 'number' ? k.value.toLocaleString('pt-BR') : k.value}</div>
@@ -404,6 +432,7 @@ function EnsalamentoTab({ data, real, vacancies, evolucao, onDrill }: { data: an
 
 /* ============ DOCENTES ============ */
 function ProfsTab({ profs, onDrill }: { profs: any[]; onDrill: (d: any) => void }) {
+  if (!profs.length) return <p>Sem dados de docentes para o período selecionado.</p>;
   const maxRep = Math.max(...profs.map(p => p.total_rep));
   const sorted = [...profs].filter(p => p.alunos >= 10);
   return <div style={card}>
@@ -482,6 +511,7 @@ function DisciplinasTab({ outcomes, onDrill }: { outcomes: any[]; onDrill: (d: a
   }
   const discs = Object.values(byDisc).map(d => ({ ...d, media: d.n > 0 ? Math.round(100 * d.somas / d.n) / 100 : null, pct: d.alunos > 0 ? Math.round(1000 * d.total_rep / d.alunos) / 10 : 0 })).sort((a, b) => b.total_rep - a.total_rep);
 
+  if (!discs.length) return <p>Sem dados de disciplinas para o período selecionado.</p>;
   return <div style={card}>
     <div style={{ marginBottom: 16 }}><strong style={{ fontSize: '1rem' }}>Disciplinas — Ranking por Reprovação</strong><br/><span style={{ fontSize: '.75rem', color: 'var(--vx-muted, #64748b)' }}>Clique em qualquer disciplina para ver histórico semestre a semestre com professor</span></div>
     <div style={{ maxHeight: 600, overflowY: 'auto' }}>
