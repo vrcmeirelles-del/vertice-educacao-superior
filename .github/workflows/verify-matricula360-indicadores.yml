@@ -1,18 +1,25 @@
-name: Matrícula 360° - indicadores agregados
+name: Matrícula 360° - indicadores agregados e acolhida de alunos
 on:
   pull_request:
     branches: [main]
     paths:
       - "source-overrides/shared/m360/**"
       - "source-overrides/server/m360-indicadores.test.ts"
+      - "source-overrides/server/m360-alunos.test.ts"
+      - "source-overrides/shared/roster/**"
       - "source-overrides/client/src/lib/matricula360.ts"
       - "source-overrides/client/src/components/area/Matricula360Indicadores*"
+      - "source-overrides/client/src/components/area/Matricula360Alunos*"
       - "source-overrides/client/src/components/area/matricula360.css"
       - "source-overrides/client/src/components/area/Workspace.tsx"
       - "source-overrides/client/src/pages/OwnerDashboard.tsx"
       - "supabase/functions/vertice-m360-indicadores/**"
+      - "supabase/functions/vertice-m360-alunos/**"
+      - "supabase/functions/vertice-roster-sync/**"
       - "supabase/migrations/*matricula360_indicadores.sql"
+      - "supabase/migrations/*matricula360_alunos.sql"
       - "supabase/tests/matricula360_indicadores.sql"
+      - "supabase/tests/matricula360_alunos.sql"
       - "scripts/m360.vitest.config.ts"
       - ".github/workflows/verify-matricula360-indicadores.yml"
 permissions:
@@ -35,7 +42,10 @@ jobs:
             source-overrides/package-lock.json
             scripts/tests/**/package-lock.json
       - name: Handler da função idêntico ao testado
-        run: cmp source-overrides/shared/m360/handler.ts supabase/functions/vertice-m360-indicadores/handler.ts
+        run: |
+          cmp source-overrides/shared/m360/handler.ts supabase/functions/vertice-m360-indicadores/handler.ts
+          cmp source-overrides/shared/m360/alunos-handler.ts supabase/functions/vertice-m360-alunos/handler.ts
+          cmp source-overrides/shared/roster/course-match.ts supabase/functions/vertice-roster-sync/course-match.ts
       - name: Compor fontes e overrides usados pelo Render
         shell: bash
         run: |

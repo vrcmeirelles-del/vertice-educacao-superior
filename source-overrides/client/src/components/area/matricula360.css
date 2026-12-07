@@ -26,4 +26,10 @@
 .m360-form label{display:grid;gap:6px;font-size:.88rem;font-weight:600}
 .m360-form input{box-sizing:border-box;width:100%;min-width:0;padding:9px;border:1px solid #a9bdcf;border-radius:8px;font:inherit}
 .m360-actions{display:flex;gap:10px;align-items:end;flex-wrap:wrap}
+.m360-options{margin:14px 0;padding:12px 14px;border:1px solid var(--vx-border,#d8e2ec);border-radius:12px;background:#fff;display:grid;gap:10px}
+.m360-options legend{font-weight:650;padding:0 4px}
+.m360-check{display:flex;gap:10px;align-items:flex-start;font-size:.9rem;font-weight:600;cursor:pointer}
+.m360-check input{width:20px;height:20px;margin-top:2px;flex:none}
+.m360-check small{display:block;font-weight:400;font-size:.8rem;color:var(--vx-muted,#4a6074)}
+.m360-table-left th,.m360-table-left td{text-align:left;white-space:normal}
 @media(max-width:650px){.m360-card{padding:15px}.m360-btn{min-height:44px}}

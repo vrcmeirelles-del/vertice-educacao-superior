@@ -68,3 +68,76 @@ export async function desvincularM360(institutionId: string): Promise<void> {
   const { error } = await supabase.rpc('vertice_m360_disconnect', { target: institutionId });
   if (error) throw new Error('Não foi possível desvincular.');
 }
+
+// ---------------------------------------------------------------- acolhida dos alunos efetivados
+// Chave de escopo "vertice_alunos" (diferente da de indicadores). O navegador só vê situação e contagens, nunca a chave
+// nem dados pessoais; a leitura e os envios acontecem na função de borda vertice-m360-alunos.
+export type PendenciaAluno = { m360_id: number; reason: string; updated_at: string };
+export type StatusAlunosM360 = {
+  configured: boolean; project: string | null; key_prefix: string | null; configured_at: string | null;
+  enabled: boolean; welcome_email: boolean; fato_ordem_invite: boolean; read_cursor: number | null; running: boolean;
+  last_run_at: string | null; last_run_status: 'ok' | 'parcial' | 'erro' | null; last_run_message: string | null;
+  can_configure: boolean;
+  totals: { ativos: number; pendentes: number; cancelados: number; removidos: number; boas_vindas: number; convites_fo: number };
+  pending: PendenciaAluno[];
+};
+export type SyncAlunos = { status: 'ok' | 'parcial'; message: string; counts: Record<string, number> };
+
+export const MOTIVO_PENDENCIA: Record<string, string> = {
+  curso_sem_codigo: 'Curso sem código da Vértice no Matrícula 360°',
+  curso_nao_encontrado: 'Código do curso não existe na Vértice',
+  curso_repetido: 'Código do curso repetido na Vértice',
+  dados_incompletos: 'Dados incompletos no Matrícula 360° (nome, e-mail, CPF ou matrícula)',
+  matricula_em_uso: 'Número de matrícula já usado por outro aluno na Vértice',
+  nao_efetivada: 'Matrícula não efetivada no momento da leitura',
+  exclusao_bloqueada: 'Exclusão pedida, mas o aluno tem registros acadêmicos na Vértice',
+};
+
+const RPC_ERRORS: Record<string, string> = {
+  invalid_endpoint: 'Endereço inválido: use https://<projeto>.supabase.co.',
+  invalid_publishable_key: 'Use a chave publicável (sb_publishable_…). Nunca a chave secreta.',
+  invalid_integration_key: 'A chave de integração começa com m360_ e tem 64 caracteres depois do prefixo.',
+  not_authorized: 'Ação reservada (Master para o vínculo; Gestor ou Master para as opções), com segundo fator.',
+  not_configured: 'Faça primeiro o vínculo com a chave "vertice_alunos".',
+};
+const rpcError = (error: { message?: string }, fallback: string) => new Error(RPC_ERRORS[error.message ?? ''] ?? fallback);
+
+export async function statusAlunosM360(institutionId: string): Promise<StatusAlunosM360> {
+  const { data, error } = await supabase.rpc('vertice_m360_alunos_status', { target: institutionId });
+  if (error) throw error;
+  return data as StatusAlunosM360;
+}
+
+export async function vincularAlunosM360(institutionId: string, endpoint: string, publishable: string, key: string): Promise<StatusAlunosM360> {
+  const { data, error } = await supabase.rpc('vertice_m360_alunos_configure', { target: institutionId, p_endpoint: endpoint, p_publishable: publishable, p_key: key });
+  if (error) throw rpcError(error, 'Não foi possível salvar o vínculo.');
+  return data as StatusAlunosM360;
+}
+
+export async function opcoesAlunosM360(institutionId: string, o: { enabled?: boolean; welcome_email?: boolean; fato_ordem_invite?: boolean }): Promise<StatusAlunosM360> {
+  const { data, error } = await supabase.rpc('vertice_m360_alunos_options', { target: institutionId,
+    p_enabled: o.enabled ?? null, p_welcome_email: o.welcome_email ?? null, p_fato_ordem_invite: o.fato_ordem_invite ?? null });
+  if (error) throw rpcError(error, 'Não foi possível salvar as opções.');
+  return data as StatusAlunosM360;
+}
+
+export async function reprocessarAlunosM360(institutionId: string): Promise<StatusAlunosM360> {
+  const { data, error } = await supabase.rpc('vertice_m360_alunos_reprocess', { target: institutionId });
+  if (error) throw rpcError(error, 'Não foi possível marcar o reprocessamento.');
+  return data as StatusAlunosM360;
+}
+
+export async function desvincularAlunosM360(institutionId: string): Promise<void> {
+  const { error } = await supabase.rpc('vertice_m360_alunos_disconnect', { target: institutionId });
+  if (error) throw new Error('Não foi possível desvincular.');
+}
+
+export async function sincronizarAlunosM360(institutionId: string): Promise<SyncAlunos> {
+  const { data, error } = await supabase.functions.invoke('vertice-m360-alunos', { body: { institutionId } });
+  if (error) {
+    let message = 'Não foi possível ler os alunos do Matrícula 360° agora.';
+    try { const body = await (error as { context?: Response }).context?.json(); if (body?.error) message = body.error; } catch { /* mantém a mensagem padrão */ }
+    throw new Error(message);
+  }
+  return data as SyncAlunos;
+}
