@@ -5,6 +5,7 @@ import { useState, useEffect } from 'react';
 import { supabase } from '@/lib/supabase';
 import CardIndicadoresExternos from './CardIndicadoresExternos';
 import './egressos360.css';
+import { latestSemesterReports, readVerifiedReport, VerifiedIndicators, type VerifiedReport } from '../bi/VerifiedAcademicReport';
 import DireitoBIDashboard from '../bi/DireitoBIDashboard';
 
 interface Props {
@@ -85,14 +86,19 @@ function CourseRaioXDetails({ institutionId, courses, role, onNavigate, selected
   const [alunosRisco, setAlunosRisco] = useState<any[]>([]);
   const [loadingAlunos, setLoadingAlunos] = useState(false);
 
+  const [verifiedReport, setVerifiedReport] = useState<VerifiedReport | null>(null);
+  const audit = verifiedReport?.courseId === selectedCourse ? verifiedReport : null;
   const course = courses.find(c => c.id === selectedCourse);
   const rosterLabels = course?.code === '027' ? [course.name, 'DIREITO'] : [course?.name ?? ''];
   const nav = (tab: string) => onNavigate?.(tab, selectedCourse);
 
   useEffect(() => {
     if (!selectedCourse) return;
+    let active = true;
     setLoading(true);
+    setVerifiedReport(null);
     Promise.all([
+      course?.code === '027' ? readVerifiedReport(institutionId, selectedCourse) : Promise.resolve(null),
       supabase.from('v_course_raio_x').select('*').eq('institution_id', institutionId).eq('course_id', selectedCourse).maybeSingle(),
       supabase.from('vertice_academic_reports').select('payload').eq('institution_id', institutionId).eq('course_id', selectedCourse).eq('kind', 'quantitativo_alunos').order('source_report_at', { ascending: false }).limit(1),
       supabase.from('vertice_alumni_education').select('id,profile:vertice_alumni_profiles!profile_id(email,phone)').eq('institution_id', institutionId).eq('course_id', selectedCourse).in('academic_status', ['formado','diplomado','egresso_acompanhado','integralizado','concluinte']),
@@ -107,7 +113,9 @@ function CourseRaioXDetails({ institutionId, courses, role, onNavigate, selected
       Promise.resolve(supabase.from('vertice_governance_bodies').select('id').eq('institution_id', institutionId).or(`course_id.eq.${selectedCourse},course_id.is.null`).eq('active', true)).then(r => r).catch(() => ({ data: [] })),
       Promise.resolve(supabase.from('vertice_governance_meetings').select('id,body_id').eq('institution_id', institutionId)).then(r => r).catch(() => ({ data: [] })),
       Promise.resolve(supabase.from('vertice_governance_deliberations').select('id,meeting_id,status').eq('institution_id', institutionId)).then(r => r).catch(() => ({ data: [] })),
-    ]).then(([rx, mat, egr, pei, tcc, ac, est, govBodies, govMeetings, govDelibs]) => {
+    ]).then(([verified, rx, mat, egr, pei, tcc, ac, est, govBodies, govMeetings, govDelibs]) => {
+      if (!active) return;
+      setVerifiedReport(verified);
       if (rx.data) setData(rx.data as RaioX);
       if (mat.data?.[0]?.payload) { const md = mat.data[0].payload as any; setMatriculados(Number(md.matriculados || md.total_matriculados || 0)); setVagas(Number(md.vagas || md.vagas_autorizadas || 0)); } else { setMatriculados(0); setVagas(0); }
       if (egr.data) setEgressosContato((egr.data as any[]).filter(r => r.profile?.email || r.profile?.phone).length);
@@ -138,7 +146,7 @@ function CourseRaioXDetails({ institutionId, courses, role, onNavigate, selected
       Promise.resolve(supabase.from('vertice_roster_entries').select('id', { count: 'exact', head: true }).eq('institution_id', institutionId).in('course_label', rosterLabels).eq('status', 'linked')).then(r => setFaoLinked(r.count ?? 0)).catch(() => {});
       // Evolução quantitativa
       Promise.resolve(supabase.from('vertice_academic_reports').select('payload,source_report_at').eq('institution_id', institutionId).eq('course_id', selectedCourse).eq('kind', 'quantitativo_alunos').order('source_report_at', { ascending: true })).then(r => {
-        if (r.data) setEvolucao(r.data.map((d: any) => ({ ...d.payload, date: d.source_report_at })));
+        if (active && r.data) setEvolucao(latestSemesterReports(r.data.map((d: any) => ({ ...d.payload, date: d.source_report_at }))));
       }).catch(() => {});
       // Ensalamento
       Promise.resolve(supabase.from('vertice_turma_stats').select('semestre,serie,turma,matriculados').eq('institution_id', institutionId).eq('codigo', course?.code ?? '').order('semestre', { ascending: true })).then(r => {
@@ -149,6 +157,7 @@ function CourseRaioXDetails({ institutionId, courses, role, onNavigate, selected
         if (!r.data) return;
         const byProf: Record<string, { turmas: number; alunos: number; rf: number; rn: number; ra: number; total: number; somas_media: number; n_medias: number }> = {};
         for (const row of r.data as any[]) {
+          if (verified?.semester === row.semester) continue;
           const k = row.teachers;
           if (!k || row.discipline_enrollments === 0) continue;
           if (!byProf[k]) byProf[k] = { turmas: 0, alunos: 0, rf: 0, rn: 0, ra: 0, total: 0, somas_media: 0, n_medias: 0 };
@@ -171,8 +180,9 @@ function CourseRaioXDetails({ institutionId, courses, role, onNavigate, selected
       Promise.resolve(supabase.from('vertice_courses').select('vacancies').eq('id', selectedCourse).maybeSingle()).then(r => r).catch(() => ({ data: null })).then((r: any) => {
         if (r.data?.vacancies) setVagasAutorizadas(r.data.vacancies);
       });
-    }).finally(() => setLoading(false));
-  }, [institutionId, selectedCourse]);
+    }).finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [institutionId, selectedCourse, course?.code]);
 
   // Load alunos em risco when tab selected
   useEffect(() => {
@@ -243,7 +253,7 @@ function CourseRaioXDetails({ institutionId, courses, role, onNavigate, selected
         })}
       </div>
 
-      {viewMode === 'bi' && <DireitoBIDashboard institutionId={institutionId} courseId={selectedCourse} courseCode={course?.code ?? ''} vacancies={vagasAutorizadas} />}
+      {viewMode === 'bi' && <DireitoBIDashboard audit={audit} institutionId={institutionId} courseId={selectedCourse} courseCode={course?.code ?? ''} vacancies={vagasAutorizadas} />}
 
       {viewMode === 'alunos' && (
         loadingAlunos ? <p className="alumni-loading">Carregando alunos…</p> : (
@@ -291,7 +301,7 @@ function CourseRaioXDetails({ institutionId, courses, role, onNavigate, selected
           <KPI label="Matriculados" value={matriculados} color="#2563eb" onClick={() => nav('visao')} />
           <KPI label="Vagas" value={vagas} sub={vagas > 0 ? `${Math.round(100 * matriculados / vagas)}% ocupação` : undefined} color="#7c3aed" />
           <KPI label="Docentes" value={d.docentes_total} sub={d.docentes_total > 0 ? `${pctDoc(d.docentes_doutores + d.docentes_mestres)} stricto` : undefined} color="#0891b2" />
-          <KPI label="Em risco" value={d.alunos_risco} color="#dc2626" bad={d.alunos_risco > 0} onClick={() => nav('auditoria')} />
+          <KPI label={audit ? `Triagem de evasão · ${audit.semester}` : "Em risco"} value={audit ? audit.noGrades + audit.zeros : d.alunos_risco} color="#dc2626" bad={d.alunos_risco > 0} onClick={() => nav('auditoria')} />
           <KPI label="Egressos" value={d.egressos_total} color="#16a34a" onClick={() => nav('egressos')} />
         </div>
 
@@ -311,12 +321,13 @@ function CourseRaioXDetails({ institutionId, courses, role, onNavigate, selected
 
           <CardIndicadoresExternos institutionId={institutionId} courseId={selectedCourse} />
           <Block title="Risco Acadêmico" icon="⚠" onClick={() => nav('auditoria')}>
+            {audit ? <VerifiedIndicators report={audit} /> : <>
             <Row label="Alunos em risco" value={d.alunos_risco} bad={d.alunos_risco > 0} />
             <Row label="Reprovações totais" value={d.reprovacoes_total} />
             <Row label="Por falta" value={d.reprovacoes_falta} bad={d.reprovacoes_falta > d.reprovacoes_nota} />
             <Row label="Por nota" value={d.reprovacoes_nota} />
             {d.alunos_risco === 0 && d.reprovacoes_total === 0 && <Empty>Sem dados de risco.</Empty>}
-            <Hint>Reprovação por falta alta pode indicar matrículas fantasma ou desistência silenciosa.</Hint>
+            <Hint>Reprovação por falta alta pode indicar matrículas fantasma ou desistência silenciosa.</Hint></>}
           </Block>
 
           <Block title="NDE e Colegiado" icon="⚖" onClick={() => nav('governanca')}>
@@ -498,6 +509,7 @@ function CourseRaioXDetails({ institutionId, courses, role, onNavigate, selected
 
           {/* BI: Top Reprovadores */}
           {topReprovadores.length > 0 && <Block title="Professores × Reprovação (desde 2023)" icon="🔴">
+            {audit && <Hint>O ranking exclui {audit.semester} até a conferência dos docentes por oferta.</Hint>}
             <table style={{ width: '100%', fontSize: '.7rem', borderCollapse: 'collapse' }}>
               <thead><tr style={{ borderBottom: '1px solid var(--vx-border, #e2e8f0)' }}>
                 <th style={{ textAlign: 'left', padding: '4px 2px' }}>Professor</th>
