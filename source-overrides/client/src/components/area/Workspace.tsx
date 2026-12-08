@@ -13,7 +13,8 @@ import ActionCockpit from "./ActionCockpit";
 import ActionKanban from "./ActionKanban";
 import ActiveGovernance from "./ActiveGovernance";
 import CnpjConnections from "./CnpjConnections";
-import SourceUpload from "./SourceUpload";
+// SourceUpload mantido no repositório como fallback; a nova Central v2 usa SyncCenter.
+import SyncCenter from "./SyncCenter";
 import AcademicBackups from "./AcademicBackups";
 import ApprovedSourcesBI from "./ApprovedSourcesBI";
 import RegistryContacts from "./RegistryContacts";
@@ -718,7 +719,7 @@ export default function Workspace({
       ) : tab === "gestao-escolar" ? (
         <Suspense fallback={<p role="status">Carregando gestão escolar…</p>}><SchoolManagement key={String(id)} institutionId={String(id)}/></Suspense>
       ) : tab === "fontes" ? (
-        role==="master"||role==="gestor" ? <SourceUpload key={id} institutionId={id} institutionName={String(institution.name)} onBackups={()=>choose("backups")}/> : <p>O recebimento de extrações é restrito à gestão autorizada da IES.</p>
+        role==="master"||role==="gestor" ? <SyncCenter key={id} institutionId={id} institutionName={String(institution.name)} onBackups={()=>choose("backups")}/> : <p>O recebimento de extrações é restrito à gestão autorizada da IES.</p>
       ) : tab === "conexoes" ? (
         role==="master"||role==="gestor" ? <ConexoesDados key={"cx"+id} institutionId={id} institutionName={String(institution.name)} role={role}/> : <p>As conexões de dados são restritas à gestão da IES.</p>
       ) : tab === "backups" ? (
