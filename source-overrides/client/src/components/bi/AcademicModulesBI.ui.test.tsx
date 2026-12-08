@@ -83,6 +83,24 @@ describe('academic loaders with PromiseLike-only query builders', () => {
     expect(container.textContent).toContain('7 trancados');
     expect(container.textContent).toContain('4 cancelados');
   });
+  it('uses the latest enrollment and counts failures independently of students and teachers', async () => {
+    fixtures.results.set('vertice_academic_reports', {data:[
+      {payload:{semestre:'2026/02',matriculados:83},source_report_at:'2026-09-01'},
+      {payload:{semestre:'2026/02',matriculados:61},source_report_at:'2026-12-01'},
+    ]});
+    const audit = {courseId:'course-test', semester:'2026/02', date:'2026-12-01',
+      coverage:'1º período', records:15, registrations:8, rfStudents:2, noGrades:1,
+      zeros:2, pendingStudents:3, rows:[{code:'D01', discipline:'Disciplina sintética',
+        class_label:'Turma A', academic_period:'1º', discipline_enrollments:15, passed_direct:5, passed_final:0, avg_final:null, ra:0, rf:4, rn:1, pending:6}]};
+    await act(async () => root.render(<DireitoBIDashboard institutionId="ies-test" courseId="course-test" courseCode="027" vacancies={80} audit={audit} />));
+    expect(container.querySelectorAll('tbody tr')).toHaveLength(1);
+    await click('Alertas 26.2');
+    expect(container.textContent).toContain('61Matriculados');
+    expect(container.textContent).toContain('5Reprovações');
+    expect(container.textContent).toContain('4 reprovações por falta em 2 matrículas distintas');
+    expect(container.textContent).toContain('6 pendências de AV1 ou AV2 em 3 matrículas');
+    expect(container.textContent).not.toContain('83Matriculados');
+  });
   it('loads the course Raio-X and retains TCC, AC, internship and governance queries', async () => {
     fixtures.results.set('v_course_raio_x', {data:{course_name:'Direito sintético',...Object.fromEntries('docentes_total docentes_doutores docentes_mestres docentes_integral docentes_parcial docentes_horista alunos_risco reprovacoes_total reprovacoes_falta reprovacoes_nota orgaos_colegiados deliberacoes_pendentes cpa_achados cpa_fragilidades egressos_total extensao_projetos extensao_alunos metas_total metas_concluidas acoes_total acoes_concluidas diagnostico_total diagnostico_media diagnostico_frageis evidencias_total evidencias_validadas'.split(' ').map(key => [key,0]))}});
     fixtures.results.set('v_ac_course_summary', {data:{submissions_total:5,total_credited_minutes:120}});
