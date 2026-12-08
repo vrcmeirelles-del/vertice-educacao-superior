@@ -17,6 +17,7 @@ import SourceCuration from "./SourceCuration";
 import ApprovedSourcesBI from "./ApprovedSourcesBI";
 import OneDriveFolderImporter from "./OneDriveFolderImporter";
 import NewSyncModal from "./NewSyncModal";
+import EOrbitAutoImport from "./EOrbitAutoImport";
 import "./sync-center.css";
 
 type UploadRow = {
@@ -538,10 +539,17 @@ export default function SyncCenter({
         )}
       </div>
 
-      {/* Painéis de curadoria e BI (mantidos; são as etapas 3 e 4) */}
+      {/* Agregação automática para e-ORBIT (planilhas homologadas pela Secretaria) */}
+      <div className="vx-sc-stage-3">
+        <EOrbitAutoImport institutionId={institutionId} />
+      </div>
+
+      {/* Curadoria manual (demais fontes que exigem mapeamento) */}
       <div className="vx-sc-stage-3">
         <SourceCuration institutionId={institutionId} files={uploads} />
       </div>
+
+      {/* BI publicado (etapa 4) */}
       <div className="vx-sc-stage-4">
         <ApprovedSourcesBI institutionId={institutionId} />
       </div>

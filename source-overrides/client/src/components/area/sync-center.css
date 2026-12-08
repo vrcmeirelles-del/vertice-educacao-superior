@@ -1,3 +1,168 @@
+/* Central de Sincronização v2 — estilos escopados em .vx-sync-center, .vx-sc-modal-* e .vx-eorbit-* */
+
+/* ============ EOrbitAutoImport ============ */
+.vx-eorbit-auto {
+  background: #fff;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.vx-eorbit-header h3 {
+  margin: 4px 0 4px;
+  font-size: 18px;
+  color: #0f172a;
+}
+.vx-eorbit-header p {
+  margin: 0;
+  font-size: 13px;
+  color: #64748b;
+  max-width: 720px;
+}
+.vx-eorbit-tag {
+  display: inline-block;
+  font-size: 10px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: #2563eb;
+  font-weight: 700;
+  background: #eff6ff;
+  padding: 3px 8px;
+  border-radius: 10px;
+}
+.vx-eorbit-body {
+  display: grid;
+  grid-template-columns: 280px 1fr;
+  gap: 16px;
+}
+@media (max-width: 900px) {
+  .vx-eorbit-body {
+    grid-template-columns: 1fr;
+  }
+}
+.vx-eorbit-list h4 {
+  margin: 0 0 8px;
+  font-size: 13px;
+  color: #475569;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+.vx-eorbit-list ul {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.vx-eorbit-item {
+  width: 100%;
+  text-align: left;
+  background: #f8fafc;
+  border: 2px solid transparent;
+  border-radius: 8px;
+  padding: 10px 12px;
+  cursor: pointer;
+  transition: border-color 0.15s, background 0.15s;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.vx-eorbit-item:hover {
+  background: #eff6ff;
+}
+.vx-eorbit-item.selected {
+  border-color: #2563eb;
+  background: #eff6ff;
+}
+.vx-eorbit-item strong {
+  color: #0f172a;
+  font-size: 13px;
+  word-break: break-all;
+}
+.vx-eorbit-item small {
+  color: #64748b;
+  font-size: 11px;
+}
+.vx-eorbit-preview {
+  background: #f8fafc;
+  border-radius: 10px;
+  padding: 14px;
+  min-height: 220px;
+}
+.vx-eorbit-parsing {
+  color: #b45309;
+  font-size: 14px;
+}
+.vx-eorbit-summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px;
+  margin-bottom: 12px;
+}
+.vx-eorbit-summary > div {
+  background: #fff;
+  border-radius: 8px;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+}
+.vx-eorbit-summary small {
+  font-size: 10px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: #64748b;
+  font-weight: 600;
+}
+.vx-eorbit-summary strong {
+  color: #0f172a;
+  font-size: 14px;
+  margin-top: 2px;
+  word-break: break-word;
+}
+.vx-eorbit-summary code {
+  font-size: 12px;
+  color: #334155;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  margin-top: 2px;
+}
+.vx-eorbit-filters {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  margin-bottom: 10px;
+  flex-wrap: wrap;
+}
+.vx-eorbit-filters label {
+  font-size: 12px;
+  color: #475569;
+  font-weight: 600;
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.vx-eorbit-filters select {
+  padding: 5px 8px;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  font-size: 13px;
+  background: #fff;
+}
+.vx-eorbit-filters .vx-sc-btn {
+  margin-left: auto;
+}
+.vx-eorbit-table-wrap {
+  max-height: 420px;
+  overflow-y: auto;
+  background: #fff;
+  border-radius: 8px;
+  border: 1px solid #e2e8f0;
+}
+
+/* ============ Fim EOrbitAutoImport ============ */
+
 /* Central de Sincronização v2 — estilos escopados em .vx-sync-center e .vx-sc-modal-* */
 
 .vx-sync-center {
