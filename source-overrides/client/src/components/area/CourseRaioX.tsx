@@ -297,11 +297,12 @@ function CourseRaioXDetails({ institutionId, courses, role, onNavigate, selected
       )}
 
       {viewMode === 'raio-x' && (loading || !d ? <p className="alumni-loading">Carregando Raio-X…</p> : (<>
+        {audit && <VerifiedIndicators key={audit.courseId + audit.date} report={audit} />}
         <div className="alumni-kpis" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))' }}>
           <KPI label="Matriculados" value={matriculados} color="#2563eb" onClick={() => nav('visao')} />
           <KPI label="Vagas" value={vagas} sub={vagas > 0 ? `${Math.round(100 * matriculados / vagas)}% ocupação` : undefined} color="#7c3aed" />
           <KPI label="Docentes" value={d.docentes_total} sub={d.docentes_total > 0 ? `${pctDoc(d.docentes_doutores + d.docentes_mestres)} stricto` : undefined} color="#0891b2" />
-          <KPI label={audit ? `Triagem de evasão · ${audit.semester}` : "Em risco"} value={audit ? audit.noGrades + audit.zeros : d.alunos_risco} color="#dc2626" bad={d.alunos_risco > 0} onClick={() => nav('auditoria')} />
+          {!audit && <KPI label="Em risco" value={d.alunos_risco} color="#dc2626" bad={d.alunos_risco > 0} onClick={() => nav('auditoria')} />}
           <KPI label="Egressos" value={d.egressos_total} color="#16a34a" onClick={() => nav('egressos')} />
         </div>
 
@@ -320,15 +321,14 @@ function CourseRaioXDetails({ institutionId, courses, role, onNavigate, selected
           </Block>
 
           <CardIndicadoresExternos institutionId={institutionId} courseId={selectedCourse} />
-          <Block title="Risco Acadêmico" icon="⚠" onClick={() => nav('auditoria')}>
-            {audit ? <VerifiedIndicators report={audit} /> : <>
+          {!audit && <Block title="Risco Acadêmico" icon="⚠" onClick={() => nav('auditoria')}>
             <Row label="Alunos em risco" value={d.alunos_risco} bad={d.alunos_risco > 0} />
             <Row label="Reprovações totais" value={d.reprovacoes_total} />
             <Row label="Por falta" value={d.reprovacoes_falta} bad={d.reprovacoes_falta > d.reprovacoes_nota} />
             <Row label="Por nota" value={d.reprovacoes_nota} />
             {d.alunos_risco === 0 && d.reprovacoes_total === 0 && <Empty>Sem dados de risco.</Empty>}
-            <Hint>Reprovação por falta alta pode indicar matrículas fantasma ou desistência silenciosa.</Hint></>}
-          </Block>
+            <Hint>Reprovação por falta alta pode indicar matrículas fantasma ou desistência silenciosa.</Hint>
+          </Block>}
 
           <Block title="NDE e Colegiado" icon="⚖" onClick={() => nav('governanca')}>
             <Row label="Órgãos ativos" value={d.orgaos_colegiados} />

@@ -94,11 +94,11 @@ describe('academic loaders with PromiseLike-only query builders', () => {
         class_label:'Turma A', academic_period:'1º', discipline_enrollments:15, passed_direct:5, passed_final:0, avg_final:null, ra:0, rf:4, rn:1, pending:6}]};
     await act(async () => root.render(<DireitoBIDashboard institutionId="ies-test" courseId="course-test" courseCode="027" vacancies={80} audit={audit} />));
     expect(container.querySelectorAll('tbody tr')).toHaveLength(1);
-    await click('Alertas 26.2');
+    await click('Alertas · 2026/02');
     expect(container.textContent).toContain('61Matriculados');
     expect(container.textContent).toContain('5Reprovações');
-    expect(container.textContent).toContain('4 reprovações por falta em 2 matrículas distintas');
-    expect(container.textContent).toContain('6 pendências de AV1 ou AV2 em 3 matrículas');
+    expect(container.textContent).toContain('Reprovações por falta42 matrículas distintas');
+    expect(container.textContent).toContain('Pendências de AV1 ou AV26');
     expect(container.textContent).not.toContain('83Matriculados');
   });
   it('loads the course Raio-X and retains TCC, AC, internship and governance queries', async () => {

@@ -91,7 +91,7 @@ export default function DireitoBIDashboard({ institutionId, courseId, courseCode
     ...allReports.map(row => row.semestre),
     ...allOutcomes.map(row => row.semester),
   ].filter(Boolean))).sort().reverse(), [allReports, allOutcomes]);
-  const semester = tab === 'alerta262' ? '2026/02' : scopedTab ? selectedSemester ?? semesters[0] ?? '' : '';
+  const semester = tab === 'alerta262' ? (audit?.semester ?? '2026/02') : scopedTab ? selectedSemester ?? semesters[0] ?? '' : '';
   const outcomes = useMemo(() => {
     const rows = audit ? [
       ...allOutcomes.filter(row => row.semester !== audit.semester),
@@ -114,7 +114,7 @@ export default function DireitoBIDashboard({ institutionId, courseId, courseCode
     { key: 'fantasmas', label: '👻 Fantasmas', color: '#64748b' },
     { key: 'estrategia', label: '🎯 Estratégia', color: '#059669' },
     { key: 'vagas', label: '📊 Vagas & Extensão', color: '#7c3aed' },
-    { key: 'alerta262', label: '🚨 Alertas 26.2', color: '#dc2626' },
+    { key: 'alerta262', label: audit ? `Alertas · ${audit.semester}` : 'Alertas do semestre', color: '#dc2626' },
   ].filter(item => isLawCourse || ['evolucao', 'ensalamento', 'profs', 'disciplinas'].includes(item.key));
 
   return (
@@ -150,7 +150,7 @@ export default function DireitoBIDashboard({ institutionId, courseId, courseCode
         ))}
       </div>
 
-      {auditedSemester && audit && <p>Históricos e-ORBIT de {audit.date.split('-').reverse().join('/')}. Cobertura: {audit.coverage}. Docentes pendentes de conferência por oferta.</p>}
+      {auditedSemester && audit && tab !== 'alerta262' && <p>Históricos e-ORBIT de {audit.date.split('-').reverse().join('/')}. Cobertura: {audit.coverage}. Docentes pendentes de conferência por oferta.</p>}
       {/* Tabs */}
       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', margin: '12px 0' }}>
         {tabs.map(t => <button key={t.key} onClick={() => { setTab(t.key); setDrill(null); }} style={pill(t.color, tab === t.key)}>{t.label}</button>)}
@@ -168,7 +168,7 @@ export default function DireitoBIDashboard({ institutionId, courseId, courseCode
       {!drill && tab === 'fantasmas' && <FantasmasTab data={fantasmas} evolucao={evolucao} />}
       {!drill && tab === 'estrategia' && <EstrategiaTab profs={profs} profsPerSem={profsPerSem} evolucao={evolucao} />}
       {!drill && tab === 'vagas' && <VagasExtensaoTab outcomes={outcomes} evolucao={evolucao} vacancies={vacancies} />}
-      {!drill && tab === 'alerta262' && (auditedSemester && audit ? <VerifiedIndicators report={audit} detail /> : <p>Históricos de 2026/02 aguardando conferência.</p>)}
+      {!drill && tab === 'alerta262' && (auditedSemester && audit ? <VerifiedIndicators report={audit} detail /> : <p>Históricos do semestre aguardando conferência.</p>)}
     </div>
   );
 }
