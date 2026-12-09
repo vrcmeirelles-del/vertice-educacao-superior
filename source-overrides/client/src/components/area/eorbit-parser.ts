@@ -110,9 +110,14 @@ export function parseEOrbitCsv(text: string): { rows: EOrbitRow[]; headerOk: boo
   if (lines.length === 0) return { rows: [], headerOk: false };
   const header = lines[0];
   if (!isEOrbitSignature(header)) return { rows: [], headerOk: false };
+  const cellsList = lines.slice(1).map(splitCsvLine);
+  return { rows: cellsListToEOrbitRows(cellsList), headerOk: true };
+}
+
+/** Converte uma matriz já desprovida de header (vinda do XLSX, por exemplo) em EOrbitRow[]. */
+export function cellsListToEOrbitRows(matrix: string[][]): EOrbitRow[] {
   const rows: EOrbitRow[] = [];
-  for (let i = 1; i < lines.length; i++) {
-    const cells = splitCsvLine(lines[i]);
+  for (const cells of matrix) {
     if (cells.length < 16) continue;
     rows.push({
       semestre: (cells[0] ?? "").trim(),
@@ -128,7 +133,93 @@ export function parseEOrbitCsv(text: string): { rows: EOrbitRow[]; headerOk: boo
       situacao: (cells[15] ?? "").trim(),
     });
   }
-  return { rows, headerOk: true };
+  return rows;
+}
+
+/** Agrega a aba "Cobertura" (metadados de extração do e-ORBIT) em indicadores
+ *  de rastreio: quantas turmas foram extraídas, quantas estão faltando, quantas
+ *  linhas por curso×período. Útil para o coordenador ver a saúde da sincronização
+ *  junto com o BI dos próprios dados.  */
+export function aggregateCobertura(matrix: string[][]): AggregatedIndicator[] {
+  if (!matrix || matrix.length === 0) return [];
+  // Colunas: 0 Semestre | 1 Curso | 2 CodCurso | 3 Grade | 4 Turma | 5 CodTurma
+  //          | 6 Situação | 7 Linhas_relatório | 8 Linhas_csv
+  type CovRow = {
+    semestre: string;
+    curso: string;
+    situacao: string;
+    linhasCsv: number | null;
+  };
+  const rows: CovRow[] = matrix
+    .filter((r) => (r[0] ?? "").trim() !== "")
+    .map((r) => ({
+      semestre: (r[0] ?? "").trim(),
+      curso: (r[1] ?? "").trim(),
+      situacao: (r[6] ?? "").trim(),
+      linhasCsv: parseNumberPtBR(r[8] ?? ""),
+    }));
+
+  const periods = new Set<string>();
+  rows.forEach((r) => r.semestre && periods.add(r.semestre));
+  const indicators: AggregatedIndicator[] = [];
+
+  for (const period of periods) {
+    const inPeriod = rows.filter((r) => r.semestre === period);
+    // Totais por período (visão global)
+    indicators.push({
+      indicador: "Cobertura — Turmas listadas",
+      periodo: period,
+      valor: inPeriod.length,
+      unidade: "turmas",
+    });
+    indicators.push({
+      indicador: "Cobertura — Turmas extraídas",
+      periodo: period,
+      valor: inPeriod.filter((r) => /extraida/i.test(r.situacao.normalize("NFD"))).length,
+      unidade: "turmas",
+    });
+    indicators.push({
+      indicador: "Cobertura — Turmas sem dados",
+      periodo: period,
+      valor: inPeriod.filter((r) => /sem dados/i.test(r.situacao)).length,
+      unidade: "turmas",
+    });
+    indicators.push({
+      indicador: "Cobertura — Turmas sem listagem",
+      periodo: period,
+      valor: inPeriod.filter((r) => /sem turma/i.test(r.situacao)).length,
+      unidade: "turmas",
+    });
+
+    // Por curso
+    const courses = new Set<string>();
+    inPeriod.forEach((r) => r.curso && courses.add(r.curso));
+    for (const curso of courses) {
+      const subset = inPeriod.filter((r) => r.curso === curso);
+      const extraidas = subset.filter((r) =>
+        /extraida/i.test(r.situacao.normalize("NFD")),
+      );
+      indicators.push({
+        indicador: `Cobertura — Turmas extraídas — ${curso}`,
+        periodo: period,
+        valor: extraidas.length,
+        unidade: "turmas",
+      });
+      const totalLinhas = extraidas.reduce(
+        (sum, r) => sum + (r.linhasCsv ?? 0),
+        0,
+      );
+      if (totalLinhas > 0) {
+        indicators.push({
+          indicador: `Cobertura — Linhas extraídas — ${curso}`,
+          periodo: period,
+          valor: totalLinhas,
+          unidade: "linhas",
+        });
+      }
+    }
+  }
+  return indicators;
 }
 
 /** Normalizes a discipline name for pretty display (title case, Portuguese). */
