@@ -89,7 +89,7 @@ export async function readXlsxRows(archive:XlsxArchive,sheet:WorkbookSheet):Prom
  }catch(e){if(!(e instanceof Error)||!e.message.startsWith("Parte XLSX ausente"))throw e;}
  const doc=xml(await archive.read(sheet.path));
  const xmlRows=Array.from(doc.getElementsByTagName("row"));
- if(xmlRows.length>501)throw new Error("XLSX contém mais de 500 registros; gere um recorte.");
+ if(xmlRows.length>10001)throw new Error("XLSX contém mais de 10.000 registros; gere um recorte menor.");
  const matrix=xmlRows.map(r=>{
   const row:string[]=[];
   for(const cell of Array.from(r.getElementsByTagName("c"))){

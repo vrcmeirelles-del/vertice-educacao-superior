@@ -22,7 +22,7 @@ export function parseCsv(input:string):InputRow[]{
  if(quoted)throw new Error("CSV possui aspas sem fechamento.");
  line.push(cell.trim());if(line.some(Boolean))records.push(line);
  if(records.length<2)throw new Error("A planilha não contém cabeçalho e registros.");
- if(records.length>501)throw new Error("Mais de 500 registros: envie um recorte para análise individual.");
+ if(records.length>10001)throw new Error("Mais de 10.000 registros: envie um recorte menor.");
  const header=records.shift()!.map(v=>v.trim());
  if(header.some(h=>!h)||new Set(header.map(h=>h.toLowerCase())).size!==header.length)throw new Error("Cabeçalhos vazios ou repetidos.");
  return records.map(row=>{
@@ -37,8 +37,8 @@ export function parseTabular(text:string,ext:string):InputRow[]{
   const object=JSON.parse(text);
   rows=Array.isArray(object)?object:Array.isArray(object?.registros)?object.registros:Array.isArray(object?.dados)?object.dados:null;
  }else throw new Error("A curadoria estruturada aceita CSV ou JSON. Para XLSX, exporte CSV; PDF/HTML/XML permanecem como fontes documentais.");
- if(!Array.isArray(rows)||!rows.length||rows.length>500||rows.some(x=>!x||typeof x!=="object"||Array.isArray(x)))
-  throw new Error("A fonte deve conter de 1 a 500 registros tabulares.");
+ if(!Array.isArray(rows)||!rows.length||rows.length>10000||rows.some(x=>!x||typeof x!=="object"||Array.isArray(x)))
+  throw new Error("A fonte deve conter de 1 a 10.000 registros tabulares.");
  return rows as InputRow[];
 }
 export function guessMapping(headers:string[]):Mapping{

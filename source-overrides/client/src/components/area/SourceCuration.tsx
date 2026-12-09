@@ -189,7 +189,7 @@ export default function SourceCuration({institutionId,files}:Props){
   setError("");setMessage("");
   try{
    const converted=normalizeInput(rawRows,map,unit);
-   if(converted.length>500)throw new Error("Máximo de 500 registros por importação.");
+   if(converted.length>10000)throw new Error("Máximo de 10.000 registros por importação.");
    const known=new Map<string,number>();
    approved.forEach(a=>a.candidate_rows.forEach(r=>known.set(r.indicador.toLowerCase()+"|"+r.periodo,r.valor)));
    const collisions=converted.flatMap(r=>{
@@ -300,7 +300,7 @@ export default function SourceCuration({institutionId,files}:Props){
      {jsonPath&&jsonStructure.datasets.find(d=>d.path===jsonPath)&&<p>
       <strong>Campos identificados:</strong> {jsonStructure.datasets.find(d=>d.path===jsonPath)!.columns.join(" · ")}
      </p>}
-     <small>Apenas nomes de campos são exibidos nesta visão estrutural. Dados pessoais não são enviados à IA. Bases acima de 500 linhas não podem ser aprovadas parcialmente.</small>
+     <small>Apenas nomes de campos são exibidos nesta visão estrutural. Dados pessoais não são enviados à IA. Bases acima de 10.000 linhas não podem ser aprovadas parcialmente.</small>
    </div>}
    {readingStage&&<p role="status" className="vx-source-stage">{readingStage}</p>}
    {sheets.length>1&&<HelpLabel>Aba do arquivo Excel

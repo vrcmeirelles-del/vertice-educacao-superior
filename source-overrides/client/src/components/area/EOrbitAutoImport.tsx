@@ -129,9 +129,9 @@ export default function EOrbitAutoImport({
       if (agg.length === 0) {
         throw new Error("Nenhum indicador pôde ser calculado a partir deste arquivo.");
       }
-      if (agg.length > 500) {
+      if (agg.length > 10000) {
         throw new Error(
-          `A agregação gerou ${agg.length} indicadores (limite 500 por análise). Divida o arquivo por período ou por curso antes de enviar.`,
+          `A agregação gerou ${agg.length} indicadores (limite 10.000 por análise). Divida o arquivo por período ou por curso antes de enviar.`,
         );
       }
       setFileSha(sha);
