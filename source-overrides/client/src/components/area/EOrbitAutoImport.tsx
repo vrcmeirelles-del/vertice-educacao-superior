@@ -12,10 +12,13 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import {
+  aggregateCobertura,
   aggregateEOrbit,
+  cellsListToEOrbitRows,
   parseEOrbitCsv,
   type AggregatedIndicator,
 } from "./eorbit-parser";
+import { readEOrbitXlsx } from "./eorbit-xlsx";
 
 type Upload = {
   id: string;
@@ -112,20 +115,43 @@ export default function EOrbitAutoImport({
       setParseStage("Lendo e verificando assinatura das colunas…");
       const buf = await data.arrayBuffer();
       const sha = await sha256Hex(buf);
-      // Try UTF-8 first; fall back to Latin-1 for legacy e-ORBIT exports.
-      let text = new TextDecoder("utf-8", { fatal: false }).decode(buf);
-      let parsed = parseEOrbitCsv(text);
-      if (!parsed.headerOk) {
-        text = new TextDecoder("windows-1252").decode(buf);
-        parsed = parseEOrbitCsv(text);
+
+      const name = (u.original_name ?? "").toLowerCase();
+      const isXlsx = name.endsWith(".xlsx") || name.endsWith(".xlsm");
+
+      let eorbitRows: ReturnType<typeof cellsListToEOrbitRows> = [];
+      let coberturaMatrix: string[][] | null = null;
+
+      if (isXlsx) {
+        setParseStage("Extraindo abas Históricos e Cobertura do XLSX…");
+        const tabs = await readEOrbitXlsx(buf);
+        eorbitRows = cellsListToEOrbitRows(tabs.historicos.rows);
+        coberturaMatrix = tabs.cobertura?.rows ?? null;
+      } else {
+        // CSV: UTF-8 preferencial; fallback para Latin-1 nas exports legadas.
+        let text = new TextDecoder("utf-8", { fatal: false }).decode(buf);
+        let parsed = parseEOrbitCsv(text);
+        if (!parsed.headerOk) {
+          text = new TextDecoder("windows-1252").decode(buf);
+          parsed = parseEOrbitCsv(text);
+        }
+        if (!parsed.headerOk) {
+          throw new Error(
+            "Este arquivo não tem a assinatura padrão do e-ORBIT. Use o caminho manual de curadoria.",
+          );
+        }
+        eorbitRows = parsed.rows;
       }
-      if (!parsed.headerOk) {
-        throw new Error(
-          "Este arquivo não tem a assinatura padrão do e-ORBIT (colunas esperadas). Use o caminho manual de curadoria.",
-        );
-      }
-      setParseStage(`Agregando ${parsed.rows.length} linhas em indicadores…`);
-      const agg = aggregateEOrbit(parsed.rows);
+
+      setParseStage(
+        `Agregando ${eorbitRows.length} linhas de histórico${
+          coberturaMatrix ? " + " + coberturaMatrix.length + " linhas de cobertura" : ""
+        }…`,
+      );
+      const histIndicators = aggregateEOrbit(eorbitRows);
+      const covIndicators = coberturaMatrix ? aggregateCobertura(coberturaMatrix) : [];
+      const agg = [...histIndicators, ...covIndicators];
+
       if (agg.length === 0) {
         throw new Error("Nenhum indicador pôde ser calculado a partir deste arquivo.");
       }
@@ -158,7 +184,7 @@ export default function EOrbitAutoImport({
         candidate_rows: indicators,
         row_count: indicators.length,
         analysis_note:
-          "Agregação automática determinística a partir de planilha e-ORBIT homologada pela Secretaria da IES na origem. Sem julgamento humano no sistema — conferência contra sistema acadêmico feita antes do upload.",
+          "Agregação automática determinística a partir de planilha e-ORBIT homologada pela Secretaria da IES na origem (CSV ou XLSX, inclusive aba 'Cobertura' quando presente). Sem julgamento humano no sistema — conferência contra sistema acadêmico feita antes do upload.",
       });
       if (insErr) throw insErr;
       setNotice(

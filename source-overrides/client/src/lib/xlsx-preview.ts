@@ -23,7 +23,7 @@ export class XlsxArchive{
  private entries=new Map<string,{method:number;offset:number;packed:number;expanded:number}>();
  constructor(buffer:ArrayBuffer){
   this.view=new DataView(buffer);this.bytes=new Uint8Array(buffer);
-  if(buffer.byteLength>5*1024*1024)throw new Error("XLSX acima de 5 MB: gere um recorte menor para a curadoria.");
+  if(buffer.byteLength>16*1024*1024)throw new Error("XLSX acima de 16 MB: gere um recorte menor para a curadoria.");
   const at=endOfZip(this.view);
   const count=this.view.getUint16(at+10,true),start=this.view.getUint32(at+16,true);
   if(count>200)throw new Error("XLSX contém arquivos internos demais.");
@@ -38,7 +38,7 @@ export class XlsxArchive{
    const name=dec.decode(this.bytes.subarray(cursor+46,cursor+46+nameLen));
    if(name.includes("..")||name.startsWith("/"))throw new Error("Caminho ZIP inválido.");
    total+=expanded;
-   if(expanded>8*1024*1024||total>16*1024*1024||expanded>packed*250+65536)throw new Error("Conteúdo compactado excede limite seguro.");
+   if(expanded>64*1024*1024||total>128*1024*1024||expanded>packed*250+65536)throw new Error("Conteúdo compactado excede limite seguro.");
    this.entries.set(name,{method,offset,packed,expanded});
    cursor+=46+nameLen+extra+comment;
   }
