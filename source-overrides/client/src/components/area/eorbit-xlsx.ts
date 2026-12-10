@@ -8,7 +8,59 @@
  *   - Pula preâmbulo de qualquer tamanho até encontrar a linha de cabeçalho conhecida.
  *   - Devolve matrizes de strings por aba, prontas para a lógica de agregação.
  */
-import { XlsxArchive, xlsxSheets, type WorkbookSheet } from "@/lib/xlsx-preview";
+import { XlsxArchive, type WorkbookSheet } from "@/lib/xlsx-preview";
+
+/**
+ * Lista abas visíveis do workbook — com tolerância a namespaces prefixados (`x:workbook`,
+ * `x:sheet`), que o Excel ocasionalmente emite e que `xlsxSheets` do xlsx-preview
+ * (que busca por nome local sem namespace) não detecta.
+ *
+ * Usa getElementsByTagNameNS() com os namespaces oficiais do OOXML:
+ *   - sheet: http://schemas.openxmlformats.org/spreadsheetml/2006/main
+ *   - r:id : http://schemas.openxmlformats.org/officeDocument/2006/relationships
+ */
+const NS_MAIN = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+const NS_REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+
+async function listSheets(archive: XlsxArchive): Promise<WorkbookSheet[]> {
+  const workbookXml = await archive.read("xl/workbook.xml");
+  const relsXml = await archive.read("xl/_rels/workbook.xml.rels");
+  const parser = new DOMParser();
+  const workbook = parser.parseFromString(workbookXml, "application/xml");
+  const rels = parser.parseFromString(relsXml, "application/xml");
+  if (workbook.querySelector("parsererror") || rels.querySelector("parsererror")) {
+    throw new Error("XML interno da planilha inválido.");
+  }
+
+  // Mapa id -> caminho normalizado
+  const targets = new Map<string, string>();
+  for (const r of Array.from(rels.getElementsByTagName("Relationship"))) {
+    const target = r.getAttribute("Target") ?? "";
+    if (r.getAttribute("TargetMode") === "External" || target.includes("..")) continue;
+    const path = target.startsWith("/")
+      ? target.slice(1)
+      : "xl/" + target.replace(/^\/+/, "").replace(/^xl\//, "");
+    targets.set(r.getAttribute("Id") ?? "", path);
+  }
+
+  // Busca <sheet> no namespace principal (cobre tanto <sheet> quanto <x:sheet>).
+  const sheetNodes = Array.from(workbook.getElementsByTagNameNS(NS_MAIN, "sheet"));
+  const visible = sheetNodes.filter(
+    (s) =>
+      s.getAttribute("state") !== "hidden" && s.getAttribute("state") !== "veryHidden",
+  );
+  return visible
+    .map((s) => {
+      const name = s.getAttribute("name") ?? "Planilha";
+      const rid =
+        s.getAttributeNS(NS_REL, "id") ??
+        s.getAttribute("r:id") ??
+        s.getAttribute("id") ??
+        "";
+      return { name, path: targets.get(rid) ?? "" } as WorkbookSheet;
+    })
+    .filter((s) => s.path.startsWith("xl/worksheets/"));
+}
 
 /** Normalização para comparação de cabeçalhos (acentos, ordinais º/ª, caixa). */
 function norm(s: string): string {
@@ -155,7 +207,7 @@ export type EOrbitTabs = {
  *  JÁ sem o header — prontas para agregação. */
 export async function readEOrbitXlsx(buffer: ArrayBuffer): Promise<EOrbitTabs> {
   const archive = new XlsxArchive(buffer);
-  const sheets = await xlsxSheets(archive);
+  const sheets = await listSheets(archive);
   if (sheets.length === 0) throw new Error("Arquivo XLSX sem abas visíveis.");
 
   // Procura a aba Históricos por nome; se não encontrar, tenta qualquer aba cujo
