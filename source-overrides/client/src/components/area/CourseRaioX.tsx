@@ -253,6 +253,7 @@ function CourseRaioXDetails({ institutionId, courses, role, onNavigate, selected
         })}
       </div>
 
+      {viewMode === 'raio-x' && <CourseFinancialSummary institutionId={institutionId} courseId={selectedCourse} />}
       {viewMode === 'bi' && <DireitoBIDashboard audit={audit} institutionId={institutionId} courseId={selectedCourse} courseCode={course?.code ?? ''} vacancies={vagasAutorizadas} />}
 
       {viewMode === 'alunos' && (
@@ -583,3 +584,41 @@ function ProgressBar({ label, value }: { label: string; value: number }) {
 function Divider() { return <div style={{ borderTop: '1px solid var(--vx-border-light, #f1f5f9)', margin: '4px 0' }} />; }
 function Empty({ children }: { children: React.ReactNode }) { return <p style={{ fontSize: '.75rem', color: 'var(--vx-muted, #94a3b8)', margin: '4px 0 0', fontStyle: 'italic' }}>{children}</p>; }
 function Hint({ children }: { children: React.ReactNode }) { return <p style={{ fontSize: '.6875rem', color: 'var(--vx-warning, #d97706)', margin: '6px 0 0' }}>💡 {children}</p>; }
+
+
+type FinanceSnapshot = { report_at:string; due_from:string; due_to:string; students:number; installments:number; gross:number; discounted:number; one:number; two:number; three_plus:number };
+function CourseFinancialSummary({institutionId,courseId}:{institutionId:string;courseId:string}) {
+  const [rows,setRows]=useState<FinanceSnapshot[]|null>(null);
+  const [state,setState]=useState<'loading'|'ready'|'denied'|'error'>('loading');
+  useEffect(()=>{
+    let active=true;
+    setRows(null);setState('loading');
+    Promise.resolve(supabase.rpc('vertice_finance_course_summary',{p_institution:institutionId,p_course:courseId})).then(({data,error})=>{
+      if(!active)return;
+      if(error){setState('error');return;}
+      if(data===null){setState('denied');return;}
+      if(!Array.isArray(data)){setState('error');return;}
+      setRows(data as FinanceSnapshot[]);setState('ready');
+    }).catch(()=>{if(active)setState('error');});
+    return ()=>{active=false;};
+  },[institutionId,courseId]);
+  if(state==='denied')return null;
+  const money=(n:number)=>new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'}).format(n);
+  const date=(s:string)=>s.slice(0,10).split('-').reverse().join('/');
+  const reportDate=(s:string)=>new Intl.DateTimeFormat('pt-BR',{dateStyle:'short',timeZone:'America/Araguaina'}).format(new Date(s));
+  const latest=rows?.[0];
+  return <section className="alumni-finding-card" style={{margin:'1rem 0',padding:'1rem'}} aria-label="Raio X Financeiro">
+    <h3>Raio X Financeiro</h3>
+    {state==='loading'&&<p>Consultando dados financeiros…</p>}
+    {state==='error'&&<p role="status">Dados financeiros indisponíveis. Verifique sua sessão e tente novamente.</p>}
+    {state==='ready'&&!latest&&<p>Nenhum relatório financeiro publicado para este curso.</p>}
+    {latest&&<>
+      <p>Relatório de {reportDate(latest.report_at)} · vencimentos de {date(latest.due_from)} a {date(latest.due_to)}</p>
+      <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(150px,1fr))',gap:12}}>
+        {[['Estudantes no relatório',latest.students],['Parcelas',latest.installments],['Dívida bruta',money(latest.gross)],['Sem encargos e com descontos',money(latest.discounted)],['Uma parcela',latest.one],['Duas parcelas',latest.two],['Três ou mais parcelas',latest.three_plus]].map(([label,value])=><div key={label} style={{border:'1px solid var(--vx-border,#e2e8f0)',borderRadius:8,padding:12}}><small>{label}</small><div style={{fontWeight:700,fontSize:'1.15rem'}}>{value}</div></div>)}
+      </div>
+      <p style={{fontSize:'.8rem'}}>O relatório não comprova evasão, nem representa a taxa de inadimplência sem uma base de vínculos ativos validada.</p>
+      <details><summary>Histórico de relatórios</summary><div style={{overflowX:'auto'}}><table><thead><tr><th>Emissão</th><th>Vencimentos</th><th>Estudantes</th><th>Dívida bruta</th><th>Com descontos</th></tr></thead><tbody>{rows?.map((r,i)=><tr key={i}><td>{reportDate(r.report_at)}</td><td>{date(r.due_from)} – {date(r.due_to)}</td><td>{r.students}</td><td>{money(r.gross)}</td><td>{money(r.discounted)}</td></tr>)}</tbody></table></div></details>
+    </>}
+  </section>;
+}
