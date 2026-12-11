@@ -71,6 +71,7 @@ function MiniKpi({ label, value, detail, bad }: { label: string; value: number; 
   return <div style={{ textAlign: 'center' }}><div style={{ fontSize: '1.125rem', fontWeight: 700, color: bad ? '#ef4444' : value > 0 ? '#1e293b' : '#94a3b8' }}>{value}</div><div style={{ fontSize: '.6875rem', color: 'var(--vx-muted,#64748b)' }}>{label}</div>{detail && <div style={{ fontSize: '.625rem', color: bad ? '#ef4444' : '#94a3b8' }}>{detail}</div>}</div>;
 }
 const SchoolIndividual = lazy(() => import("./SchoolIndividual"));
+const AuditoriaCurricular = lazy(() => import("./AuditoriaCurricular"));
 const SchoolOperations = lazy(() => import("./SchoolOperations"));
 const SchoolPlanning = lazy(() => import("./SchoolPlanning"));
 const SchoolManagement = lazy(() => import("../bi/SchoolManagement"));
@@ -719,7 +720,7 @@ export default function Workspace({
       ) : tab === "gestao-escolar" ? (
         <Suspense fallback={<p role="status">Carregando gestão escolar…</p>}><SchoolManagement key={String(id)} institutionId={String(id)}/></Suspense>
       ) : tab === "fontes" ? (
-        role==="master"||role==="gestor" ? <SyncCenter key={id} institutionId={id} institutionName={String(institution.name)} onBackups={()=>choose("backups")}/> : <p>O recebimento de extrações é restrito à gestão autorizada da IES.</p>
+        role==="master"||role==="gestor" ? <><SyncCenter key={id} institutionId={id} institutionName={String(institution.name)} onBackups={()=>choose("backups")}/>{instTier!=='escolas'&&<Suspense fallback={<p role="status">Carregando auditoria curricular…</p>}><AuditoriaCurricular key={id}/></Suspense>}</> : <p>O recebimento de extrações é restrito à gestão autorizada da IES.</p>
       ) : tab === "conexoes" ? (
         role==="master"||role==="gestor" ? <ConexoesDados key={"cx"+id} institutionId={id} institutionName={String(institution.name)} role={role}/> : <p>As conexões de dados são restritas à gestão da IES.</p>
       ) : tab === "backups" ? (
