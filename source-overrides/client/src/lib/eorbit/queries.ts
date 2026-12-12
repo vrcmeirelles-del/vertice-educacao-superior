@@ -26,19 +26,14 @@ const str = (v: unknown) => (v === null || v === undefined ? '' : String(v));
  * vertice_eorbit_institution_map e é resolvido pela RPC abaixo. Sem a RPC
  * (ambiente antigo), o id recebido é usado como está.
  */
-const resolved = new Map<string, Promise<string>>();
-export function resolveEorbitInstituicao(instId: string): Promise<string> {
-  if (!instId) return Promise.resolve(instId);
-  if (!resolved.has(instId)) {
-    resolved.set(instId, (async () => {
-      try {
-        const { data, error } = await supabase.rpc('vertice_eorbit_instituicao', { p_institution_id: instId });
-        if (!error && typeof data === 'string' && data) return data;
-      } catch { /* RPC ausente: segue com o id original */ }
-      return instId;
-    })());
-  }
-  return resolved.get(instId)!;
+export async function resolveEorbitInstituicao(instId: string): Promise<string> {
+  if (!instId) throw new Error('Instituição não informada');
+  const { data, error } = await supabase.rpc('vertice_eorbit_instituicao', { p_institution_id: instId });
+  // Legacy deployments only: missing RPC. Permission/network failures must not look like empty data.
+  if (error && error.code === 'PGRST202') return instId;
+  if (error) throw error;
+  if (typeof data !== 'string' || !data) throw new Error('Instituição não autorizada ou mapeamento ambíguo');
+  return data;
 }
 
 async function fetchAll<T>(
@@ -102,13 +97,14 @@ export async function getQuantitativo(filtro: FiltroEorbit): Promise<Quantitativ
   if (filtro.semestreId) filters.semestre_id = filtro.semestreId;
   if (filtro.cursoId) filters.curso_id = filtro.cursoId;
   const rows = await fetchAll<Raw>('vertice_eorbit_quantitativo', filters, 'semestre_id');
-  return rows.map(r => ({
+  return rows.filter(r => !str(r.fonte).startsWith('DEMO')).map(r => ({
     ...(r as unknown as Quantitativo),
     total_vinculos: num(r.total_vinculos), total_matriculados: num(r.total_matriculados),
     pre_matriculado: num(r.pre_matriculado), transferido: num(r.transferido), trancado: num(r.trancado),
     abandono: num(r.abandono), concluido: num(r.concluido), graduado: num(r.graduado), cancelado: num(r.cancelado),
-    // Cargas antigas gravam troca_de_curso; a carga rel2 grava também troca_curso com o mesmo valor.
-    troca_de_curso: Math.max(num(r.troca_de_curso), num(r.troca_curso)), falecido: num(r.falecido),
+    // Prefer the historical contract for JSON and REL2; use the alias only when absent.
+    // Never select a value by magnitude. Provenance must be reconciled with source reports.
+    troca_de_curso: num(r.troca_de_curso ?? r.troca_curso), falecido: num(r.falecido),
   }));
 }
 
@@ -288,6 +284,12 @@ export async function getResumoDiario(
 // ---------------------------------------------------------------- Frequência de Conteúdo
 export async function getFrequenciaConteudo(filtro: FiltroEorbit): Promise<FrequenciaConteudo[]> {
   const filters: Record<string, unknown> = { instituicao_id: filtro.instituicaoId };
+  if (filtro.semestreId) {
+    const semestres = await getSemestres(filtro.instituicaoId);
+    const semestre = semestres.find(s => s.id === filtro.semestreId);
+    if (!semestre) return [];
+    filters.semestre = semestre.codigo;
+  }
   return fetchAll<FrequenciaConteudo>('vertice_eorbit_frequencia_conteudo', filters, 'semestre');
 }
 
