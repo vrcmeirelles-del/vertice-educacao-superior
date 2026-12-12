@@ -18,9 +18,9 @@ vi.mock('@/lib/supabase', () => ({
   },
 }));
 
-import { getSemestres, getResumoQuantitativo, getResumoCompliance, getVestibularEditais } from './queries';
+import { getSemestres, getResumoQuantitativo, getResumoCompliance, getVestibularEditais, getQuantitativo, getFrequenciaConteudo, resolveEorbitInstituicao } from './queries';
 
-beforeEach(() => { calls.length = 0; });
+beforeEach(() => { calls.length = 0; for (const key of Object.keys(db)) delete db[key]; });
 
 describe('consultas e-ORBIT', () => {
   it('troca o id da instituição Vértice pelo id e-ORBIT e lê a coluna semestre', async () => {
@@ -56,5 +56,31 @@ describe('consultas e-ORBIT', () => {
     const [e] = await getVestibularEditais('vertice-1');
     expect(e).toMatchObject({ codigo: '57', descricao: 'Vestibular 2026/1' });
     expect(e.situacao).toContain('300 inscritos');
+  });
+});
+
+describe('regressões da auditoria PR 327', () => {
+  it('preserva a coluna histórica e exclui dados explicitamente demonstrativos', async () => {
+    db.vertice_eorbit_quantitativo = [
+      { id: 1, instituicao_id: 'eorbit-1', fonte: 'eorbit_json_structured', troca_de_curso: 3, troca_curso: 0 },
+      { id: 2, instituicao_id: 'eorbit-1', fonte: 'eorbit_rel2', troca_de_curso: 0, troca_curso: 7 },
+      { id: 3, instituicao_id: 'eorbit-1', fonte: 'DEMO20261112 — cenário sintético', troca_de_curso: 99 },
+      { id: 4, instituicao_id: 'eorbit-1', troca_curso: 2 },
+    ];
+    const rows = await getQuantitativo({ instituicaoId: 'vertice-1' });
+    expect(rows.map(r => r.troca_de_curso)).toEqual([3, 0, 2]);
+  });
+  it('filtra frequência pelo código real do semestre', async () => {
+    db.vertice_eorbit_semestres = [{ id: 46, semestre: '2025/02', instituicao_id: 'eorbit-1' }];
+    db.vertice_eorbit_frequencia_conteudo = [
+      { id: 1, semestre: '2025/02', instituicao_id: 'eorbit-1' },
+      { id: 2, semestre: '2026/01', instituicao_id: 'eorbit-1' },
+    ];
+    expect(await getFrequenciaConteudo({ instituicaoId: 'vertice-1', semestreId: 46 })).toHaveLength(1);
+    expect(await getFrequenciaConteudo({ instituicaoId: 'vertice-1', semestreId: 999 })).toEqual([]);
+  });
+  it('rejeita instituição vazia sem consultar dados', async () => {
+    await expect(resolveEorbitInstituicao('')).rejects.toThrow();
+    expect(calls).toHaveLength(0);
   });
 });
