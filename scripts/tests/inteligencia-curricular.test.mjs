@@ -1,0 +1,15 @@
+import assert from 'node:assert/strict';
+import {test} from 'node:test';
+import {auditar,exemplo,validarEntrada} from '../../source-overrides/client/src/components/area/auditoria-curricular.ts';
+import {sugerirEquivalencias,simularMigracao,residuais} from '../../source-overrides/client/src/components/area/inteligencia-curricular.ts';
+const situacao=(codigo,historico)=>auditar({...exemplo,historico}).linhas.find(d=>d.codigo===codigo).situacao;
+test('conflito no mesmo semestre exige conferência',()=>assert.equal(situacao('DEMO01',[{codigo:'DEMO01',semestre:'2026/1',estado:'aprovada'},{codigo:'DEMO01',semestre:'2026/1',estado:'reprovada'}]),'Conferir'));
+test('antecipação em curso prevalece sobre período futuro',()=>assert.equal(situacao('DEMO04',[{codigo:'DEMO04',semestre:'2026/2',estado:'em-curso'}]),'Em curso'));
+test('lançamento final posterior prevalece sobre aberto anterior',()=>assert.equal(situacao('DEMO02',[{codigo:'DEMO02',semestre:'2026/1',estado:'em-curso'},{codigo:'DEMO02',semestre:'2026/2',estado:'reprovada'}]),'Pendente'));
+test('rejeita campo extra e período fora da matriz',()=>{assert.throws(()=>validarEntrada({...exemplo,cpf:'ficticio'}));assert.throws(()=>validarEntrada({...exemplo,periodoCursado:30}));});
+const o=[{codigo:'O',nome:'Origem',horas:60,topicos:['Norma','Fontes'],aprovado:true}];
+const d=[{codigo:'D',nome:'Destino',horas:60,topicos:['Norma','Fontes'],periodo:1,obrigatoria:true}];
+test('equivalência candidata não cumpre automaticamente destino',()=>{assert.equal(sugerirEquivalencias(o,d,{cargaMin:.75,conteudoMin:.75})[0].situacao,'Equivalência candidata');assert.equal(simularMigracao(d,[]).horasPendentes,60);});
+test('homologação explícita altera saldo e residual',()=>{assert.equal(simularMigracao(d,['D']).horasPendentes,0);assert.equal(residuais(o,['O']).length,0);});
+test('origem reprovada não gera sugestão',()=>assert.equal(sugerirEquivalencias([{...o[0],aprovado:false}],d,{cargaMin:.75,conteudoMin:.75}).length,0));
+test('carga insuficiente exige conferência',()=>assert.equal(sugerirEquivalencias([{...o[0],horas:30}],d,{cargaMin:.75,conteudoMin:.75})[0].situacao,'Conferir'));
