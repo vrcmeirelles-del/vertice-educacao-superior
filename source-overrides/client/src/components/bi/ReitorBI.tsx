@@ -270,7 +270,7 @@ export default function ReitorBI({ institutions, courses, enrollments, session, 
 
       // ebitda
       const { data: ebitda } = await supabase.from('vertice_ebitda_calculations')
-        .select('id,name,created_at,result').eq('institution_id', instId).order('created_at', { ascending: false }).limit(5);
+        .select('id,file_name,created_at,result').eq('institution_id', instId).order('created_at', { ascending: false }).limit(5);
       setEbitdaCalcs((ebitda ?? []) as Row[]);
 
       // ─── Novos módulos: egressos, governança, inclusão, acompanhamento ───
@@ -629,7 +629,7 @@ export default function ReitorBI({ institutions, courses, enrollments, session, 
         {ebitdaCalcs.length ? (
           <MiniTable headers={['Nome', 'Data', 'EBITDA']}
             rows={ebitdaCalcs.map(e => [
-              String(e.name ?? '—'),
+              String(e.file_name ?? e.name ?? '—'),
               e.created_at ? new Date(String(e.created_at)).toLocaleDateString('pt-BR') : '—',
               e.result && typeof e.result === 'object' && 'ebitda' in (e.result as Record<string, unknown>)
                 ? fmtM.format(Number((e.result as Record<string, unknown>).ebitda))
