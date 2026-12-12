@@ -1,4 +1,4 @@
-export const regra = "curricular-v1";
+export const regra = "curricular-v2";
 export const estados = ["aprovada", "equivalencia-homologada", "em-curso", "reprovada", "trancada", "cancelada"] as const;
 type Estado = (typeof estados)[number];
 export type Entrada = {
@@ -15,15 +15,20 @@ export function validarEntrada(x: unknown): Entrada {
  if (!obj(x) || !semestreValido(x.semestre) || !texto(x.curso) || !texto(x.grade) || !inteiro(x.periodoCursado) || typeof x.historicoCompleto !== "boolean" || !Array.isArray(x.matriz) || !x.matriz.length || x.matriz.length>500 || !Array.isArray(x.historico) || x.historico.length>1500) {
   throw new Error("Informe curso, grade oficial, semestre, período curricular e os dois conjuntos de dados.");
  }
+ const allowed=(row:Record<string,unknown>, keys:string[])=>Object.keys(row).every(k=>keys.includes(k));
+ if(!allowed(x,["semestre","curso","grade","periodoCursado","historicoCompleto","matriz","historico"])) throw new Error("Campo não autorizado.");
  const vistos = new Set<string>();
  for(const row of x.matriz) {
   if(!obj(row)||!texto(row.codigo)||!texto(row.nome)||!inteiro(row.periodo)||typeof row.obrigatoria!=="boolean") throw new Error("Há uma linha inválida na matriz.");
+  if(!allowed(row,["codigo","nome","periodo","obrigatoria"])) throw new Error("Campo não autorizado na matriz.");
   if(vistos.has(id(row.codigo))) throw new Error("Código repetido na matriz. Confira a grade antes de auditar.");
   vistos.add(id(row.codigo));
  }
  for(const row of x.historico) {
   if(!obj(row)||!texto(row.codigo)||!semestreValido(row.semestre)||!estados.includes(row.estado as Estado)) throw new Error("Há uma linha inválida no histórico.");
+  if(!allowed(row,["codigo","semestre","estado"])) throw new Error("Campo não autorizado no histórico.");
  }
+ if(x.periodoCursado>Math.max(...x.matriz.map(d=>d.periodo))) throw new Error("Período fora da matriz.");
  return x as Entrada;
 }
 export function auditar(entrada: Entrada) {
@@ -40,10 +45,15 @@ export function auditar(entrada: Entrada) {
  const cobertura = x.historicoCompleto && naoMapeados.size===0;
  const linhas=x.matriz.filter(d=>d.obrigatoria).map(d=>{
   const registros=matricula.get(id(d.codigo))??[];
+  const porSemestre=new Map<string,Set<Estado>>();
+  for(const h of registros){const set=porSemestre.get(h.semestre)??new Set<Estado>();set.add(h.estado);porSemestre.set(h.semestre,set);}
+  if([...porSemestre.values()].some(set=>set.size>1 && !(set.size===2 && set.has("aprovada") && set.has("equivalencia-homologada")))) return {...d,situacao:"Conferir",motivo:"Estados conflitantes no mesmo semestre."};
   if(registros.some(h=>h.estado==="aprovada"||h.estado==="equivalencia-homologada")) return {...d,situacao:"Cumprida",motivo:"Aprovação ou equivalência homologada até o fechamento."};
+  const ultimo=registros.reduce((max,h)=>h.semestre>max?h.semestre:max,"");
+  const aberto=registros.some(h=>h.semestre===ultimo&&h.estado==="em-curso");
+  if(aberto&&ultimo===x.semestre) return {...d,situacao:"Em curso",motivo:"O lançamento deste semestre ainda não é definitivo."};
   if(d.periodo>x.periodoCursado) return {...d,situacao:"Futura",motivo:"Prevista para um período curricular posterior."};
-  if(registros.some(h=>h.semestre===x.semestre&&h.estado==="em-curso")) return {...d,situacao:"Em curso",motivo:"O lançamento deste semestre ainda não é definitivo."};
-  if(!cobertura || registros.some(h=>h.estado==="em-curso")) return {...d,situacao:"Conferir",motivo:"Há histórico incompleto, código sem vínculo ou lançamento anterior aberto."};
+  if(!cobertura || aberto) return {...d,situacao:"Conferir",motivo:"Há histórico incompleto, código sem vínculo ou lançamento anterior aberto."};
   return {...d,situacao:"Pendente",motivo:"Disciplina já exigível, sem aprovação nem equivalência homologada."};
  });
  return {linhas,naoMapeados:[...naoMapeados].sort()};
