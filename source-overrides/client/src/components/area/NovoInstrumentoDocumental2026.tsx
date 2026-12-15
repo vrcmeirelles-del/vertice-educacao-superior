@@ -1,5 +1,5 @@
 import { HelpLabel } from '@/components/ContextHelp';
-import {Suspense,lazy,useCallback,useEffect,useMemo,useState} from "react";
+import {Suspense,lazy,useCallback,useEffect,useMemo,useRef,useState} from "react";
 import {supabase} from "@/lib/supabase";
 import {can,type Role} from "@/lib/area";
 import {documentFile} from "@/lib/repository";
@@ -23,7 +23,9 @@ const stateLabel=(status:string)=>status==="validado"?"Validado":status==="envia
 export function useNovoInstrumentoDocs2026(institutionId:string,role:Role|null,scope:Scope,courseId:string|null){
  const [requests,setRequests]=useState<Request[]>([]),[files,setFiles]=useState<Evidence[]>([]);
  const [members,setMembers]=useState<Member[]>([]),[busy,setBusy]=useState(false),[error,setError]=useState(""),[loaded,setLoaded]=useState(false);
+ const loadGeneration=useRef(0);
  const reload=useCallback(async()=>{
+  const generation=++loadGeneration.current;
   setBusy(true);setError("");setRequests([]);setFiles([]);setLoaded(false);
   if(!institutionId||(scope==="curso"&&!courseId)){setBusy(false);return;}
   try{
@@ -34,6 +36,7 @@ export function useNovoInstrumentoDocs2026(institutionId:string,role:Role|null,s
    const response=await query.order("created_at",{ascending:false}).limit(1000);
    if(response.error)throw response.error;
    const rs=(response.data??[]) as Request[];
+   if(rs.length>=1000)throw new Error("O acervo excedeu o limite de consulta. Não é possível apresentar um diagnóstico completo.");
    const fs:Evidence[]=[];
    for(let i=0;i<rs.length;i+=80){
     const ids=rs.slice(i,i+80).map(r=>r.id);
@@ -41,13 +44,15 @@ export function useNovoInstrumentoDocs2026(institutionId:string,role:Role|null,s
       .select("id,request_id,file_name,storage_path,status,reference,upload_note,review_note,created_at")
       .eq("institution_id",institutionId).in("request_id",ids).order("created_at",{ascending:false}).limit(1000);
     if(fetched.error)throw fetched.error;
+    if((fetched.data?.length??0)>=1000)throw new Error("O histórico de versões excedeu o limite de consulta. Nenhuma pendência foi calculada.");
     fs.push(...(fetched.data??[] as Evidence[]));
    }
+   if(generation!==loadGeneration.current)return;
    setRequests(rs);setFiles(fs.sort((a,b)=>b.created_at.localeCompare(a.created_at)));setLoaded(true);
-  }catch(e){setError(e instanceof Error?e.message:"Falha ao consultar o acervo privado.");}
-  finally{setBusy(false);}
+  }catch(e){if(generation===loadGeneration.current)setError(e instanceof Error?e.message:"Falha ao consultar o acervo privado.");}
+  finally{if(generation===loadGeneration.current)setBusy(false);}
  },[institutionId,scope,courseId]);
- useEffect(()=>{void reload();},[reload]);
+ useEffect(()=>{void reload();return ()=>{loadGeneration.current++;};},[reload]);
  useEffect(()=>{let active=true;setMembers([]);if(can.manageGoals(role)) void supabase.rpc("vertice_team",{target:institutionId}).then(({data,error})=>{if(active&&!error)setMembers((data??[]) as Member[]);});return()=>{active=false;};},[institutionId,role]);
  return {requests,files,members,busy,error,loaded,reload,scope,courseId,institutionId};
 }

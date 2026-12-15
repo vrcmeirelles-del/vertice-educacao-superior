@@ -11,6 +11,24 @@ export const ESTADOS_DOCUMENTAIS: readonly [EstadoDocumental, string][] = [
 export function diagnosticoInstitucional(
   codigos: readonly string[], semestre: string, requests: readonly Solicitacao[], files: readonly Arquivo[],
 ): Map<string, EstadoDocumental> {
+  return diagnosticoPorPrefixo("NI26I", codigos, semestre, requests, files);
+}
+
+type SolicitacaoCurso = Solicitacao & { course_id: string | null; semester: string | null };
+
+export function diagnosticoCurso(
+  courseId: string, codigos: readonly string[], semestre: string,
+  requests: readonly SolicitacaoCurso[], files: readonly Arquivo[],
+): Map<string, EstadoDocumental> {
+  if (!courseId) return new Map();
+  return diagnosticoPorPrefixo("NI26C", codigos, semestre,
+    requests.filter(request => request.course_id === courseId && request.semester === semestre), files);
+}
+
+function diagnosticoPorPrefixo(
+  prefixo: "NI26I" | "NI26C", codigos: readonly string[], semestre: string,
+  requests: readonly Solicitacao[], files: readonly Arquivo[],
+): Map<string, EstadoDocumental> {
   const requestsByCode = new Map<string, Solicitacao>();
   for (const request of requests) {
     if (request.document_code && !requestsByCode.has(request.document_code)) requestsByCode.set(request.document_code, request);
@@ -24,7 +42,7 @@ export function diagnosticoInstitucional(
     }
   }
   return new Map(codigos.map((codigo): [string, EstadoDocumental] => {
-    const request = requestsByCode.get(`NI26I:${codigo}:${semestre}`);
+    const request = requestsByCode.get(`${prefixo}:${codigo}:${semestre}`);
     if (!request) return [codigo, "sem_envio"];
     if (request.not_applicable) return [codigo, request.nsa_reason?.trim() ? "nsa" : "revisar"];
     const file = latest.get(request.id);

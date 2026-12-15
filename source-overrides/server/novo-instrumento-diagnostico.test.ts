@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { diagnosticoInstitucional } from "../client/src/lib/novo-instrumento-diagnostico";
+import { diagnosticoCurso, diagnosticoInstitucional } from "../client/src/lib/novo-instrumento-diagnostico";
 
 const request = (id: string, document_code: string, nsa_reason: string | null = null, not_applicable = false) =>
   ({ id, document_code, nsa_reason, not_applicable });
@@ -26,5 +26,35 @@ describe("diagnóstico documental institucional", () => {
       request("b", "NI26I:E3.2:2026-2", " ", true), request("c", "NI26I:E3.3:2026-2"),
     ], [file("1", "c", "outro")]);
     expect([...r.values()]).toEqual(["nsa", "revisar", "revisar"]);
+  });
+});
+
+const courseRequest = (id: string, code: string, course_id: string | null = "direito", semester = "2026-2") =>
+  ({ ...request(id, code), course_id, semester });
+
+describe("diagnóstico documental de Direito", () => {
+  it("isola curso, semestre e seção, mesmo com códigos de objeto coincidentes", () => {
+    const r = diagnosticoCurso("direito", ["4.1", "4.2", "4.3", "4.4", "4.5"], "2026-2", [
+      courseRequest("a", "NI26C:4.1:2026-2", "outro-curso"),
+      courseRequest("b", "NI26C:4.1:2026-2"),
+      courseRequest("c", "NI26C:4.2:2026-2", "direito", "2026-1"),
+      courseRequest("d", "NI26I:4.3:2026-2"),
+      courseRequest("e", "NI26C:4.4:2026-2", null),
+      courseRequest("f", "NI26C:4.5:2026-1", "direito", "2026-1"),
+    ], [file("a1", "a", "validado"), file("b1", "b", "devolvido"), file("c1", "c", "validado"),
+      file("d1", "d", "validado"), file("e1", "e", "validado"), file("f1", "f", "validado")]);
+    expect([...r.values()]).toEqual(["ajustar", "sem_envio", "sem_envio", "sem_envio", "sem_envio"]);
+  });
+  it("não calcula lacunas sem curso selecionado", () => {
+    expect(diagnosticoCurso("", ["4.1"], "2026-2", [], []).size).toBe(0);
+  });
+  it("exige justificativa no NSA e considera apenas a versão mais recente", () => {
+    const r = diagnosticoCurso("direito", ["4.1", "4.2", "4.3", "4.4"], "2026-2", [
+      courseRequest("a", "NI26C:4.1:2026-2"),
+      { ...courseRequest("b", "NI26C:4.2:2026-2"), not_applicable: true, nsa_reason: "Registro da gestão" },
+      { ...courseRequest("c", "NI26C:4.3:2026-2"), not_applicable: true, nsa_reason: " " },
+      courseRequest("d", "NI26C:4.4:2026-2"),
+    ], [file("a1", "a", "validado", 1), file("a2", "a", "enviado", 2), file("d1", "d", "validado", 1)]);
+    expect([...r.values()]).toEqual(["revisar", "nsa", "revisar", "validado"]);
   });
 });

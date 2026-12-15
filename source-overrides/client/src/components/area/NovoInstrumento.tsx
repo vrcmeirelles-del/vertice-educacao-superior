@@ -11,15 +11,16 @@ import {
   type AndamentoStatus, type Conformidade, type DadosInstrumento, type ObjetoInstrumento, type Tema, type TipoInstrumento,
 } from "@/lib/novo-instrumento";
 import "./novo-instrumento.css";
-import { diagnosticoInstitucional, ESTADOS_DOCUMENTAIS } from "@/lib/novo-instrumento-diagnostico";
+import { diagnosticoCurso, diagnosticoInstitucional, ESTADOS_DOCUMENTAIS } from "@/lib/novo-instrumento-diagnostico";
 import CorrespondenciasInstitucionais, { type DocumentoVinculado } from "./CorrespondenciasInstitucionais";
 import {useNovoInstrumentoDocs2026,NovoDocumentosResumo2026,NovoObjetoDocumentos2026,NOVO_INSTRUMENTO_PERIODOS} from "./NovoInstrumentoDocumental2026";
 import { indicadoresDoObjeto2026, GRAU_COR, GRAU_LABEL } from "@/lib/instrumento-mapping";
 import indicatorNames from "@/lib/repository-indicators.json";
 
-type Sub = "checklist" | "evidencias" | "cronograma" | "cpa";
+type Sub = "checklist" | "diagnostico" | "evidencias" | "cronograma" | "cpa";
 const SUBS: [Sub, string][] = [
   ["checklist", "Checklist"],
+  ["diagnostico", "Diagnóstico documental"],
   ["evidencias", "Evidências"],
   ["cronograma", "Cronograma"],
   ["cpa", "CPA"],
@@ -66,7 +67,7 @@ export default function NovoInstrumento({ institutionId, role, courses, onUpload
   return (
     <div className="ni">
       <div className="area-panel ni-instrument-picker">
-        <div><strong>Instrumentos de avaliação · preparação regulatória</strong><p className="area-muted small">Selecione o instrumento específico. A proposta de recredenciamento de 2026 é preliminar; a versão histórica de 2017 permanece disponível em outra aba.</p></div>
+        <div><strong>Instrumentos de avaliação · preparação regulatória</strong><p className="area-muted small">Selecione o instrumento específico. Os roteiros de 2026 são preliminares. Para o processo de reconhecimento, use o instrumento aplicável ao ato, na área de Reconhecimento.</p></div>
         <HelpLabel className="area-search ni-scope">Instrumento
           <select aria-label="Selecionar instrumento" value={tipo} onChange={e => {
             const next = e.target.value as TipoInstrumento;
@@ -107,6 +108,9 @@ export default function NovoInstrumento({ institutionId, role, courses, onUpload
         <p role="status" className="area-muted">Carregando o Novo Instrumento…</p>
       ) : sub === "checklist" ? (
         <ChecklistPanel {...shared} courses={courses} course={course} onCourse={setCourseId} onUploadDocument={onUploadDocument} />
+      ) : sub === "diagnostico" ? (
+        course ? <DiagnosticoCursoPanel key={JSON.stringify([institutionId, String(course.id)])} institutionId={institutionId} role={role} course={course} />
+          : <p className="area-note">Selecione o curso acima para consultar seu acervo. Sem seleção, não são calculadas pendências.</p>
       ) : sub === "evidencias" ? (
         <EvidenciasPanel {...shared} courses={courses} course={course} onCourse={setCourseId} />
       ) : sub === "cronograma" ? (
@@ -119,6 +123,63 @@ export default function NovoInstrumento({ institutionId, role, courses, onUpload
         publicado pelo INEP. O diagnóstico registra a avaliação interna e não substitui a avaliação oficial.
       </p>
     </div>
+  );
+}
+
+function DiagnosticoCursoPanel({ institutionId, role, course }: { institutionId: string; role: Role | null; course: Row }) {
+  const courseId = String(course.id);
+  const documents = useNovoInstrumentoDocs2026(institutionId, role, "curso", courseId);
+  const [semestre, setSemestre] = useState("2026-2");
+  const [dim, setDim] = useState("");
+  const [estado, setEstado] = useState("");
+  const objetos = useMemo(() => objetosDoEscopo(course), [course]);
+  const diagnostico = useMemo(() => documents.loaded && !documents.busy && !documents.error
+    ? diagnosticoCurso(courseId, objetos.map(o => o.code), semestre, documents.requests, documents.files)
+    : null, [courseId, documents.loaded, documents.busy, documents.error, documents.requests, documents.files, objetos, semestre]);
+  const dimensoes = DIMENSOES_INSTRUMENTO.filter(([n]) => objetos.some(o => o.dimension === n));
+  const filtrados = objetos.filter(o => (!dim || String(o.dimension) === dim) && (!estado || diagnostico?.get(o.code) === estado));
+  const direito = perfilArea(course) === "direito";
+  return (
+    <section className="area-panel" aria-label="Diagnóstico documental de curso">
+      <div className="area-panel-head">
+        <div><h3>Diagnóstico documental provisório · {String(course.display_name ?? course.name)}</h3>
+          <p className="area-muted small">Mostra a situação da versão mais recente no acervo do curso e semestre selecionados. Validação interna de um arquivo não equivale a conformidade nem a conceito oficial.</p></div>
+        <button type="button" className="corp-button" disabled={documents.busy} onClick={() => void documents.reload()}>Atualizar acervo</button>
+      </div>
+      {direito && <p className="area-note">Direito · Área 04: a dimensão 4 traz roteiros internos para NPJ, estágio, integração com a comunidade, inserção social, tecnologia, marco legal e acompanhamento de egressos. São guias de preparação, não descritores finais do Inep. <a href="https://brasilparticipativo.presidencia.gov.br/processes/sinaes" target="_blank" rel="noreferrer">Consulta pública do Inep</a>.</p>}
+      <div className="area-inline ni-filters">
+        <HelpLabel className="area-search">Semestre do acervo
+          <select aria-label="Semestre do acervo do curso" value={semestre} onChange={e => setSemestre(e.target.value)}>
+            {NOVO_INSTRUMENTO_PERIODOS.map(p => <option key={p.value} value={p.value}>{p.label}</option>)}
+          </select>
+        </HelpLabel>
+        <HelpLabel className="area-search">Dimensão
+          <select aria-label="Dimensão do diagnóstico de curso" value={dim} onChange={e => setDim(e.target.value)}>
+            <option value="">Todas</option>
+            {dimensoes.map(([n, nome]) => <option key={n} value={n}>{n} · {nome}</option>)}
+          </select>
+        </HelpLabel>
+        <HelpLabel className="area-search">Situação documental
+          <select aria-label="Situação documental do curso" value={estado} onChange={e => setEstado(e.target.value)} disabled={!diagnostico}>
+            <option value="">Todas</option>
+            {ESTADOS_DOCUMENTAIS.map(([k, label]) => <option key={k} value={k}>{label}</option>)}
+          </select>
+        </HelpLabel>
+      </div>
+      {documents.error ? <p role="alert" className="area-error">Não foi possível consultar o acervo deste curso. Nenhuma pendência foi calculada.</p>
+        : !diagnostico ? <p role="status">Consultando o acervo do curso…</p>
+        : <>
+          <p aria-live="polite" className="area-muted small">{filtrados.length} de {objetos.length} objetos exibidos.</p>
+          {filtrados.length > 0 ? <div className="table-scroll"><table className="area-table">
+            <thead><tr><th>Objeto</th><th>Roteiro interno</th><th>Situação documental</th></tr></thead>
+            <tbody>{filtrados.map(o => <tr key={o.code}>
+              <td>{o.code} · {o.title}</td><td>{o.hint}</td>
+              <td>{ESTADOS_DOCUMENTAIS.find(([k]) => k === diagnostico.get(o.code))?.[1]}</td>
+            </tr>)}</tbody>
+          </table></div> : <p className="area-note">Nenhum objeto corresponde aos filtros.</p>}
+          <p className="area-muted small">Para enviar ou revisar documentos, abra o objeto na aba Checklist e selecione o mesmo semestre.</p>
+        </>}
+    </section>
   );
 }
 
