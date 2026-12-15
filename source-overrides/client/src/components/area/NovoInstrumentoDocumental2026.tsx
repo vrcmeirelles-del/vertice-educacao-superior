@@ -17,14 +17,14 @@ const settings={
  institucional:{bucket:"vertice-novo-instrumento-2026-institucional",section:"novo_instrumento_2026_institucional",prefix:"NI26I"},
  curso:{bucket:"vertice-novo-instrumento-2026-cursos",section:"novo_instrumento_2026_curso",prefix:"NI26C"}
 };
-const options=Array.from({length:12},(_,i)=>({value:(2023+Math.floor(i/2))+"-"+((i%2)+1),label:(2023+Math.floor(i/2))+"/"+((i%2)+1)}));
+export const NOVO_INSTRUMENTO_PERIODOS=Array.from({length:12},(_,i)=>({value:(2023+Math.floor(i/2))+"-"+((i%2)+1),label:(2023+Math.floor(i/2))+"/"+((i%2)+1)}));
 const stateLabel=(status:string)=>status==="validado"?"Validado":status==="enviado"?"Aguardando análise":status==="devolvido"?"Devolvido para ajustes":status==="nsa"?"Não se aplica":"Sem envio";
 
 export function useNovoInstrumentoDocs2026(institutionId:string,role:Role|null,scope:Scope,courseId:string|null){
  const [requests,setRequests]=useState<Request[]>([]),[files,setFiles]=useState<Evidence[]>([]);
- const [members,setMembers]=useState<Member[]>([]),[busy,setBusy]=useState(false),[error,setError]=useState("");
+ const [members,setMembers]=useState<Member[]>([]),[busy,setBusy]=useState(false),[error,setError]=useState(""),[loaded,setLoaded]=useState(false);
  const reload=useCallback(async()=>{
-  setBusy(true);setError("");setRequests([]);setFiles([]);
+  setBusy(true);setError("");setRequests([]);setFiles([]);setLoaded(false);
   if(!institutionId||(scope==="curso"&&!courseId)){setBusy(false);return;}
   try{
    const config=settings[scope];
@@ -43,13 +43,13 @@ export function useNovoInstrumentoDocs2026(institutionId:string,role:Role|null,s
     if(fetched.error)throw fetched.error;
     fs.push(...(fetched.data??[] as Evidence[]));
    }
-   setRequests(rs);setFiles(fs.sort((a,b)=>b.created_at.localeCompare(a.created_at)));
+   setRequests(rs);setFiles(fs.sort((a,b)=>b.created_at.localeCompare(a.created_at)));setLoaded(true);
   }catch(e){setError(e instanceof Error?e.message:"Falha ao consultar o acervo privado.");}
   finally{setBusy(false);}
  },[institutionId,scope,courseId]);
  useEffect(()=>{void reload();},[reload]);
  useEffect(()=>{let active=true;setMembers([]);if(can.manageGoals(role)) void supabase.rpc("vertice_team",{target:institutionId}).then(({data,error})=>{if(active&&!error)setMembers((data??[]) as Member[]);});return()=>{active=false;};},[institutionId,role]);
- return {requests,files,members,busy,error,reload,scope,courseId,institutionId};
+ return {requests,files,members,busy,error,loaded,reload,scope,courseId,institutionId};
 }
 export type NewDocsState=ReturnType<typeof useNovoInstrumentoDocs2026>;
 
@@ -156,7 +156,7 @@ export function NovoObjetoDocumentos2026({state,role,object,initialPeriod="2026-
  return <div className="rec17-indicator-docs">
   <div className="rec17-indicator-head"><h5>Documentos e evidências · {object.code}</h5><span className={"rec17-status "+(status==="validado"?"rec17-status-validado":status==="enviado"?"rec17-status-enviado":status==="devolvido"?"rec17-status-devolvido":status==="nsa"?"rec17-status-nsa":"rec17-status-pendente")}>{stateLabel(status)}</span></div>
   <p className="rec17-help">{object.hint} — roteiro preliminar, não rol oficial definitivo de exigências.</p>
-  <HelpLabel className="rec17-period-filter">Semestre da documentação <select value={period} onChange={e=>{setPeriod(e.target.value);setOpen(false);setReviewing(null);setShowHistory(false);}}>{options.map(o=><option key={o.value} value={o.value}>{o.label}</option>)}</select></HelpLabel>
+  <HelpLabel className="rec17-period-filter">Semestre da documentação <select value={period} onChange={e=>{setPeriod(e.target.value);setOpen(false);setReviewing(null);setShowHistory(false);}}>{NOVO_INSTRUMENTO_PERIODOS.map(o=><option key={o.value} value={o.value}>{o.label}</option>)}</select></HelpLabel>
   <div className="rec17-row">
    <div className="rec17-row-main"><strong>{request?.title??"Documento de suporte ao objeto "+object.code}</strong>
     <small>{request?.due_date?"Prazo: "+request.due_date+" · ":""}{request?.assignee_email?"Responsável: "+request.assignee_email:""}</small>
