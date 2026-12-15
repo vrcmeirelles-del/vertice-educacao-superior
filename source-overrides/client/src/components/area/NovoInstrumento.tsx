@@ -11,8 +11,9 @@ import {
   type AndamentoStatus, type Conformidade, type DadosInstrumento, type ObjetoInstrumento, type Tema, type TipoInstrumento,
 } from "@/lib/novo-instrumento";
 import "./novo-instrumento.css";
+import { diagnosticoInstitucional, ESTADOS_DOCUMENTAIS } from "@/lib/novo-instrumento-diagnostico";
 import CorrespondenciasInstitucionais, { type DocumentoVinculado } from "./CorrespondenciasInstitucionais";
-import {useNovoInstrumentoDocs2026,NovoDocumentosResumo2026,NovoObjetoDocumentos2026} from "./NovoInstrumentoDocumental2026";
+import {useNovoInstrumentoDocs2026,NovoDocumentosResumo2026,NovoObjetoDocumentos2026,NOVO_INSTRUMENTO_PERIODOS} from "./NovoInstrumentoDocumental2026";
 import { indicadoresDoObjeto2026, GRAU_COR, GRAU_LABEL } from "@/lib/instrumento-mapping";
 import indicatorNames from "@/lib/repository-indicators.json";
 
@@ -101,7 +102,7 @@ export default function NovoInstrumento({ institutionId, role, courses, onUpload
       {!can.record(role) && tipo === "curso" && <p className="area-note">Seu perfil é de leitura: você acompanha o diagnóstico, mas não altera os registros.</p>}
       {error && <p role="alert" className="area-error">{error}</p>}
       {tipo === "institucional" ? (
-        <InstitucionalPanel institutionId={institutionId} role={role} onUploadDocument={onUploadDocument} />
+        <InstitucionalPanel key={institutionId} institutionId={institutionId} role={role} onUploadDocument={onUploadDocument} />
       ) : loading ? (
         <p role="status" className="area-muted">Carregando o Novo Instrumento…</p>
       ) : sub === "checklist" ? (
@@ -125,6 +126,16 @@ export default function NovoInstrumento({ institutionId, role, courses, onUpload
 function InstitucionalPanel({ institutionId, role, onUploadDocument }: { institutionId: string; role: Role | null; onUploadDocument?: Props["onUploadDocument"] }) {
   const [linkedDocs, setLinkedDocs] = useState<DocumentoVinculado[]>([]);
   const documents=useNovoInstrumentoDocs2026(institutionId,role,"institucional",null);
+  const [semestre, setSemestre] = useState("2026-2");
+  const [filtroDocumental, setFiltroDocumental] = useState("");
+  const diagnostico = useMemo(() => documents.loaded && !documents.busy && !documents.error
+    ? diagnosticoInstitucional(OBJETOS_INSTITUCIONAL.map(o => o.code), semestre, documents.requests, documents.files)
+    : null, [documents.loaded, documents.busy, documents.error, documents.requests, documents.files, semestre]);
+  const rotuloTema = (key: Tema) => key === "sustentabilidade"
+    ? "Sustentabilidade" : TEMAS.find(([k]) => k === key)?.[1] ?? key;
+  const roteiro = (objeto: (typeof OBJETOS_INSTITUCIONAL)[number]) => objeto.code === "E3.3"
+    ? "Contribuição ao desenvolvimento regional, parcerias territoriais e evidências do impacto social das ações."
+    : objeto.hint;
   const [filtroEixo, setFiltroEixo] = useState(0);
   const [filtroTema, setFiltroTema] = useState("");
   const [busca, setBusca] = useState("");
@@ -132,17 +143,39 @@ function InstitucionalPanel({ institutionId, role, onUploadDocument }: { institu
     let list = OBJETOS_INSTITUCIONAL;
     if (filtroEixo) list = list.filter(o => o.eixo === filtroEixo);
     if (filtroTema) list = list.filter(o => o.temas.includes(filtroTema as Tema));
-    if (busca) { const q = busca.toLowerCase(); list = list.filter(o => o.code.includes(q) || o.title.toLowerCase().includes(q) || o.hint.toLowerCase().includes(q)); }
+    if (busca) { const q = busca.toLowerCase(); list = list.filter(o => o.code.includes(q) || o.title.toLowerCase().includes(q) || roteiro(o).toLowerCase().includes(q)); }
+    if (filtroDocumental && diagnostico) list = list.filter(o => diagnostico.get(o.code) === filtroDocumental);
     return list;
-  }, [filtroEixo, filtroTema, busca]);
+  }, [filtroEixo, filtroTema, busca, filtroDocumental, diagnostico]);
 
   return (
     <div className="ni-inst-panel">
       <p className="area-note" style={{marginBottom:12}}>
-        <strong>Proposta do Inep.</strong> Eixos e temas conforme {FONTE_INSTITUCIONAL}.
-        Os roteiros de verificação são do Vértice. Os títulos serão confirmados quando o instrumento definitivo for publicado.
+        <strong>Diagnóstico institucional provisório.</strong> Referência: {FONTE_INSTITUCIONAL}.
+        Este painel não substitui o instrumento oficial. ODS podem ser preservados como registro institucional de sustentabilidade,
+        sem exigência de preenchimento nem efeito neste diagnóstico. A avaliação de cursos permanece separada.
       </p>
       <EscalasInep />
+      <section className="area-panel" aria-label="Diagnóstico documental provisório">
+        <h3>Diagnóstico documental provisório</h3>
+        <HelpLabel className="area-search">Semestre do diagnóstico
+          <select value={semestre} onChange={e => setSemestre(e.target.value)}>
+            {NOVO_INSTRUMENTO_PERIODOS.map(p => <option key={p.value} value={p.value}>{p.label}</option>)}
+          </select>
+        </HelpLabel>
+        <p className="area-muted small">
+          Recorte do acervo institucional deste semestre: última versão enviada por objeto.
+          Vínculos com outros instrumentos são referências para revisão e não contam como validação.
+          Validação documental pela gestão não significa conformidade nem conceito do MEC.
+        </p>
+        {diagnostico ? (
+          <div className="area-stat-grid">
+            {ESTADOS_DOCUMENTAIS.map(([estado, rotulo]) => (
+              <article key={estado}><small>{rotulo}</small><b>{Array.from(diagnostico.values()).filter(s => s === estado).length}</b></article>
+            ))}
+          </div>
+        ) : <p role="status">{documents.error ? "Diagnóstico indisponível: não foi possível ler o acervo." : "Consultando o acervo documental…"}</p>}
+      </section>
       <NovoDocumentosResumo2026 state={documents} role={role}/>
       <CorrespondenciasInstitucionais institutionId={institutionId} role={role} onLinksUpdated={setLinkedDocs} />
       <div className="ni-inst-eixos">
@@ -159,7 +192,13 @@ function InstitucionalPanel({ institutionId, role, onUploadDocument }: { institu
       </div>
       <div className="ni-filters" style={{marginTop:12}}>
         <HelpLabel className="area-search"><input placeholder="Buscar objeto" value={busca} onChange={e => setBusca(e.target.value)} /></HelpLabel>
-        <HelpLabel className="area-search">Tema transversal <select value={filtroTema} onChange={e => setFiltroTema(e.target.value)}><option value="">Todos</option>{TEMAS.map(([k,l])=><option key={k} value={k}>{l}</option>)}</select></HelpLabel>
+        <HelpLabel className="area-search">Tema transversal <select value={filtroTema} onChange={e => setFiltroTema(e.target.value)}><option value="">Todos</option>{TEMAS.map(([k])=><option key={k} value={k}>{rotuloTema(k)}</option>)}</select></HelpLabel>
+        <HelpLabel className="area-search">Situação documental
+          <select value={filtroDocumental} disabled={!diagnostico} onChange={e => setFiltroDocumental(e.target.value)}>
+            <option value="">Todas</option>
+            {ESTADOS_DOCUMENTAIS.map(([estado, rotulo]) => <option key={estado} value={estado}>{rotulo}</option>)}
+          </select>
+        </HelpLabel>
       </div>
       <p className="area-muted" style={{marginTop:8}}>{objetos.length} objeto(s) exibido(s)</p>
       <div className="ni-obj-list">
@@ -167,15 +206,17 @@ function InstitucionalPanel({ institutionId, role, onUploadDocument }: { institu
           <details key={o.code} className="ni-obj-row">
             <summary>
               <span className="ni-obj-code">{o.code}</span>
-              <span className="ni-obj-title">{o.title}{o.provisorio ? <small className="badge gray">título a confirmar</small> : null}</span>
+              <span className="ni-obj-title">{o.title}{o.provisorio ? <small className="badge gray">título a confirmar</small> : null}
+                {diagnostico && <small className="badge gray">{ESTADOS_DOCUMENTAIS.find(([estado]) => estado === diagnostico.get(o.code))?.[1]}</small>}
+              </span>
             </summary>
             <div className="ni-obj-body">
-              <p className="area-muted"><strong>Roteiro de verificação (Vértice):</strong> {o.hint}</p>
-              <NovoObjetoDocumentos2026 state={documents} role={role} object={{code:o.code,title:o.title,hint:o.hint}}/>
+              <p className="area-muted"><strong>Roteiro de verificação (Vértice):</strong> {roteiro(o)}</p>
+              <NovoObjetoDocumentos2026 key={semestre} state={documents} role={role} initialPeriod={semestre} object={{code:o.code,title:o.title,hint:roteiro(o)}}/>
               <div className="ni-linked-evidence"><strong>Documentos reutilizados do instrumento vigente</strong>
                 {linkedDocs.filter(d=>d.object_code===o.code).length ? <ul>{linkedDocs.filter(d=>d.object_code===o.code).map(d=><li key={d.source_file_id}>{d.file_name} <small>· vínculo confirmado; conformidade ainda sujeita à avaliação</small></li>)}</ul> : <p className="area-muted small">Nenhum vínculo documental confirmado para este objeto.</p>}
               </div>
-              {o.temas.length > 0 && <p className="area-muted">Temas: {o.temas.map(t => TEMAS.find(([k])=>k===t)?.[1] ?? t).join(", ")}</p>}
+              {o.temas.length > 0 && <p className="area-muted">Temas: {o.temas.map(rotuloTema).join(", ")}</p>}
             </div>
           </details>
         ))}
