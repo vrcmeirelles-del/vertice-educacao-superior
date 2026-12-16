@@ -37,8 +37,11 @@ export default function CpaAvaliacao() {
       const { data: inst } = await supabase.from('vertice_institutions').select('name').eq('id', camp.institution_id).single();
       if (inst) setInstName(inst.name);
 
-      const { data: qs } = await supabase.from('vertice_cpa_questions').select('*').eq('instrument_id', camp.instrument_id).order('sort_order');
-      setQuestions((qs || []) as Question[]);
+      const { data: qs, error: questionsError } = await supabase.from('vertice_cpa_questions').select('*').eq('instrument_id', camp.instrument_id).order('sort_order');
+      if (questionsError || !qs?.length) {
+        setCampaign(null); setError('Não foi possível carregar as perguntas desta avaliação. Entre em contato com a CPA.'); setLoading(false); return;
+      }
+      setQuestions(qs as Question[]);
       setLoading(false);
     })();
   }, [campaignId]);
@@ -57,7 +60,7 @@ export default function CpaAvaliacao() {
   };
 
   const handleSubmit = async () => {
-    if (!campaign) return;
+    if (!campaign || questions.length === 0) return;
     // Check required
     const unanswered = questions.filter(q => q.required && !answers[q.id]?.value && !answers[q.id]?.text && !answers[q.id]?.is_na && !answers[q.id]?.is_dk);
     if (unanswered.length > 0) {
@@ -73,7 +76,7 @@ export default function CpaAvaliacao() {
       // Create response
       const { data: resp, error: respErr } = await supabase.from('vertice_cpa_responses').insert({
         campaign_id: campaign.id, instrument_id: campaign.instrument_id,
-        status: 'concluida', started_at: new Date().toISOString(), completed_at: new Date().toISOString(),
+        status: 'concluido', started_at: new Date().toISOString(), completed_at: new Date().toISOString(),
         channel_used: 'portal', progress_pct: 100,
       }).select().single();
       if (respErr) throw respErr;
@@ -165,7 +168,7 @@ export default function CpaAvaliacao() {
                     <div>
                       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 8 }}>
                         {(q.scale_config.labels || ['1','2','3','4','5']).map((label: string, i: number) => {
-                          const val = String(i + 1);
+                          const val = String((q.scale_config.min ?? 1) + i);
                           const selected = a.value === val;
                           return <button key={val} type="button" onClick={() => setAnswer(q.id, 'value', val)}
                             style={{ ...btn, padding: '8px 14px', fontSize: '.8rem', background: selected ? '#2563eb' : '#f1f5f9', color: selected ? '#fff' : '#475569', border: selected ? '2px solid #2563eb' : '2px solid #e2e8f0', minWidth: 50 }}>
@@ -176,7 +179,7 @@ export default function CpaAvaliacao() {
                       </div>
                       <div style={{ display: 'flex', gap: 12 }}>
                         {q.scale_config.allow_dk && <label style={{ fontSize: '.75rem', display: 'flex', alignItems: 'center', gap: 4, color: '#64748b', cursor: 'pointer' }}>
-                          <input type="checkbox" checked={a.is_dk} onChange={e => setAnswer(q.id, 'is_dk', e.target.checked)} /> Não sei responder
+                          <input type="checkbox" checked={a.is_dk} onChange={e => setAnswer(q.id, 'is_dk', e.target.checked)} /> Não sei avaliar
                         </label>}
                         {q.scale_config.allow_na && <label style={{ fontSize: '.75rem', display: 'flex', alignItems: 'center', gap: 4, color: '#64748b', cursor: 'pointer' }}>
                           <input type="checkbox" checked={a.is_na} onChange={e => setAnswer(q.id, 'is_na', e.target.checked)} /> Não se aplica
@@ -187,7 +190,7 @@ export default function CpaAvaliacao() {
 
                   {q.question_type === 'text' && (
                     <textarea value={a.text} onChange={e => setAnswer(q.id, 'text', e.target.value)} rows={3}
-                      placeholder="Escreva sua resposta aqui…"
+                      placeholder="Descreva a situação ou melhoria, sem informar nomes ou dados pessoais."
                       style={{ width: '100%', padding: 10, borderRadius: 8, border: '1px solid #e2e8f0', fontSize: '.85rem', resize: 'vertical', fontFamily: 'inherit' }} />
                   )}
 
