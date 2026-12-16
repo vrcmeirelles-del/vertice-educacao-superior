@@ -13,7 +13,7 @@ begin
 end;
 $vault$;
 create function public.vertice_cpa_roster_secret()
-returns text language sql stable security definer set search_path='' as $
+returns text language sql stable security definer set search_path='' as $$
  select s.decrypted_secret from vault.decrypted_secrets s
  where s.name='vertice_cpa_roster_secret' and s.decrypted_secret ~ '^[a-f0-9]{64}$';
 $$;
