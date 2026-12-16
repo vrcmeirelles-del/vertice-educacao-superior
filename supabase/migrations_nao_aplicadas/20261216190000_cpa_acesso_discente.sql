@@ -230,6 +230,46 @@ end;
 $$;
 revoke all on function public.vertice_cpa_student_access(text,uuid,jsonb) from public,anon,authenticated;
 grant execute on function public.vertice_cpa_student_access(text,uuid,jsonb) to service_role;
+
+-- Participação: retorna somente o número elegível da lista aprovada.
+-- O número de concluídos vem de respostas, não do vínculo com convites individuais.
+create function public.vertice_cpa_student_eligible_count(p_campaign uuid)
+returns bigint language sql stable security definer set search_path='' as $
+ select count(e.participant_id)
+ from public.vertice_cpa_student_access_config cfg
+ join public.vertice_cpa_campaigns c on c.id=cfg.campaign_id and c.institution_id=cfg.institution_id
+ join public.vertice_cpa_student_eligibility e on e.campaign_id=cfg.campaign_id
+ where cfg.campaign_id=p_campaign and cfg.approved_at is not null and cfg.enabled
+ and (current_setting('role',true)='service_role'
+   or (auth.uid() is not null and (coalesce(vertice_private.can_read_institution(c.institution_id),false)
+       or exists(select 1 from public.vertice_admins a where a.user_id=auth.uid()))))
+ having count(e.participant_id)>0;
+$;
+revoke all on function public.vertice_cpa_student_eligible_count(uuid) from public,anon;
+grant execute on function public.vertice_cpa_student_eligible_count(uuid) to authenticated,service_role;
+
+create or replace view public.v_cpa_campaign_indicators with (security_invoker=true) as
+select c.institution_id,c.id as campaign_id,c.title as campaign_title,c.target_audience,c.status as campaign_status,
+  coalesce(roster.eligible,inv.eligible) as total_eligible,
+  inv.invited as total_invited,inv.delivered as total_delivered,
+  res.completed as total_completed,res.in_progress as total_in_progress,res.abandoned as total_abandoned,
+  case when coalesce(roster.eligible,inv.eligible)>0
+    then round(100.0*res.completed/coalesce(roster.eligible,inv.eligible),2) else null::numeric end as pct_completion
+from public.vertice_cpa_campaigns c
+left join lateral (select public.vertice_cpa_student_eligible_count(c.id) as eligible) roster on true
+left join lateral (
+  select count(*) as eligible,count(*) filter(where i.status<>'elegivel') as invited,
+   count(*) filter(where i.delivered_at is not null) as delivered
+  from public.vertice_cpa_invitations i where i.campaign_id=c.id
+) inv on true
+left join lateral (
+  select count(*) filter(where r.status='concluido' or (roster.eligible is not null and r.status='revisado')) as completed,
+   count(*) filter(where r.status='em_andamento') as in_progress,
+   count(*) filter(where r.status='abandonado') as abandoned
+  from public.vertice_cpa_responses r
+  where r.campaign_id=c.id and (roster.eligible is not null or exists(
+    select 1 from public.vertice_cpa_invitations i where i.id=r.invitation_id and i.campaign_id=c.id))
+) res on true;
 commit;
 ;
 $;
