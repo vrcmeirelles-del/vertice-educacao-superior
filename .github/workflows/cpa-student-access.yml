@@ -19,7 +19,8 @@ jobs:
       - name: Validar comportamento em banco descartável
         run: |
           sudo systemctl start postgresql
-          sudo -u postgres createdb cpa_synthetic
-          sudo -u postgres psql -d cpa_synthetic -v ON_ERROR_STOP=1 -f "$PWD/supabase/tests/cpa_student_access_fixture.sql"
+          sudo -u postgres createuser --superuser "$(whoami)"
+          createdb cpa_synthetic
+          psql -d cpa_synthetic -v ON_ERROR_STOP=1 -f "$PWD/supabase/tests/cpa_student_access_fixture.sql"
       - name: Validar sintaxe do importador
         run: python3 -m py_compile scripts/cpa_prepare_student_roster.py
