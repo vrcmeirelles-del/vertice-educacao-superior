@@ -100,6 +100,7 @@ create schema vertice_private;
 create function vertice_private.can_read_institution(uuid) returns boolean language sql stable as $$ select false $$;
 create table public.vertice_admins(user_id uuid);
 grant usage on schema auth,vertice_private to authenticated,service_role;
+grant select on public.vertice_admins to authenticated;
 grant select on public.vertice_admins,public.vertice_cpa_campaigns,public.vertice_cpa_questions,public.vertice_cpa_responses,public.vertice_cpa_answers to service_role;
 \ir ../migrations_nao_aplicadas/20261216172500_cpa_escalas_e_resultados_agregados.sql
 
