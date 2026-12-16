@@ -203,17 +203,19 @@ async function handle(action: string, b: Record<string, unknown>, req: Request) 
     const payload:Record<string,unknown>={};
     let key="";
     if(operation==="login"){
-      const enrollment=str(b.enrollment_code,60);
+      const enrollment=str(b.enrollment_code,60).toUpperCase();
       const enteredCpf=str(b.cpf,20);
       const cpf=enteredCpf.replace(/\D/g,"");
       // HMAC para que as chaves do limitador não revelem matrículas de baixa entropia.
-      const limiterKey=await crypto.subtle.importKey("raw",new TextEncoder().encode(SERVICE_KEY),{name:"HMAC",hash:"SHA-256"},false,["sign"]);
-      const scope=hex(await crypto.subtle.sign("HMAC",limiterKey,new TextEncoder().encode(campaign+":"+enrollment.toUpperCase())));
+      const secret=Deno.env.get("CPA_ROSTER_SECRET") || "";
+      if(!/^[a-f0-9]{64}$/.test(secret))throw new Fail(503,"unavailable");
+      const limiterKey=await crypto.subtle.importKey("raw",new TextEncoder().encode(secret),{name:"HMAC",hash:"SHA-256"},false,["sign"]);
+      const hmac=async (parts:string[])=>hex(await crypto.subtle.sign("HMAC",limiterKey,new TextEncoder().encode(parts.join("\n"))));
+      const scope=await hmac(["cpa-rate-v1",campaign.toLowerCase(),enrollment]);
       await throttle("cpa-enrollment:"+scope,5);
-      if(!enrollment||!/^\d[\d.\-]*$/.test(enteredCpf)||cpf.length!==11)throw new Fail(401,"invalid_credentials");
+      if(!/^[A-Z0-9._/-]{1,60}$/.test(enrollment)||!/^\d[\d.\-]*$/.test(enteredCpf)||cpf.length!==11)throw new Fail(401,"invalid_credentials");
       key=randomHex();
-      payload.enrollment=enrollment;
-      payload.cpf_hash=await sha256(cpf);
+      payload.credential_hash=await hmac(["cpa-credential-v1",campaign.toLowerCase(),enrollment,cpf]);
       payload.token_hash=await sha256(key);
     } else if(operation==="submit"){
       key=str(b.session,80);
