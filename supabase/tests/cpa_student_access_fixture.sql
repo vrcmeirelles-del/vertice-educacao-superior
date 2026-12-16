@@ -182,7 +182,7 @@ $test$;
 reset role;
 
 -- Públicos adicionais e participação agregada: apenas dados sintéticos.
-\ir ../migrations/20261216224800_cpa_publicos_participacao.sql
+\ir ../migrations/20261216230554_cpa_publicos_participacao.sql
 do $test$
 declare inst uuid:=gen_random_uuid();ins uuid:=gen_random_uuid();camp uuid:=gen_random_uuid();q uuid:=gen_random_uuid(); r jsonb; tok text:=repeat('b',64);
 begin
