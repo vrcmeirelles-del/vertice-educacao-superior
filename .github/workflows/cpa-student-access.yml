@@ -2,7 +2,8 @@ name: CPA - acesso discente
 on:
   pull_request:
     paths:
-      - 'supabase/migrations_nao_aplicadas/*cpa_acesso_discente.sql'
+      - 'supabase/migrations/*cpa_acesso_discente_matricula_curso.sql'
+      - 'supabase/migrations/*cpa_escalas_e_resultados_agregados.sql'
       - 'supabase/tests/cpa_student_access_fixture.sql'
       - 'source-overrides/client/src/pages/public/CpaAvaliacao.tsx'
       - 'supabase/functions/vertice-student-portal/**'
