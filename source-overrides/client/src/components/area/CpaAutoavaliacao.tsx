@@ -575,7 +575,7 @@ function CampanhasCPA({ institutionId, role }: { institutionId: string; role: st
   const handleStatus = async (id: string, status: string) => {
     const { error } = await supabase.from('vertice_cpa_campaigns').update({ status, updated_at: new Date().toISOString() }).eq('id', id);
     if (error) {
-      alert('Não foi possível alterar a campanha. Campanhas de estudantes exigem lista oficial aprovada pela Secretaria e canal Portal.');
+      alert('Não foi possível alterar a campanha. Campanhas protegidas exigem lista oficial aprovada e canal Portal.');
       return;
     }
     setCampaigns(prev => prev.map(c => c.id === id ? { ...c, status } : c));
@@ -738,6 +738,56 @@ function CampaignForm({ instruments, cycles, audiences, onCreate, onCancel }: {
   );
 }
 
+type CpaCourseParticipation = { course_label:string; eligible:number; completed:number|null; pending:number|null; completion_pct:number|null };
+function CpaCourseParticipationPanel({ campaigns }: { campaigns:CpaCampaign[] }) {
+  const studentCampaigns=campaigns.filter(c=>c.target_audience==='estudante');
+  const [choice,setChoice]=useState('');
+  const campaignId=studentCampaigns.some(c=>c.id===choice)?choice:studentCampaigns[0]?.id||'';
+  const [data,setData]=useState<CpaCourseParticipation[]>([]);
+  const [loading,setLoading]=useState(false);
+  const [error,setError]=useState('');
+  const [refresh,setRefresh]=useState(0);
+  const [sort,setSort]=useState<'completion'|'pending'|'completed'>('completion');
+  useEffect(()=>{
+    let alive=true;
+    setData([]);setError('');
+    if(!campaignId){setLoading(false);return;}
+    setLoading(true);
+    void (async()=>{
+      try{
+        const result=await supabase.rpc('vertice_cpa_participation_by_course',{p_campaign:campaignId});
+        if(!alive)return;
+        if(result.error)throw result.error;
+        setData((result.data||[]) as CpaCourseParticipation[]);
+      }catch{if(alive)setError('Não foi possível consultar a participação por curso.');}
+      finally{if(alive)setLoading(false);}
+    })();
+    return ()=>{alive=false;};
+  },[campaignId,refresh]);
+  if(!studentCampaigns.length)return null;
+  const rows=[...data].sort((a,b)=>{
+    if(a.completed===null)return b.completed===null?0:1;
+    if(b.completed===null)return -1;
+    const delta=sort==='pending'?Number(b.pending)-Number(a.pending):sort==='completed'?Number(b.completed)-Number(a.completed):Number(a.completion_pct)-Number(b.completion_pct);
+    return delta||Number(b.pending)-Number(a.pending)||a.course_label.localeCompare(b.course_label,'pt-BR');
+  });
+  return <div style={{margin:'20px 0',padding:16,border:'1px solid #e2e8f0',borderRadius:10}}>
+    <h4 style={{margin:'0 0 8px'}}>Participação discente por curso</h4>
+    <p className="alumni-hint">Acompanhe adesão e pendências para mobilizar as coordenações. São contagens de elegibilidade concluída, sem vincular respostas individuais ao curso. Cada campanha tem sua própria base.</p>
+    <div style={{display:'flex',gap:10,flexWrap:'wrap',marginBottom:12}}>
+      <label>Campanha <select value={campaignId} onChange={e=>setChoice(e.target.value)}>{studentCampaigns.map(c=><option key={c.id} value={c.id}>{c.title}</option>)}</select></label>
+      <label>Ordenar por <select value={sort} onChange={e=>setSort(e.target.value as typeof sort)}><option value="completion">Menor adesão primeiro</option><option value="pending">Mais faltantes</option><option value="completed">Mais concluídos</option></select></label>
+      <button className="alumni-btn-small" onClick={()=>setRefresh(x=>x+1)}>Atualizar</button>
+    </div>
+    {loading?<p className="alumni-loading">Atualizando participação…</p>:error?<p role="alert">{error}</p>:!rows.length?<EmptyState msg="Nenhuma lista de elegibilidade aprovada para esta campanha."/>:<div className="alumni-table-wrapper">
+      <table className="alumni-table"><thead><tr><th>Curso</th><th>Elegíveis</th><th>Concluíram</th><th>Faltam</th><th>Adesão</th></tr></thead>
+        <tbody>{rows.map(r=><tr key={r.course_label}><td><strong>{r.course_label}</strong></td><td>{r.eligible}</td><td>{r.completed??'—'}</td><td>{r.pending??'—'}</td><td>{r.completion_pct===null?'—':`${Number(r.completion_pct).toLocaleString('pt-BR')}%`}</td></tr>)}</tbody>
+      </table>
+    </div>}
+    <p className="alumni-hint">Cursos com menos de cinco elegíveis são agrupados. A contagem de grupos muito pequenos é suprimida.</p>
+  </div>;
+}
+
 function ResultadosCPA({ institutionId, campIndicators }: { institutionId: string; campIndicators: CpaCampaignIndicator[] }) {
   const [campaigns, setCampaigns] = useState<CpaCampaign[]>([]);
   const [selectedCamp, setSelectedCamp] = useState('');
@@ -770,6 +820,7 @@ function ResultadosCPA({ institutionId, campIndicators }: { institutionId: strin
   return (
     <section>
       <h3>📈 Resultados e Indicadores</h3>
+      <CpaCourseParticipationPanel campaigns={campaigns} />
 
       {/* Seletor de campanha */}
       <div style={{ display: 'flex', gap: 8, marginBottom: 16, flexWrap: 'wrap' }}>
