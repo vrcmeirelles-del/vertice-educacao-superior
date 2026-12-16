@@ -203,7 +203,10 @@ async function handle(action: string, b: Record<string, unknown>, req: Request) 
     const payload:Record<string,unknown>={};
     let key="";
     if(operation==="login"){
-      const enrollment=str(b.enrollment_code,60).toUpperCase();
+      const raw=str(b.enrollment_code,60).toUpperCase();
+      const {data:intro,error:introError}=await admin.rpc("vertice_cpa_student_access",{p_action:"info",p_campaign:campaign,p_payload:{}});
+      if(introError||!intro?.ok||!["student","person"].includes(intro.mode))throw new Fail(503,"unavailable");
+      const enrollment=intro.identifier_type==="cpf"?raw.replace(/[. -]/g,""):raw;
       const course=typeof b.course==="string"?b.course.trim().normalize("NFC").toUpperCase():"";
       // HMAC para que as chaves do limitador não revelem matrículas de baixa entropia.
       const {data:rosterSecret,error:secretError}=await admin.rpc("vertice_cpa_roster_secret");
@@ -213,9 +216,15 @@ async function handle(action: string, b: Record<string, unknown>, req: Request) 
       const hmac=async (parts:string[])=>hex(await crypto.subtle.sign("HMAC",limiterKey,new TextEncoder().encode(parts.join("\n"))));
       const scope=await hmac(["cpa-rate-v1",campaign.toLowerCase(),enrollment]);
       await throttle("cpa-enrollment:"+scope,5);
-      if(!/^[A-Z0-9._/-]{1,60}$/.test(enrollment)||!course||course.length>120||/[\u0000-\u001f\u007f-\u009f]/.test(course))throw new Fail(401,"invalid_credentials");
+      if(intro.mode==="student"){
+        if(!/^[A-Z0-9._/-]{1,60}$/.test(enrollment)||!course||course.length>120||/[\u0000-\u001f\u007f-\u009f]/.test(course))throw new Fail(401,"invalid_credentials");
+        payload.credential_hash=await hmac(["cpa-enrollment-course-v2",campaign.toLowerCase(),enrollment,course]);
+      }else{
+        const valid=intro.identifier_type==="cpf"?/^[0-9]{11}$/.test(enrollment):intro.identifier_type==="invite_code"?/^[A-Z0-9-]{12,60}$/.test(enrollment):intro.identifier_type==="employee_id"&&/^[A-Z0-9._/-]{1,60}$/.test(enrollment);
+        if(!valid)throw new Fail(401,"invalid_credentials");
+        payload.credential_hash=await hmac(["cpa-person-v1",campaign.toLowerCase(),enrollment]);
+      }
       key=randomHex();
-      payload.credential_hash=await hmac(["cpa-enrollment-course-v2",campaign.toLowerCase(),enrollment,course]);
       payload.token_hash=await sha256(key);
     } else if(operation==="submit"){
       key=str(b.session,80);
