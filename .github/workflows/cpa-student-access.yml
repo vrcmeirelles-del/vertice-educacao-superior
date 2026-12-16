@@ -4,6 +4,8 @@ on:
     paths:
       - 'supabase/migrations/*cpa_acesso_discente_matricula_curso.sql'
       - 'supabase/migrations/*cpa_escalas_e_resultados_agregados.sql'
+      - 'supabase/migrations/*cpa_publicos_participacao.sql'
+      - 'source-overrides/client/src/components/area/CpaAutoavaliacao.tsx'
       - 'supabase/tests/cpa_student_access_fixture.sql'
       - 'source-overrides/client/src/pages/public/CpaAvaliacao.tsx'
       - 'supabase/functions/vertice-student-portal/**'
