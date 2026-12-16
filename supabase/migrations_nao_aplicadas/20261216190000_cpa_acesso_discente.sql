@@ -51,6 +51,27 @@ create policy cpa_student_answer_via_service on public.vertice_cpa_answers
  where r.id=response_id and public.vertice_cpa_nonstudent_submission_allowed(r.campaign_id))
 );
 
+-- A campanha discente não pode ser ativada ou agendada antes da lista aprovada.
+create function public.vertice_cpa_guard_student_campaign()
+returns trigger language plpgsql security definer set search_path='' as $
+declare audience text;
+begin
+ select target_audience into audience from public.vertice_cpa_instruments where id=new.instrument_id;
+ if new.status in ('ativa','agendada') and (new.target_audience='estudante' or audience='estudante') then
+   if new.target_audience<>'estudante' or audience<>'estudante' or new.channels is distinct from array['portal']::text[]
+      or new.complementary_hours_enabled or not exists(
+        select 1 from public.vertice_cpa_student_access_config cfg where cfg.campaign_id=new.id
+        and cfg.institution_id=new.institution_id and cfg.enabled and cfg.approved_at is not null
+        and cfg.expected_count=(select count(*) from public.vertice_cpa_student_eligibility e where e.campaign_id=new.id)
+      ) then raise exception 'Campanha discente exige lista oficial aprovada e canal Portal' using errcode='23514'; end if;
+ end if;
+ return new;
+end;
+$;
+revoke all on function public.vertice_cpa_guard_student_campaign() from public,anon,authenticated;
+create trigger cpa_guard_student_campaign before insert or update of status,target_audience,instrument_id,institution_id,channels,complementary_hours_enabled
+on public.vertice_cpa_campaigns for each row execute function public.vertice_cpa_guard_student_campaign();
+
 create or replace function public.vertice_cpa_student_access(p_action text,p_campaign uuid,p_payload jsonb default '{}'::jsonb)
 returns jsonb language plpgsql security definer set search_path='' as $$
 declare
