@@ -27,18 +27,25 @@ alter table public.vertice_cpa_student_eligibility enable row level security;
 revoke all on public.vertice_cpa_student_access_config,public.vertice_cpa_student_eligibility from public,anon,authenticated;
 grant select,insert,update,delete on public.vertice_cpa_student_access_config,public.vertice_cpa_student_eligibility to service_role;
 
--- Discentes não podem contornar a validação enviando diretamente via PostgREST.
--- As políticas dos demais públicos permanecem inalteradas.
+-- Discentes não podem contornar a validação via PostgREST. A função é limitada à
+-- classificação de campanhas; é necessária pois RLS pode ocultar o instrumento.
+create function public.vertice_cpa_nonstudent_submission_allowed(p_campaign uuid)
+returns boolean language sql stable security definer set search_path='' as $$
+ select exists(select 1 from public.vertice_cpa_campaigns c
+ join public.vertice_cpa_instruments i on i.id=c.instrument_id
+ where c.id=p_campaign and c.target_audience not in ('estudante','todos')
+ and i.target_audience not in ('estudante','todos'));
+$$;
+revoke all on function public.vertice_cpa_nonstudent_submission_allowed(uuid) from public;
+grant execute on function public.vertice_cpa_nonstudent_submission_allowed(uuid) to anon,authenticated;
 create policy cpa_student_response_via_service on public.vertice_cpa_responses
  as restrictive for insert to anon,authenticated with check (
- exists(select 1 from public.vertice_cpa_campaigns c
- where c.id=campaign_id and c.target_audience <> 'estudante'
- and not exists(select 1 from public.vertice_cpa_instruments i where i.id=c.instrument_id and i.target_audience='estudante'))
+ public.vertice_cpa_nonstudent_submission_allowed(campaign_id)
 );
 create policy cpa_student_answer_via_service on public.vertice_cpa_answers
  as restrictive for insert to anon,authenticated with check (
- exists(select 1 from public.vertice_cpa_responses r join public.vertice_cpa_campaigns c on c.id=r.campaign_id
- where r.id=response_id and c.target_audience <> 'estudante')
+ exists(select 1 from public.vertice_cpa_responses r
+ where r.id=response_id and public.vertice_cpa_nonstudent_submission_allowed(r.campaign_id))
 );
 
 create or replace function public.vertice_cpa_student_access(p_action text,p_campaign uuid,p_payload jsonb default '{}'::jsonb)
@@ -68,12 +75,12 @@ declare
  refused constant jsonb := '{"ok":false,"code":"invalid_credentials"}';
  invalid_answer constant jsonb := '{"ok":false,"code":"invalid_answers"}';
 begin
- if p_action not in ('info','login','submit') or jsonb_typeof(p_payload) is distinct from 'object' then return unavailable; end if;
+ if p_action is null or p_action not in ('info','login','submit') or jsonb_typeof(p_payload) is distinct from 'object' then return unavailable; end if;
  select * into c from public.vertice_cpa_campaigns where id=p_campaign for share;
  if not found or c.status <> 'ativa' or now() < c.opens_at or now() >= c.closes_at then return unavailable; end if;
- select * into i from public.vertice_cpa_instruments where id=c.instrument_id for share;
+ select * into i from public.vertice_cpa_instruments where id=c.instrument_id for update;
  if not found then return unavailable; end if;
- if c.target_audience <> 'estudante' and i.target_audience <> 'estudante' then
+ if c.target_audience not in ('estudante','todos') and i.target_audience not in ('estudante','todos') then
    if p_action='info' then return '{"ok":true,"mode":"legacy"}'; end if;
    return unavailable;
  end if;
@@ -95,6 +102,8 @@ begin
  where e.campaign_id=c.id;
  if n<>cfg.expected_count or eligible_rows<>n or unique_people<>n then return unavailable; end if;
 
+ -- Bloqueie alterações nas perguntas existentes durante a transação.
+ perform 1 from public.vertice_cpa_questions where instrument_id=i.id for share;
  -- Apenas os tipos homologáveis pelo formulário expresso. Nada de publicar perguntas que o portal não renderiza.
  if exists(select 1 from public.vertice_cpa_questions x where x.instrument_id=i.id and
    (x.question_type not in ('likert','text','boolean') or x.depends_on is not null or
