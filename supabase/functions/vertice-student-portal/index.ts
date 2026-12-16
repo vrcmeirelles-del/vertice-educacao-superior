@@ -204,8 +204,7 @@ async function handle(action: string, b: Record<string, unknown>, req: Request) 
     let key="";
     if(operation==="login"){
       const enrollment=str(b.enrollment_code,60).toUpperCase();
-      const enteredCpf=str(b.cpf,20);
-      const cpf=enteredCpf.replace(/\D/g,"");
+      const course=typeof b.course==="string"?b.course.trim().normalize("NFC").toUpperCase():"";
       // HMAC para que as chaves do limitador não revelem matrículas de baixa entropia.
       const secret=Deno.env.get("CPA_ROSTER_SECRET") || "";
       if(!/^[a-f0-9]{64}$/.test(secret))throw new Fail(503,"unavailable");
@@ -213,9 +212,9 @@ async function handle(action: string, b: Record<string, unknown>, req: Request) 
       const hmac=async (parts:string[])=>hex(await crypto.subtle.sign("HMAC",limiterKey,new TextEncoder().encode(parts.join("\n"))));
       const scope=await hmac(["cpa-rate-v1",campaign.toLowerCase(),enrollment]);
       await throttle("cpa-enrollment:"+scope,5);
-      if(!/^[A-Z0-9._/-]{1,60}$/.test(enrollment)||!/^\d[\d.\-]*$/.test(enteredCpf)||cpf.length!==11)throw new Fail(401,"invalid_credentials");
+      if(!/^[A-Z0-9._/-]{1,60}$/.test(enrollment)||!course||course.length>120||/[\u0000-\u001f\u007f-\u009f]/.test(course))throw new Fail(401,"invalid_credentials");
       key=randomHex();
-      payload.credential_hash=await hmac(["cpa-credential-v1",campaign.toLowerCase(),enrollment,cpf]);
+      payload.credential_hash=await hmac(["cpa-enrollment-course-v2",campaign.toLowerCase(),enrollment,course]);
       payload.token_hash=await sha256(key);
     } else if(operation==="submit"){
       key=str(b.session,80);
