@@ -1,89 +1,81 @@
-# CPA — acesso discente com matrícula + CPF (UNITOP 2026/2)
+# CPA — acesso discente com matrícula e curso (UNITOP 2026/2)
 
-**Estado:** proposta para homologação; não aplicada em produção. Nenhuma campanha aberta.
-A fonte oficial definida é a relação atualizada da Secretaria Acadêmica. A consulta de
-16/12/2026 encontrou 250 pares no cadastro global da UNITOP, nenhum marcado como
-verificado, e cobertura incompleta da tabela e-ORBIT. Não se utiliza essa base para
-habilitar alunos automaticamente.
+**Estado:** proposta para homologação, sem campanha aberta.
+A fonte escolhida é o arquivo institucional UNITOP_Alunos_Matriculados_2026-2.xlsx
+fornecido em 16/12/2026. A conferência local encontrou 3.365 matrículas distintas,
+50 rótulos de cursos, nenhum par duplicado ou campo obrigatório vazio; todas as
+matrículas são texto de oito caracteres. A planilha contém nome, que é ignorado.
+Não se usa CPF, nome, email ou cadastro pessoal para validação da CPA. Não se
+altera o cadastro acadêmico global. A lista integral passou no teste seco do
+importador com segredo e campanha efêmeros, sem gravação no banco.
 
 ## Operação (somente operador institucional autorizado)
 
-1. Receber o arquivo oficial no canal institucional protegido, confirmar semestre
-   2026/2, situação matriculado e total por público. Não usar lista de candidatos,
-   alunos de semestres anteriores, nem enviar CPFs para o GitHub, chats ou logs.
-2. Criar uma campanha em rascunho para cada instrumento discente publicado. Curso e
-   instituição: estudantes elegíveis da campanha; EaD/semipresencial: somente o
-   público correspondente; professor: uma campanha por docente/componente/turma,
-   com lista oficial específica. Não existe dedução automática desse vínculo.
-   Se um estudante tiver múltiplas matrículas elegíveis no mesmo instrumento/campanha,
-   a Secretaria deve definir a matrícula válida; 1 resposta por pessoa/campanha.
-3. Em máquina institucional autorizada, exportar CSV UTF-8 com colunas
-   `matricula,cpf,course_id` (matrícula como texto; zeros iniciais preservados).
-   `course_id` é UUID de curso da Vértice, obrigatório quando a campanha ou
-   instrumento filtra curso; pode ficar vazio na campanha institucional geral.
-   Mantenha os originais no cofre institucional. Configurar uma chave aleatória
-   de 32 bytes em hexadecimal chamada `CPA_ROSTER_SECRET` no ambiente seguro do
-   importador e na Edge Function existente; nunca gravar a chave no Git ou no chat.
-   HMACs são dados pseudonimizados, não dados irrestritos.
-4. Rodar `scripts/cpa_prepare_student_roster.py` em ambiente local, com argumentos
+1. Confirmar fonte oficial, semestre, situação matriculado e total por público.
+   Não enviar a lista de matrículas ao GitHub, chats ou logs.
+2. Criar campanha em rascunho para cada instrumento discente publicado. Na
+   campanha geral, usar os 3.365 registros. A planilha indica modalidade nos
+   rótulos EaD/semipresenciais; recortar lista para esse público e confirmar
+   variantes. Professor: campanha por docente/componente/turma, com lista
+   oficial específica. A planilha geral não comprova esse vínculo.
+   Preservar a denominação oficial de curso; aliases e duplicidades do cadastro
+   de cursos da Vértice exigem conciliação antes de filtrar por course_id.
+   Uma matrícula corresponde a uma resposta por campanha.
+3. Em ambiente institucional protegido, exportar CSV UTF-8 com colunas
+   `matricula,curso` (matrícula como texto com zeros iniciais; curso conforme
+   arquivo oficial). O importador aceita cabeçalhos Matrícula e Curso e ignora
+   demais colunas. `course_id` opcional para campanha geral, obrigatório
+   quando campanha ou instrumento filtra UUID de curso: mapear de forma
+   verificável e nunca inferir UUIDs de nomes ambíguos. Os rótulos do curso
+   são mostrados no seletor, sem alunos ou contagens nominativas.
+4. Configurar chave aleatória de 32 bytes em hexadecimal chamada
+   `CPA_ROSTER_SECRET` no ambiente protegido do importador e Edge Function.
+   Nunca gravar a chave no Git ou no chat. Rodar
+   `scripts/cpa_prepare_student_roster.py` com caminho do CSV e argumentos
    `--campaign UUID --institution UUID --semester 2026/2 --source REFERENCIA --expected TOTAL`.
-   O argumento posicional é o caminho do CSV. Usar referência administrativa sem
-   nomes/CPFs. Validar divergências e duplicidades na Secretaria. O SQL de saída
-   contém somente HMACs com escopo de campanha, UUIDs e metadados. Aplicar em
-   conexão autorizada e protegida com parada em erro. A configuração fica
-   desabilitada; repetir a importação não sobrescreve participantes ou consumo.
-5. Conferir total e público sem expor linhas nominativas; homologar a base e revisar
-   acesso. Somente após aprovação expressa do operador autorizado habilitar a
-   configuração da campanha (`enabled=true, approved_at=now()`) e ativá-la.
-   Campanhas não aprovadas ficam bloqueadas no servidor. Não ativar se a relação
-   não for integral. A publicação de instrumentos de 1–6 depende também da
-   migração de agregação da PR #335 e da homologação de compatibilidade da PR #336.
-6. Copiar o link já existente na área CPA para cada campanha. O aluno informa matrícula
-   e CPF; recebe sessão temporária exclusiva em memória e responde. Não há login
-   global, retorno de nome ou envio de emails. A sessão expira após 30 minutos.
-   Uma segunda submissão não é aceita. Se o envio concluiu e a conexão caiu,
-   a tentativa seguinte pode ser recusada; procurar suporte, não redefinir consumo.
+   Resultado: HMAC de matrícula e HMAC do par matrícula/curso com escopo de
+   campanha, rótulo de curso e UUID opcional. O SQL não contém matrícula em
+   claro. A configuração fica desabilitada; importar novamente não sobrescreve
+   participação nem consumo. Tratar os HMACs como dados pseudonimizados.
+5. Conferir total e público sem expor linhas nominativas. Apenas após
+   homologação da base e aprovação da instituição, habilitar a configuração
+   (`enabled=true, approved_at=now()`) e ativar a campanha. A publicação
+   de instrumentos 1–6 também depende da migração de agregação da PR #335 e
+   homologação de compatibilidade da #336.
+6. Copiar o link da campanha no painel CPA. O aluno informa matrícula, escolhe
+   o curso e recebe sessão temporária exclusiva em memória. Sem login global,
+   retorno de nome, envio de emails ou coleta de CPF. Sessão de 30 minutos.
+   A segunda submissão da mesma matrícula não é aceita. Se a rede cair depois
+   do envio, a tentativa posterior pode ser recusada: procurar suporte, não
+   redefinir o consumo.
 
 ## Proteções e limites
 
-- HMAC do par e HMAC de pessoa são exclusivos por campanha; a chave só existe no
-  ambiente protegido. O portal usa o rate limiter existente com domínio próprio
-  por IP e por matrícula (o último HMAC). Homologar o cabeçalho IP real do proxy,
-  as tentativas simultâneas, os limites no Wi-Fi da IES e a proteção anti-enumeração.
-- A autenticação com matrícula + CPF não é prova forte da identidade de quem digita.
-  Restringe-se à pesquisa de baixa exposição; não concede acesso a dados acadêmicos.
-  Se houver risco de fraude significativo, adicionar segundo fator ou código individual.
-- Elegibilidade e respostas ficam em tabelas separadas; não existe FK da resposta
-  para o participante, CPF, HMAC, matrícula ou sessão. O consumo apaga o token e
-  utiliza timestamps de resposta arredondados ao dia. Isso reduz vinculação,
-  mas não representa promessa de anonimato absoluto contra administrador, logs ou
-  informações espontaneamente inseridas pelo respondente em comentários.
-- RLS/ACL restringem a elegibilidade ao serviço. A RPC exclusiva do service_role
-  valida campanha, tipo de instrumento, janela, respostas obrigatórias, dados de
-  escala, duplicidade e token. A resposta e seu consumo são uma transação.
-  Ações autorizadas de gestão não são usadas como endpoint público de coleta.
-- Não usar WhatsApp/email ou horas complementares nas campanhas discentes desta
-  versão. Campanhas com público misto demandam definição separada.
-- Não divulgar comentários brutos nem grupos com menos de 5 respostas válidas.
-  Antes de ativar, verificar também permissões dos relatórios e agregação. Não
-  manter objetos de elegibilidade indefinidamente; definir retenção institucional
-  para desativar/remover a lista após encerrar e auditar a participação agregada.
-- Se a lista mudar antes de abrir, reconciliar em transação, sem redefinir consumo.
-  Após início, não substituir HMAC de participante consumido. Pausar se houver
-  divergência ou suspeita de incidente.
+- Matrícula e curso não são segredo forte e não comprovam quem está digitando.
+  O acesso é exclusivamente ao questionário, sem leitura de dados acadêmicos.
+  Para risco de fraude significativo, usar código individual ou segundo fator.
+- HMAC por campanha, limitação de tentativas existente por IP e matrícula,
+  erros genéricos e sessão temporária. Homologar o cabeçalho IP real, uso
+  simultâneo, Wi-Fi compartilhado e proteção contra enumeração.
+- Resposta e participação são tabelas separadas; sem FK da resposta para
+  matrícula, curso de validação, HMAC ou token. O consumo apaga o token, e os
+  horários de resposta são arredondados ao dia. Não prometer anonimato absoluto
+  ante acesso privilegiado a logs ou comentários que contenham dados pessoais.
+- RLS/ACL restringem a lista ao serviço; a RPC exige campanha, janela, público,
+  tipos de pergunta, escala, obrigatoriedade e token válidos. Consumo e
+  resposta são uma transação.
+- Nesta versão discente não usar WhatsApp/email ou horas complementares.
+  Não divulgar comentários brutos nem grupos com menos de 5 respostas válidas.
+  Definir retenção da lista de elegibilidade após a coleta. Se a lista mudar,
+  reconciliar em transação; não redefinir consumo após respostas.
 
-## Ordem de homologação e implantação
+## Implantação
 
-- Executar testes sintéticos em banco descartável (fixture em supabase/tests e CI),
-  além de testes concorrentes, isolamento real por IES, CPF inválido, token expirado,
-  vínculo de curso, MFA do backoffice e acesso não estudantil. Inspecionar logs para
-  confirmar ausência de credenciais ou respostas identificáveis.
-- Homologar a migração pendente de resultados agregados da PR #335/compatibilidade
-  #336 e a nova migração; não aplicar DDL no banco de produção por esta PR de rascunho.
-- Aplicar migrações aprovadas; validar permissões e marcar histórico conforme
-  supabase/MIGRACOES.md. Implantar a função `vertice-student-portal` existente, após
-  configurar o segredo. Só então publicar a interface; validar todos os fluxos
-  preexistentes de AC, Estágio, Extensão e Conecta.
-- Com dados oficiais e aprovação da IES, conciliar os públicos, abrir a campanha e
-  testar um aluno autorizado com procedimento de homologação que não misture dados
-  sintéticos e reais. Confirmar o link e monitorar somente totais agregados.
+- Executar testes sintéticos em banco descartável, testar matrícula/curso
+  incompatível, duplicidade, token expirado, concorrência, isolamento por IES,
+  logs e MFA do backoffice. Validar os fluxos não discentes.
+- Aplicar somente migrações homologadas, registrar histórico conforme
+  supabase/MIGRACOES.md. Implantar a função existente vertice-student-portal
+  após configuração de segredo e então publicar a interface.
+- Com a base aprovada e os públicos conciliados, abrir a campanha, testar o
+  link e monitorar totais agregados.
