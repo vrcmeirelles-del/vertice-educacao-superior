@@ -38,7 +38,7 @@ grant select on public.vertice_admins to authenticated;
 grant select on public.vertice_admins,public.vertice_cpa_campaigns,public.vertice_cpa_questions,public.vertice_cpa_responses,public.vertice_cpa_answers to service_role;
 
 grant select on public.vertice_cpa_invitations to authenticated,service_role;
-\ir ../migrations_nao_aplicadas/20261216190000_cpa_acesso_discente.sql
+\ir ../migrations/20261216221911_cpa_acesso_discente_matricula_curso.sql
 grant select on public.v_cpa_campaign_indicators to authenticated,service_role;
 
 do $test$
@@ -124,7 +124,7 @@ reset role;
 -- Resultados: fixture complementar da migração #335, sem dados reais.
 alter table public.vertice_cpa_questions add column sinaes_axis text, add column sinaes_dimension text, add column segment text;
 alter table public.vertice_cpa_answers add column id uuid not null default gen_random_uuid();
-\ir ../migrations_nao_aplicadas/20261216172500_cpa_escalas_e_resultados_agregados.sql
+\ir ../migrations/20261216221903_cpa_escalas_e_resultados_agregados.sql
 
 -- Identificadores fixos exclusivamente sintéticos.
 insert into public.vertice_institutions values('10000000-0000-0000-0000-000000000001','IES agregação sintética');
