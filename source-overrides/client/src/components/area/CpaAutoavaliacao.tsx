@@ -629,7 +629,7 @@ function CampanhasCPA({ institutionId, role }: { institutionId: string; role: st
                       <span className="alumni-status-pill" style={{ background: st.bg }}>{st.l}</span>
                     </div>
                     <div style={{ fontSize: '.75rem', color: '#64748b' }}>
-                      {AUDIENCES[c.target_audience] || c.target_audience} · {instName}{cycleName ? ` · ${cycleName}` : ''} · {c.channels?.join(', ') || 'portal'}{c.target_audience === 'estudante' ? ' · Acesso por matrícula + CPF' : ''}
+                      {AUDIENCES[c.target_audience] || c.target_audience} · {instName}{cycleName ? ` · ${cycleName}` : ''} · {c.channels?.join(', ') || 'portal'}{c.target_audience === 'estudante' ? ' · Acesso por matrícula + curso' : ''}
                     </div>
                     <div style={{ fontSize: '.75rem', color: '#64748b', marginTop: 2 }}>
                       📅 {opens.toLocaleDateString('pt-BR')} → {closes.toLocaleDateString('pt-BR')}
