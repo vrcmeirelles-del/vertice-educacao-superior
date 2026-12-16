@@ -31,12 +31,18 @@ begin
  insert into public.vertice_institutions values(inst,'IES sintética');
  insert into public.vertice_cpa_instruments values(ins,inst,'estudante','publicado',null);
  insert into public.vertice_cpa_campaigns values
-  (camp,inst,ins,'CPA sintética','estudante','ativa',now()-interval '1 day',now()+interval '1 day',array['portal'],null,false),
-  (other,inst,ins,'Outra campanha','estudante','ativa',now()-interval '1 day',now()+interval '1 day',array['portal'],null,false);
+  (camp,inst,ins,'CPA sintética','estudante','rascunho',now()-interval '1 day',now()+interval '1 day',array['portal'],null,false),
+  (other,inst,ins,'Outra campanha','estudante','rascunho',now()-interval '1 day',now()+interval '1 day',array['portal'],null,false);
  insert into public.vertice_cpa_questions values(q,ins,'Q1',1,'Questão sintética','likert','{"min":1,"max":6,"labels":["1","2","3","4","5","6"],"allow_na":true,"allow_dk":true}',true,null);
  if (public.vertice_cpa_student_access('info',camp)->>'ok')::boolean then raise exception 'campanha sem lista acessível'; end if;
+ begin
+  update public.vertice_cpa_campaigns set status='ativa' where id=camp;
+  raise exception 'ativação sem lista aceita';
+ exception when check_violation then null;
+ end;
  insert into public.vertice_cpa_student_access_config values(camp,inst,'2026/2','Secretaria sintética',1,now(),true);
  insert into public.vertice_cpa_student_eligibility(campaign_id,credential_hash,person_hash) values(camp,cred,repeat('b',64));
+ update public.vertice_cpa_campaigns set status='ativa' where id=camp;
  if not (public.vertice_cpa_student_access('info',camp)->>'ok')::boolean then raise exception 'campanha válida indisponível'; end if;
  if (public.vertice_cpa_student_access('login',camp,jsonb_build_object('credential_hash',repeat('d',64),'token_hash',tok))->>'ok')::boolean then raise exception 'credencial errada aceita'; end if;
  result:=public.vertice_cpa_student_access('login',camp,jsonb_build_object('credential_hash',cred,'token_hash',tok));
