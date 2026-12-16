@@ -567,13 +567,17 @@ function CampanhasCPA({ institutionId, role }: { institutionId: string; role: st
   const pubInstruments = instruments.filter(i => i.status === 'publicado');
 
   const handleCreate = async (data: { title: string; instrument_id: string; cycle_id?: string; target_audience: string; opens_at: string; closes_at: string; channels: string[] }) => {
-    const c = await createCampaign({ institution_id: institutionId, ...data, status: 'rascunho' } as any);
+    const c = await createCampaign({ institution_id: institutionId, ...data, channels: data.target_audience === 'estudante' ? ['portal'] : data.channels, status: 'rascunho' } as any);
     setCampaigns(prev => [c, ...prev]);
     setShowForm(false);
   };
 
   const handleStatus = async (id: string, status: string) => {
-    await supabase.from('vertice_cpa_campaigns').update({ status, updated_at: new Date().toISOString() }).eq('id', id);
+    const { error } = await supabase.from('vertice_cpa_campaigns').update({ status, updated_at: new Date().toISOString() }).eq('id', id);
+    if (error) {
+      alert('Não foi possível alterar a campanha. Campanhas de estudantes exigem lista oficial aprovada pela Secretaria e canal Portal.');
+      return;
+    }
     setCampaigns(prev => prev.map(c => c.id === id ? { ...c, status } : c));
   };
 
@@ -625,7 +629,7 @@ function CampanhasCPA({ institutionId, role }: { institutionId: string; role: st
                       <span className="alumni-status-pill" style={{ background: st.bg }}>{st.l}</span>
                     </div>
                     <div style={{ fontSize: '.75rem', color: '#64748b' }}>
-                      {AUDIENCES[c.target_audience] || c.target_audience} · {instName}{cycleName ? ` · ${cycleName}` : ''} · {c.channels?.join(', ') || 'portal'}
+                      {AUDIENCES[c.target_audience] || c.target_audience} · {instName}{cycleName ? ` · ${cycleName}` : ''} · {c.channels?.join(', ') || 'portal'}{c.target_audience === 'estudante' ? ' · Acesso por matrícula + curso' : ''}
                     </div>
                     <div style={{ fontSize: '.75rem', color: '#64748b', marginTop: 2 }}>
                       📅 {opens.toLocaleDateString('pt-BR')} → {closes.toLocaleDateString('pt-BR')}
@@ -748,8 +752,15 @@ function ResultadosCPA({ institutionId, campIndicators }: { institutionId: strin
 
   const loadResults = async (campId: string) => {
     setSelectedCamp(campId); setLoadingResults(true); setResults(null);
-    const { data } = await supabase.rpc('vertice_cpa_campaign_results', { p_campaign_id: campId });
-    setResults(data); setLoadingResults(false);
+    const { data, error } = await supabase.rpc('vertice_cpa_campaign_results', { p_campaign_id: campId });
+    if (error) {
+      setResults({ error: 'Não foi possível consultar os resultados. Tente novamente ou consulte a CPA.' });
+    } else if (data && !data.error && !Object.prototype.hasOwnProperty.call(data, 'suppressed_items')) {
+      setResults({ error: 'Indicadores em homologação. O banco ainda não está na versão de cálculo compatível.' });
+    } else {
+      setResults(data);
+    }
+    setLoadingResults(false);
   };
 
   const favorColor = (v: number) => v >= 80 ? '#16a34a' : v >= 65 ? '#65a30d' : v >= 50 ? '#f59e0b' : '#dc2626';

@@ -1,0 +1,27 @@
+name: CPA - acesso discente
+on:
+  pull_request:
+    paths:
+      - 'supabase/migrations_nao_aplicadas/*cpa_acesso_discente.sql'
+      - 'supabase/tests/cpa_student_access_fixture.sql'
+      - 'source-overrides/client/src/pages/public/CpaAvaliacao.tsx'
+      - 'supabase/functions/vertice-student-portal/**'
+      - 'scripts/cpa_prepare_student_roster.py'
+      - 'scripts/tests/cpa_roster_course_test.py'
+      - '.github/workflows/cpa-student-access.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  sql:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validar comportamento em banco descartável
+        run: |
+          sudo systemctl start postgresql
+          sudo -u postgres createuser --superuser "$(whoami)"
+          createdb cpa_synthetic
+          psql -d cpa_synthetic -v ON_ERROR_STOP=1 -f "$PWD/supabase/tests/cpa_student_access_fixture.sql"
+      - name: Validar importador de matrícula e curso
+        run: python3 scripts/tests/cpa_roster_course_test.py
