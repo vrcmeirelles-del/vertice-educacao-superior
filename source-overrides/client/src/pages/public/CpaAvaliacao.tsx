@@ -15,7 +15,8 @@ export default function CpaAvaliacao() {
   const [accessMode, setAccessMode] = useState<'student' | 'legacy' | null>(null);
   const [accessTitle, setAccessTitle] = useState('');
   const [enrollment, setEnrollment] = useState('');
-  const [cpf, setCpf] = useState('');
+  const [course, setCourse] = useState('');
+  const [courseOptions, setCourseOptions] = useState<string[]>([]);
   const [cpaSession, setCpaSession] = useState('');
   const [campaign, setCampaign] = useState<Campaign | null>(null);
   const [questions, setQuestions] = useState<Question[]>([]);
@@ -37,7 +38,10 @@ export default function CpaAvaliacao() {
         const intro = await supabase.functions.invoke('vertice-student-portal', { body: { action: 'cpa_info', campaign_id: campaignId } });
         if (intro.error || !intro.data?.ok) throw new Error('unavailable');
         if (intro.data.mode === 'student') {
-          setAccessMode('student'); setAccessTitle(intro.data.title || 'Autoavaliação institucional'); setLoading(false); return;
+          if (!Array.isArray(intro.data.courses) || !intro.data.courses.length ||
+              !intro.data.courses.every((value: unknown) => typeof value === 'string' && value.length > 0 && value.length <= 120)) throw new Error('unavailable');
+          setCourseOptions(intro.data.courses); setAccessMode('student');
+          setAccessTitle(intro.data.title || 'Autoavaliação institucional'); setLoading(false); return;
         }
         if (intro.data.mode !== 'legacy') throw new Error('unavailable');
         setAccessMode('legacy');
@@ -64,13 +68,13 @@ export default function CpaAvaliacao() {
   }, [campaignId]);
 
   const validateStudent = async () => {
-    if (saving || !enrollment.trim() || cpf.replace(/\D/g, '').length !== 11) {
-      setError('Informe a matrícula e o CPF de 11 dígitos.'); return;
+    if (saving || !enrollment.trim() || !courseOptions.includes(course)) {
+      setError('Informe sua matrícula e selecione seu curso.'); return;
     }
     setSaving(true); setError('');
     try {
       const { data, error: validationError } = await supabase.functions.invoke('vertice-student-portal', {
-        body: { action: 'cpa_login', campaign_id: campaignId, enrollment_code: enrollment.trim(), cpf }
+        body: { action: 'cpa_login', campaign_id: campaignId, enrollment_code: enrollment.trim(), course }
       });
       if (validationError || !data?.ok || !data.session || !data.campaign || !data.questions?.length) {
         setError('Não foi possível validar seu acesso. Confira seus dados ou consulte a CPA, inclusive se já respondeu.'); return;
@@ -80,8 +84,8 @@ export default function CpaAvaliacao() {
     } catch {
       setError('Não foi possível validar seu acesso. Tente novamente mais tarde ou consulte a CPA.');
     } finally {
-      // Não persistir CPF, matrícula ou sessão no navegador.
-      setCpf(''); setEnrollment(''); setSaving(false);
+      // Não persistir matrícula, curso ou sessão no navegador.
+      setCourse(''); setEnrollment(''); setSaving(false);
     }
   };
 
@@ -167,7 +171,7 @@ export default function CpaAvaliacao() {
       <div style={{ ...box, textAlign: 'center', background: '#f0fdf4', border: '2px solid #16a34a' }}>
         <div style={{ fontSize: '3rem', marginBottom: 12 }}>✅</div>
         <h2 style={{ margin: '0 0 8px', color: '#16a34a' }}>Avaliação enviada!</h2>
-        <p style={{ color: '#475569' }}>Obrigado pela sua participação. As respostas contribuem para a melhoria da instituição e não incluem sua matrícula ou CPF.</p>
+        <p style={{ color: '#475569' }}>Obrigado pela sua participação. As respostas contribuem para a melhoria da instituição e não incluem sua matrícula ou curso de validação.</p>
         {instName && <p style={{ fontSize: '.85rem', color: '#64748b', marginTop: 12 }}>{instName}</p>}
       </div>
     </div>
@@ -183,16 +187,19 @@ export default function CpaAvaliacao() {
             <input required value={enrollment} onChange={e => setEnrollment(e.target.value)} autoComplete="off" maxLength={60}
               style={{ width: '100%', padding: 12, border: '1px solid #cbd5e1', borderRadius: 8, fontSize: '1rem', boxSizing: 'border-box' }} />
           </label>
-          <label style={{ display: 'grid', gap: 6, fontWeight: 600 }}>CPF
-            <input required type="password" inputMode="numeric" autoComplete="off" value={cpf} onChange={e => setCpf(e.target.value)} maxLength={14}
-              style={{ width: '100%', padding: 12, border: '1px solid #cbd5e1', borderRadius: 8, fontSize: '1rem', boxSizing: 'border-box' }} />
+          <label style={{ display: 'grid', gap: 6, fontWeight: 600 }}>Curso
+            <select required value={course} onChange={e => setCourse(e.target.value)}
+              style={{ width: '100%', padding: 12, color: '#0f172a', background: '#fff', border: '1px solid #cbd5e1', borderRadius: 8, fontSize: '1rem', boxSizing: 'border-box' }}>
+              <option value="">Selecione seu curso</option>
+              {courseOptions.map(label => <option key={label} value={label}>{label}</option>)}
+            </select>
           </label>
           {error && <p role="alert" style={{ color: '#b91c1c', fontSize: '.85rem', margin: 0 }}>{error}</p>}
           <button type="submit" disabled={saving} style={{ ...btn, background: '#2563eb', color: '#fff', padding: 14, opacity: saving ? .6 : 1 }}>
             {saving ? 'Validando…' : 'Iniciar avaliação'}
           </button>
         </form>
-        <p style={{ color: '#64748b', fontSize: '.8rem', lineHeight: 1.5, marginBottom: 0 }}>Seus dados são utilizados exclusivamente para conferir a elegibilidade e evitar respostas duplicadas. Matrícula e CPF não são gravados junto às respostas. Não informe dados pessoais nas perguntas abertas.</p>
+        <p style={{ color: '#64748b', fontSize: '.8rem', lineHeight: 1.5, marginBottom: 0 }}>Seus dados são utilizados exclusivamente para conferir a elegibilidade e evitar respostas duplicadas. Matrícula e curso não são gravados junto às respostas. Não informe dados pessoais nas perguntas abertas.</p>
       </div>
     </div>
   );
