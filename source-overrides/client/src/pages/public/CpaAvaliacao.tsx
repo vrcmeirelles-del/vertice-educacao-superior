@@ -12,6 +12,11 @@ export default function CpaAvaliacao() {
   const params = new URLSearchParams(window.location.search);
   const campaignId = params.get('campanha') || '';
 
+  const [accessMode, setAccessMode] = useState<'student' | 'legacy' | null>(null);
+  const [accessTitle, setAccessTitle] = useState('');
+  const [enrollment, setEnrollment] = useState('');
+  const [cpf, setCpf] = useState('');
+  const [cpaSession, setCpaSession] = useState('');
   const [campaign, setCampaign] = useState<Campaign | null>(null);
   const [questions, setQuestions] = useState<Question[]>([]);
   const [instName, setInstName] = useState('');
@@ -27,6 +32,18 @@ export default function CpaAvaliacao() {
   useEffect(() => {
     if (!campaignId) { setError('Link inválido.'); setLoading(false); return; }
     (async () => {
+      // O modo é determinado no servidor, nunca por parâmetros controlados pelo visitante.
+      try {
+        const intro = await supabase.functions.invoke('vertice-student-portal', { body: { action: 'cpa_info', campaign_id: campaignId } });
+        if (intro.error || !intro.data?.ok) throw new Error('unavailable');
+        if (intro.data.mode === 'student') {
+          setAccessMode('student'); setAccessTitle(intro.data.title || 'Autoavaliação institucional'); setLoading(false); return;
+        }
+        if (intro.data.mode !== 'legacy') throw new Error('unavailable');
+        setAccessMode('legacy');
+      } catch {
+        setError('Esta avaliação não está disponível no momento. Consulte a CPA.'); setLoading(false); return;
+      }
       const { data: camp } = await supabase.from('vertice_cpa_campaigns').select('*').eq('id', campaignId).single();
       if (!camp || camp.status !== 'ativa') { setError('Esta avaliação não está ativa no momento.'); setLoading(false); return; }
       const now = new Date();
@@ -45,6 +62,28 @@ export default function CpaAvaliacao() {
       setLoading(false);
     })();
   }, [campaignId]);
+
+  const validateStudent = async () => {
+    if (saving || !enrollment.trim() || cpf.replace(/\D/g, '').length !== 11) {
+      setError('Informe a matrícula e o CPF de 11 dígitos.'); return;
+    }
+    setSaving(true); setError('');
+    try {
+      const { data, error: validationError } = await supabase.functions.invoke('vertice-student-portal', {
+        body: { action: 'cpa_login', campaign_id: campaignId, enrollment_code: enrollment.trim(), cpf }
+      });
+      if (validationError || !data?.ok || !data.session || !data.campaign || !data.questions?.length) {
+        setError('Não foi possível validar seu acesso. Confira seus dados ou consulte a CPA, inclusive se já respondeu.'); return;
+      }
+      setCpaSession(data.session); setCampaign(data.campaign); setQuestions(data.questions);
+      setInstName(data.institution_name || ''); setPage(0);
+    } catch {
+      setError('Não foi possível validar seu acesso. Tente novamente mais tarde ou consulte a CPA.');
+    } finally {
+      // Não persistir CPF, matrícula ou sessão no navegador.
+      setCpf(''); setEnrollment(''); setSaving(false);
+    }
+  };
 
   const totalPages = Math.ceil(questions.length / QUESTIONS_PER_PAGE);
   const pageQuestions = questions.slice(page * QUESTIONS_PER_PAGE, (page + 1) * QUESTIONS_PER_PAGE);
@@ -73,6 +112,24 @@ export default function CpaAvaliacao() {
 
     setSaving(true); setError('');
     try {
+      if (accessMode === 'student') {
+        if (!cpaSession) { setError('Seu acesso expirou. Reabra a avaliação para validar novamente.'); return; }
+        const payload = questions.flatMap(q => {
+          const a = answers[q.id];
+          return a && (a.value || a.text.trim() || a.is_na || a.is_dk) ? [{
+            question_id: q.id, value: a.value, text: a.text, is_na: a.is_na, is_dk: a.is_dk
+          }] : [];
+        });
+        const result = await supabase.functions.invoke('vertice-student-portal', {
+          body: { action: 'cpa_submit', campaign_id: campaign.id, session: cpaSession, answers: payload }
+        });
+        if (result.error || !result.data?.ok) {
+          setError('Não foi possível concluir o envio. Confira as respostas e tente novamente; se o acesso expirou, reabra a avaliação.'); return;
+        }
+        setCpaSession(''); setAnswers({}); setSubmitted(true); return;
+      }
+      if (accessMode !== 'legacy') return;
+      // Fluxo preexistente dos demais públicos.
       // Create response
       const { data: resp, error: respErr } = await supabase.from('vertice_cpa_responses').insert({
         campaign_id: campaign.id, instrument_id: campaign.instrument_id,
@@ -110,8 +167,32 @@ export default function CpaAvaliacao() {
       <div style={{ ...box, textAlign: 'center', background: '#f0fdf4', border: '2px solid #16a34a' }}>
         <div style={{ fontSize: '3rem', marginBottom: 12 }}>✅</div>
         <h2 style={{ margin: '0 0 8px', color: '#16a34a' }}>Avaliação enviada!</h2>
-        <p style={{ color: '#475569' }}>Obrigado pela sua participação. Suas respostas são anônimas e contribuem para a melhoria da instituição.</p>
+        <p style={{ color: '#475569' }}>Obrigado pela sua participação. As respostas contribuem para a melhoria da instituição e não incluem sua matrícula ou CPF.</p>
         {instName && <p style={{ fontSize: '.85rem', color: '#64748b', marginTop: 12 }}>{instName}</p>}
+      </div>
+    </div>
+  );
+
+  if (accessMode === 'student' && !campaign) return (
+    <div style={{ maxWidth: 440, margin: '40px auto', padding: 16, fontFamily: 'system-ui, sans-serif' }}>
+      <div style={{ ...box, padding: 24 }}>
+        <h1 style={{ fontSize: '1.25rem', color: '#0f172a', margin: '0 0 8px' }}>CPA 360° · Acesso do estudante</h1>
+        <p style={{ color: '#475569', marginBottom: 20 }}>{accessTitle}</p>
+        <form onSubmit={e => { e.preventDefault(); if (!saving) void validateStudent(); }} style={{ display: 'grid', gap: 14 }}>
+          <label style={{ display: 'grid', gap: 6, fontWeight: 600 }}>Matrícula
+            <input required value={enrollment} onChange={e => setEnrollment(e.target.value)} autoComplete="off" maxLength={60}
+              style={{ width: '100%', padding: 12, border: '1px solid #cbd5e1', borderRadius: 8, fontSize: '1rem', boxSizing: 'border-box' }} />
+          </label>
+          <label style={{ display: 'grid', gap: 6, fontWeight: 600 }}>CPF
+            <input required type="password" inputMode="numeric" autoComplete="off" value={cpf} onChange={e => setCpf(e.target.value)} maxLength={14}
+              style={{ width: '100%', padding: 12, border: '1px solid #cbd5e1', borderRadius: 8, fontSize: '1rem', boxSizing: 'border-box' }} />
+          </label>
+          {error && <p role="alert" style={{ color: '#b91c1c', fontSize: '.85rem', margin: 0 }}>{error}</p>}
+          <button type="submit" disabled={saving} style={{ ...btn, background: '#2563eb', color: '#fff', padding: 14, opacity: saving ? .6 : 1 }}>
+            {saving ? 'Validando…' : 'Iniciar avaliação'}
+          </button>
+        </form>
+        <p style={{ color: '#64748b', fontSize: '.8rem', lineHeight: 1.5, marginBottom: 0 }}>Seus dados são utilizados exclusivamente para conferir a elegibilidade e evitar respostas duplicadas. Matrícula e CPF não são gravados junto às respostas. Não informe dados pessoais nas perguntas abertas.</p>
       </div>
     </div>
   );
@@ -135,7 +216,7 @@ export default function CpaAvaliacao() {
         <h1 style={{ fontSize: '1.3rem', fontWeight: 800, color: '#0f172a', margin: '0 0 4px' }}>VÉRTICE</h1>
         {instName && <p style={{ fontSize: '.85rem', color: '#64748b', margin: '0 0 8px' }}>{instName}</p>}
         <h2 style={{ fontSize: '1.1rem', fontWeight: 700, margin: '0 0 4px' }}>{campaign.title}</h2>
-        <p style={{ fontSize: '.8rem', color: '#64748b' }}>{AUDIENCES[campaign.target_audience] || campaign.target_audience} · {questions.length} perguntas · Respostas anônimas</p>
+        <p style={{ fontSize: '.8rem', color: '#64748b' }}>{AUDIENCES[campaign.target_audience] || campaign.target_audience} · {questions.length} perguntas · Respostas confidenciais</p>
       </div>
 
       {/* Barra de progresso */}
@@ -189,7 +270,7 @@ export default function CpaAvaliacao() {
                   )}
 
                   {q.question_type === 'text' && (
-                    <textarea value={a.text} onChange={e => setAnswer(q.id, 'text', e.target.value)} rows={3}
+                    <textarea value={a.text} onChange={e => setAnswer(q.id, 'text', e.target.value)} rows={3} maxLength={accessMode === 'student' ? 2000 : undefined}
                       placeholder="Descreva a situação ou melhoria, sem informar nomes ou dados pessoais."
                       style={{ width: '100%', padding: 10, borderRadius: 8, border: '1px solid #e2e8f0', fontSize: '.85rem', resize: 'vertical', fontFamily: 'inherit' }} />
                   )}
@@ -226,7 +307,7 @@ export default function CpaAvaliacao() {
       </div>
 
       <p style={{ textAlign: 'center', fontSize: '.7rem', color: '#94a3b8', marginTop: 20 }}>
-        Suas respostas são anônimas e confidenciais. Resultados serão divulgados de forma agregada pela CPA.
+        Resultados serão divulgados de forma agregada pela CPA. Não inclua informações que identifiquem você ou outras pessoas nas respostas abertas.
       </p>
     </div>
   );
