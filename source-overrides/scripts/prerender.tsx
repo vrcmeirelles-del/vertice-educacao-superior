@@ -104,6 +104,7 @@ const demos = [
   "master",
   "entrar",
   "redefinir-senha",
+  "cpa-avaliacao",
   "matriz",
   "metas",
   "plano",
@@ -115,9 +116,9 @@ const demos = [
 for (const path of demos) {
   const page = {
     path: `/${path}`,
-    title: path === "integracao" ? "Integração Fato & Ordem × Vértice | Master" : ["master","gestor","admin-ies","painel-real"].includes(path) ? "Painel institucional | Vértice Educação Superior" : path === "master/aquisicoes" ? "Aquisições e incorporações | Vértice" : path === "reitor/reservado" ? "Área reservada do reitor | Vértice Educação Superior" : path === "redefinir-senha" ? "Definir nova senha | Vértice Educação Superior" : path === "entrar" ? "Entrar | Vértice Educação Superior" : "Demonstração de gestão | Vértice Educação Superior",
+    title: path === "cpa-avaliacao" ? "CPA 360° | Autoavaliação institucional" : path === "integracao" ? "Integração Fato & Ordem × Vértice | Master" : ["master","gestor","admin-ies","painel-real"].includes(path) ? "Painel institucional | Vértice Educação Superior" : path === "master/aquisicoes" ? "Aquisições e incorporações | Vértice" : path === "reitor/reservado" ? "Área reservada do reitor | Vértice Educação Superior" : path === "redefinir-senha" ? "Definir nova senha | Vértice Educação Superior" : path === "entrar" ? "Entrar | Vértice Educação Superior" : "Demonstração de gestão | Vértice Educação Superior",
     description:
-      ["integracao","master","gestor","admin-ies","painel-real","master/aquisicoes","reitor/reservado"].includes(path) ? "Área institucional reservada. Acesso por perfil e segundo fator." : "Cenário fictício de diagnóstico, metas e ações. Sem avaliação oficial. Alterações ficam somente neste navegador.",
+      path === "cpa-avaliacao" ? "Autoavaliação institucional: acesso discente por matrícula e curso, sem CPF." : ["integracao","master","gestor","admin-ies","painel-real","master/aquisicoes","reitor/reservado"].includes(path) ? "Área institucional reservada. Acesso por perfil e segundo fator." : "Cenário fictício de diagnóstico, metas e ações. Sem avaliação oficial. Alterações ficam somente neste navegador.",
   };
   // Somente Aquisições incorpora a aplicação aprovada do mesmo domínio.
   // As demais páginas continuam sem permissão de incorporar frames.

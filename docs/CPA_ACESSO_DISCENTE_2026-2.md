@@ -1,6 +1,6 @@
 # CPA — acesso discente com matrícula e curso (UNITOP 2026/2)
 
-**Estado:** proposta para homologação, sem campanha aberta.
+**Estado em 16/12/2026:** migrações aplicadas, PR #337 mesclada. Campanhas Curso e Instituição (3.365) e EaD/Semipresencial (713) ativas até 29/12/2026, 23h59 em Palmas. Avaliação da docência criada em rascunho, aguardando definição de abordagem individual ou coletiva.
 A fonte escolhida é o arquivo institucional UNITOP_Alunos_Matriculados_2026-2.xlsx
 fornecido em 16/12/2026. A conferência local encontrou 3.365 matrículas distintas,
 50 rótulos de cursos, nenhum par duplicado ou campo obrigatório vazio; todas as

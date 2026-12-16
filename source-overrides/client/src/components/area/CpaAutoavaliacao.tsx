@@ -672,7 +672,7 @@ function CampanhasCPA({ institutionId, role }: { institutionId: string; role: st
       )}
 
       <div className="alumni-info-box" style={{ marginTop: 16 }}>
-        <strong>📋 Fluxo:</strong> Rascunho → Agendada → Ativa (link público liberado) → Encerrada. Respostas são anônimas. O link de coleta funciona para qualquer pessoa do segmento elegível.
+        <strong>📋 Fluxo:</strong> Rascunho → Agendada → Ativa (link público liberado) → Encerrada. Nas campanhas discentes, matrícula e curso de validação não são gravados com as respostas; o acesso depende da lista oficial de elegibilidade.
       </div>
     </section>
   );
