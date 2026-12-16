@@ -194,6 +194,44 @@ async function handle(action: string, b: Record<string, unknown>, req: Request) 
     const {data,error}=await admin.rpc('vertice_conecta_rate_limit',{p_key:await sha256(bucket),p_limit:limit,p_seconds:900});
     if(error)throw new Fail(503,'unavailable');if(!data)throw new Fail(429,'too_many');
   };
+  // CPA tem um escopo independente: não cria sessão acadêmica, não devolve cadastro do aluno.
+  if (action.startsWith("cpa_")) {
+    const operation=action.slice(4), campaign=str(b.campaign_id,40);
+    if (!UUID.test(campaign) || !["info","login","submit"].includes(operation)) throw new Fail(400,"invalid_request");
+    const ip=clientIp(req);
+    await throttle("cpa-"+operation+"-ip:"+ip,operation==="login"?180:300);
+    const payload:Record<string,unknown>={};
+    let key="";
+    if(operation==="login"){
+      const enrollment=str(b.enrollment_code,60);
+      const enteredCpf=str(b.cpf,20);
+      const cpf=enteredCpf.replace(/\D/g,"");
+      // HMAC para que as chaves do limitador não revelem matrículas de baixa entropia.
+      const limiterKey=await crypto.subtle.importKey("raw",new TextEncoder().encode(SERVICE_KEY),{name:"HMAC",hash:"SHA-256"},false,["sign"]);
+      const scope=hex(await crypto.subtle.sign("HMAC",limiterKey,new TextEncoder().encode(campaign+":"+enrollment.toUpperCase())));
+      await throttle("cpa-enrollment:"+scope,5);
+      if(!enrollment||!/^\d[\d.\-]*$/.test(enteredCpf)||cpf.length!==11)throw new Fail(401,"invalid_credentials");
+      key=randomHex();
+      payload.enrollment=enrollment;
+      payload.cpf_hash=await sha256(cpf);
+      payload.token_hash=await sha256(key);
+    } else if(operation==="submit"){
+      key=str(b.session,80);
+      if(!HEX64.test(key))throw new Fail(401,"invalid_credentials");
+      if(!Array.isArray(b.answers)||b.answers.length>100)throw new Fail(400,"invalid_answers");
+      payload.token_hash=await sha256(key);
+      payload.answers=b.answers;
+    }
+    const {data,error}=await admin.rpc("vertice_cpa_student_access",{p_action:operation,p_campaign:campaign,p_payload:payload});
+    if(error)throw new Fail(503,"unavailable");
+    if(!data?.ok){
+      const code=data?.code;
+      if(code==="invalid_credentials")throw new Fail(401,"invalid_credentials");
+      if(code==="invalid_answers"||code==="questionnaire_changed")throw new Fail(400,code);
+      throw new Fail(503,"unavailable");
+    }
+    return operation==="login"?{...data,session:key}:data;
+  }
   if(moduleOf(b.module)==='conecta' && (action==='request'||action==='redeem')){
     const inst=str(b.institution_id,40);if(!UUID.test(inst))throw new Fail(400,'invalid_request');
     await throttle('conecta-access-ip:'+clientIp(req),60);
