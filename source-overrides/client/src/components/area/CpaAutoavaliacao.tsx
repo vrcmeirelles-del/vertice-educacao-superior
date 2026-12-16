@@ -752,8 +752,15 @@ function ResultadosCPA({ institutionId, campIndicators }: { institutionId: strin
 
   const loadResults = async (campId: string) => {
     setSelectedCamp(campId); setLoadingResults(true); setResults(null);
-    const { data } = await supabase.rpc('vertice_cpa_campaign_results', { p_campaign_id: campId });
-    setResults(data); setLoadingResults(false);
+    const { data, error } = await supabase.rpc('vertice_cpa_campaign_results', { p_campaign_id: campId });
+    if (error) {
+      setResults({ error: 'Não foi possível consultar os resultados. Tente novamente ou consulte a CPA.' });
+    } else if (data && !data.error && !Object.prototype.hasOwnProperty.call(data, 'suppressed_items')) {
+      setResults({ error: 'Indicadores em homologação. O banco ainda não está na versão de cálculo compatível.' });
+    } else {
+      setResults(data);
+    }
+    setLoadingResults(false);
   };
 
   const favorColor = (v: number) => v >= 80 ? '#16a34a' : v >= 65 ? '#65a30d' : v >= 50 ? '#f59e0b' : '#dc2626';
