@@ -391,6 +391,11 @@ function QuestionnaireEditor({ instrument, role, onClose, onStatusChange, AUDIEN
   };
 
   const handleStatusChange = async (newStatus: string) => {
+    // A escala de concordância expressa depende da homologação da coleta e da migração de indicadores.
+    if (newStatus === 'publicado' && questions.some(q => q.question_type === 'likert' && Number(q.scale_config?.max) === 6)) {
+      alert('Instrumentos com escala 1–6 aguardam homologação da coleta e dos indicadores. O rascunho permanece preservado.');
+      return;
+    }
     await updateInstrument(instrument.id, { status: newStatus } as any);
     onStatusChange(instrument.id, newStatus);
   };
@@ -748,8 +753,16 @@ function ResultadosCPA({ institutionId, campIndicators }: { institutionId: strin
 
   const loadResults = async (campId: string) => {
     setSelectedCamp(campId); setLoadingResults(true); setResults(null);
-    const { data } = await supabase.rpc('vertice_cpa_campaign_results', { p_campaign_id: campId });
-    setResults(data); setLoadingResults(false);
+    const { data, error } = await supabase.rpc('vertice_cpa_campaign_results', { p_campaign_id: campId });
+    if (error) {
+      setResults({ error: 'Não foi possível consultar os resultados. Tente novamente ou consulte a CPA.' });
+    } else if (data && !data.error && !Object.prototype.hasOwnProperty.call(data, 'suppressed_items')) {
+      // Não exibir indicadores da RPC anterior com unidades ou denominadores incompatíveis.
+      setResults({ error: 'Indicadores em homologação. O banco ainda não está na versão de cálculo compatível; os registros permanecem preservados.' });
+    } else {
+      setResults(data);
+    }
+    setLoadingResults(false);
   };
 
   const favorColor = (v: number) => v >= 80 ? '#16a34a' : v >= 65 ? '#65a30d' : v >= 50 ? '#f59e0b' : '#dc2626';
