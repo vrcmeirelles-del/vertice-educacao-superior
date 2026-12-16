@@ -206,8 +206,9 @@ async function handle(action: string, b: Record<string, unknown>, req: Request) 
       const enrollment=str(b.enrollment_code,60).toUpperCase();
       const course=typeof b.course==="string"?b.course.trim().normalize("NFC").toUpperCase():"";
       // HMAC para que as chaves do limitador não revelem matrículas de baixa entropia.
-      const secret=Deno.env.get("CPA_ROSTER_SECRET") || "";
-      if(!/^[a-f0-9]{64}$/.test(secret))throw new Fail(503,"unavailable");
+      const {data:rosterSecret,error:secretError}=await admin.rpc("vertice_cpa_roster_secret");
+      const secret=typeof rosterSecret==="string"?rosterSecret:"";
+      if(secretError||!/^[a-f0-9]{64}$/.test(secret))throw new Fail(503,"unavailable");
       const limiterKey=await crypto.subtle.importKey("raw",new TextEncoder().encode(secret),{name:"HMAC",hash:"SHA-256"},false,["sign"]);
       const hmac=async (parts:string[])=>hex(await crypto.subtle.sign("HMAC",limiterKey,new TextEncoder().encode(parts.join("\n"))));
       const scope=await hmac(["cpa-rate-v1",campaign.toLowerCase(),enrollment]);
