@@ -1,5 +1,5 @@
 -- CPA: validação de elegibilidade discente. NÃO aplicar antes da homologação.
--- Matrícula e CPF não autenticam acesso a prontuários ou demais módulos.
+-- Matrícula e curso validam apenas elegibilidade; não autenticam acesso a prontuários ou demais módulos.
 begin;
 
 create table public.vertice_cpa_student_access_config (
@@ -16,7 +16,8 @@ create table public.vertice_cpa_student_eligibility (
  campaign_id uuid not null references public.vertice_cpa_student_access_config(campaign_id) on delete cascade,
  participant_id uuid not null default gen_random_uuid(),
  credential_hash text not null check(credential_hash ~ '^[a-f0-9]{64}$'),
- person_hash text not null check(person_hash ~ '^[a-f0-9]{64}$'),
+ enrollment_hash text not null check(enrollment_hash ~ '^[a-f0-9]{64}$'),
+ course_label text not null check(length(btrim(course_label)) between 1 and 120 and course_label !~ '[[:cntrl:]]'),
  course_id uuid references public.vertice_courses(id),
  token_hash text unique check(token_hash is null or token_hash ~ '^[a-f0-9]{64}$'),
  token_expires_at timestamptz,
@@ -24,7 +25,7 @@ create table public.vertice_cpa_student_eligibility (
  consumed boolean not null default false,
  primary key(campaign_id,participant_id),
  unique(campaign_id,credential_hash),
- unique(campaign_id,person_hash),
+ unique(campaign_id,enrollment_hash),
  check(not consumed or (token_hash is null and token_expires_at is null and revision_hash is null))
 );
 alter table public.vertice_cpa_student_access_config enable row level security;
@@ -115,7 +116,7 @@ begin
  select * into cfg from public.vertice_cpa_student_access_config where campaign_id=c.id and institution_id=c.institution_id for share;
  if not found or not cfg.enabled or cfg.approved_at is null then return unavailable; end if;
  -- Lista exclusiva, compilada da fonte oficial da Secretaria, por campanha.
- -- CPF e matrícula não são gravados: HMAC por campanha, com chave fora do banco.
+ -- A matrícula fica apenas como HMAC por campanha; o rótulo de curso não contém dados nominativos.
  select count(*), count(*) filter(where
    (coalesce(cardinality(c.target_courses),0)=0 or e.course_id=any(c.target_courses)) and
    (i.course_id is null or i.course_id=e.course_id) and
@@ -142,7 +143,11 @@ begin
  order by x.sort_order,x.id) into question_list from public.vertice_cpa_questions x where x.instrument_id=i.id;
  if question_list is null or jsonb_array_length(question_list)>100 then return unavailable; end if;
  rev:=encode(extensions.digest(question_list::text,'sha256'),'hex');
- if p_action='info' then return jsonb_build_object('ok',true,'mode','student','title',c.title); end if;
+ if p_action='info' then
+   return jsonb_build_object('ok',true,'mode','student','title',c.title,
+     'courses',(select jsonb_agg(x.course_label order by x.course_label)
+       from (select distinct course_label from public.vertice_cpa_student_eligibility where campaign_id=c.id) x));
+ end if;
 
  token:=p_payload->>'token_hash';
  if token is null or token !~ '^[a-f0-9]{64}$' then return refused; end if;
@@ -195,7 +200,7 @@ begin
    answer_rows:=answer_rows||jsonb_build_array(jsonb_build_object('question_id',q.id,
       'answer_value',val,'answer_text',comment_text,'is_na',na,'is_dk',dk));
  end loop;
- -- Consumo e gravação numa só transação; sem convite, aluno, matrícula, CPF, curso-pessoal ou token na resposta.
+ -- Consumo e gravação numa só transação; sem convite, aluno, matrícula, curso-pessoal, HMAC ou token na resposta.
  -- Timestamps apenas do dia, para reduzir correlação temporal. Não há histórico individual de horário de envio.
  insert into public.vertice_cpa_responses(campaign_id,instrument_id,invitation_id,status,channel_used,
     progress_pct,started_at,completed_at,created_at,updated_at)
