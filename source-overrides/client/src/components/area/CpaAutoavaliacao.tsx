@@ -19,6 +19,10 @@ import {
 } from '../../lib/cpa';
 import './egressos360.css'; // reutiliza estilos alumni-*
 
+const CPA_SCALE_5 = { min: 1, max: 5, labels: ['Péssimo', 'Ruim', 'Regular', 'Bom', 'Ótimo'], allow_na: true, allow_dk: true };
+const CPA_SCALE_6 = { min: 1, max: 6, labels: ['Discordo totalmente', 'Discordo', 'Discordo parcialmente', 'Concordo parcialmente', 'Concordo', 'Concordo totalmente'], allow_na: true, allow_dk: true };
+const scaleLabel = (q: CpaQuestion) => `Likert ${q.scale_config?.min ?? 1}–${q.scale_config?.max ?? q.scale_config?.labels?.length ?? 5}`;
+
 interface Props {
   institutionId: string;
   role: 'master' | 'gestor' | 'equipe';
@@ -312,11 +316,11 @@ function InstrumentosCPA({ institutionId, role }: { institutionId: string; role:
                         <td>{q.question_text}</td>
                         <td title={SINAES_AXIS[q.sinaes_axis] || ''}>{q.sinaes_axis || '—'}</td>
                         <td title={SINAES_DIM[q.sinaes_dimension] || ''}>{q.sinaes_dimension || '—'}</td>
-                        <td><span style={{ fontSize: '.6rem', padding: '1px 6px', borderRadius: 4, background: q.question_type === 'likert' ? '#dbeafe' : '#f3e8ff', color: q.question_type === 'likert' ? '#2563eb' : '#7c3aed' }}>{q.question_type === 'likert' ? '1–5' : 'Aberta'}</span></td>
+                        <td><span style={{ fontSize: '.6rem', padding: '1px 6px', borderRadius: 4, background: q.question_type === 'likert' ? '#dbeafe' : '#f3e8ff', color: q.question_type === 'likert' ? '#2563eb' : '#7c3aed' }}>{q.question_type === 'likert' ? scaleLabel(q) : q.question_type === 'text' ? 'Aberta' : q.question_type}</span></td>
                       </tr>
                     ))}</tbody>
                   </table>
-                  <p style={{ fontSize: '.7rem', color: '#64748b', margin: '6px 0 0' }}>Escala Likert 1–5 com "Não sei responder" e "Não se aplica" (não integram a média). Perguntas condicionais devem ser configuradas pela IES.</p>
+                  <p style={{ fontSize: '.7rem', color: '#64748b', margin: '6px 0 0' }}>A escala de cada item é definida no instrumento. "Não sei avaliar" e "Não se aplica" não integram a média quando habilitados.</p>
                 </div>
               )}
             </div>
@@ -369,7 +373,7 @@ function QuestionnaireEditor({ instrument, role, onClose, onStatusChange, AUDIEN
   useEffect(() => { fetchQuestions(instrument.id).then(setQuestions).finally(() => setLoading(false)); }, [instrument.id]);
 
   const handleAdd = async (q: Partial<CpaQuestion>) => {
-    const newQ = await createQuestion({ instrument_id: instrument.id, stable_code: q.stable_code || `Q-${(questions.length + 1).toString().padStart(3, '0')}`, sort_order: questions.length + 1, question_text: q.question_text!, question_type: q.question_type || 'likert', required: q.required ?? true, sinaes_axis: q.sinaes_axis, sinaes_dimension: q.sinaes_dimension, segment: q.segment, scale_config: q.question_type === 'text' ? null : { min: 1, max: 5, labels: ['Péssimo', 'Ruim', 'Regular', 'Bom', 'Ótimo'], allow_na: true, allow_dk: true } });
+    const newQ = await createQuestion({ instrument_id: instrument.id, stable_code: q.stable_code || `Q-${(questions.length + 1).toString().padStart(3, '0')}`, sort_order: questions.length + 1, question_text: q.question_text!, question_type: q.question_type || 'likert', required: q.required ?? true, sinaes_axis: q.sinaes_axis, sinaes_dimension: q.sinaes_dimension, segment: q.segment, scale_config: q.question_type === 'likert' ? (q.scale_config ?? CPA_SCALE_5) : null });
     setQuestions(prev => [...prev, newQ]);
     setAddingQ(false);
   };
@@ -437,7 +441,7 @@ function QuestionnaireEditor({ instrument, role, onClose, onStatusChange, AUDIEN
                       <span style={{ fontSize: '.6rem', padding: '1px 6px', borderRadius: 4, background: '#dbeafe', color: '#2563eb' }}>{q.stable_code}</span>
                       {q.sinaes_axis && <span style={{ fontSize: '.6rem', padding: '1px 6px', borderRadius: 4, background: '#f3e8ff', color: '#7c3aed' }} title={SINAES_AXIS[q.sinaes_axis]}>Eixo {q.sinaes_axis}</span>}
                       {q.sinaes_dimension && <span style={{ fontSize: '.6rem', padding: '1px 6px', borderRadius: 4, background: '#ecfdf5', color: '#059669' }} title={SINAES_DIM[q.sinaes_dimension]}>Dim. {q.sinaes_dimension}</span>}
-                      <span style={{ fontSize: '.6rem', padding: '1px 6px', borderRadius: 4, background: q.question_type === 'likert' ? '#f0f9ff' : '#fefce8', color: q.question_type === 'likert' ? '#0369a1' : '#a16207' }}>{q.question_type === 'likert' ? 'Likert 1–5' : q.question_type === 'text' ? 'Aberta' : q.question_type}</span>
+                      <span style={{ fontSize: '.6rem', padding: '1px 6px', borderRadius: 4, background: q.question_type === 'likert' ? '#f0f9ff' : '#fefce8', color: q.question_type === 'likert' ? '#0369a1' : '#a16207' }}>{q.question_type === 'likert' ? scaleLabel(q) : q.question_type === 'text' ? 'Aberta' : q.question_type}</span>
                       {q.required && <span style={{ fontSize: '.6rem', padding: '1px 6px', borderRadius: 4, background: '#fef2f2', color: '#dc2626' }}>Obrigatória</span>}
                     </div>
                   </div>
@@ -482,6 +486,8 @@ function QuestionEditForm({ q, onSave, onCancel, SINAES_AXIS, SINAES_DIM, inp, s
   const [text, setText] = useState(q?.question_text || '');
   const [code, setCode] = useState(q?.stable_code || '');
   const [type, setType] = useState(q?.question_type || 'likert');
+  const [scale, setScale] = useState(q?.scale_config?.max === 6 ? '6' : '5');
+  const [scaleChanged, setScaleChanged] = useState(false);
   const [axis, setAxis] = useState(q?.sinaes_axis || '');
   const [dim, setDim] = useState(q?.sinaes_dimension || '');
   const [req, setReq] = useState(q?.required ?? true);
@@ -496,9 +502,15 @@ function QuestionEditForm({ q, onSave, onCancel, SINAES_AXIS, SINAES_DIM, inp, s
           <label style={{ fontSize: '.7rem', fontWeight: 600 }}>Código<input value={code} onChange={e => setCode(e.target.value)} style={inp} placeholder="DIS-026" /></label>
           <label style={{ fontSize: '.7rem', fontWeight: 600 }}>Tipo
             <select value={type} onChange={e => setType(e.target.value)} style={sel}>
-              <option value="likert">Likert 1–5</option><option value="text">Aberta</option><option value="single_choice">Escolha única</option><option value="multiple_choice">Múltipla escolha</option><option value="boolean">Sim/Não</option>
+              <option value="likert">Likert</option><option value="text">Aberta</option><option value="single_choice">Escolha única</option><option value="multiple_choice">Múltipla escolha</option><option value="boolean">Sim/Não</option>
             </select>
           </label>
+          {type === 'likert' && <label style={{ fontSize: '.7rem', fontWeight: 600 }}>Escala
+            <select value={scale} onChange={e => { setScale(e.target.value); setScaleChanged(true); }} style={sel}>
+              <option value="5">1–5 (satisfação)</option>
+              <option value="6">1–6 (concordância + NS/NA)</option>
+            </select>
+          </label>}
           <label style={{ fontSize: '.7rem', fontWeight: 600 }}>Eixo SINAES
             <select value={axis} onChange={e => setAxis(e.target.value)} style={sel}>
               <option value="">—</option>{Object.entries(SINAES_AXIS).map(([k, v]) => <option key={k} value={k}>{k}. {v}</option>)}
@@ -517,7 +529,7 @@ function QuestionEditForm({ q, onSave, onCancel, SINAES_AXIS, SINAES_DIM, inp, s
       <div style={{ display: 'flex', gap: 6, justifyContent: 'flex-end', marginTop: 8 }}>
         <button style={{ ...sel, cursor: 'pointer' }} onClick={onCancel}>Cancelar</button>
         <button disabled={!text.trim()} style={{ ...sel, border: '1px solid #2563eb', background: '#2563eb', color: '#fff', fontWeight: 700, cursor: 'pointer', opacity: text.trim() ? 1 : .5 }}
-          onClick={() => onSave({ question_text: text.trim(), stable_code: code.trim() || undefined, question_type: type, sinaes_axis: axis || undefined, sinaes_dimension: dim || undefined, required: req })}>{q ? 'Salvar' : 'Adicionar'}</button>
+          onClick={() => onSave({ question_text: text.trim(), stable_code: code.trim() || undefined, question_type: type, scale_config: type === 'likert' ? (!scaleChanged && q?.question_type === 'likert' && q.scale_config ? q.scale_config : scale === '6' ? CPA_SCALE_6 : CPA_SCALE_5) : null, sinaes_axis: axis || undefined, sinaes_dimension: dim || undefined, required: req })}>{q ? 'Salvar' : 'Adicionar'}</button>
       </div>
     </div>
   );
@@ -547,7 +559,7 @@ function CampanhasCPA({ institutionId, role }: { institutionId: string; role: st
       // Load response counts per campaign
       c.forEach(async (camp: CpaCampaign) => {
         const { data } = await supabase.from('vertice_cpa_responses').select('id,status').eq('campaign_id', camp.id);
-        if (data) setResponses(prev => ({ ...prev, [camp.id]: { total: data.length, completed: data.filter((r: any) => r.status === 'concluida').length, in_progress: data.filter((r: any) => r.status === 'em_andamento').length } }));
+        if (data) setResponses(prev => ({ ...prev, [camp.id]: { total: data.length, completed: data.filter((r: any) => r.status === 'concluido' || r.status === 'revisado').length, in_progress: data.filter((r: any) => r.status === 'em_andamento').length } }));
       });
     }).finally(() => setLoading(false));
   }, [institutionId]);
