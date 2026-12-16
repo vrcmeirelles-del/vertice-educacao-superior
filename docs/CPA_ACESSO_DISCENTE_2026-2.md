@@ -28,9 +28,15 @@ importador com segredo e campanha efêmeros, sem gravação no banco.
    quando campanha ou instrumento filtra UUID de curso: mapear de forma
    verificável e nunca inferir UUIDs de nomes ambíguos. Os rótulos do curso
    são mostrados no seletor, sem alunos ou contagens nominativas.
-4. Configurar chave aleatória de 32 bytes em hexadecimal chamada
-   `CPA_ROSTER_SECRET` no ambiente protegido do importador e Edge Function.
-   Nunca gravar a chave no Git ou no chat. Rodar
+4. A migração cria no Supabase Vault a chave aleatória de 32 bytes em
+   hexadecimal, com o nome `vertice_cpa_roster_secret`. A Edge Function obtém
+   a chave em memória pela RPC restrita ao serviço. O operador institucional
+   deve obter a chave para o importador exclusivamente por transferência
+   criptografada: gerar chave OpenPGP efêmera em ambiente protegido, cifrar
+   a chave do Vault usando apenas a chave pública OpenPGP no SQL e decifrar
+   localmente, passando-a ao processo via `CPA_ROSTER_SECRET`. Não imprimir,
+   persistir, enviar ao chat/Git ou consultar a chave em claro. Descartar as
+   chaves efêmeras e artefatos do importador depois da verificação. Rodar
    `scripts/cpa_prepare_student_roster.py` com caminho do CSV e argumentos
    `--campaign UUID --institution UUID --semester 2026/2 --source REFERENCIA --expected TOTAL`.
    Resultado: HMAC de matrícula e HMAC do par matrícula/curso com escopo de
@@ -76,6 +82,6 @@ importador com segredo e campanha efêmeros, sem gravação no banco.
   logs e MFA do backoffice. Validar os fluxos não discentes.
 - Aplicar somente migrações homologadas, registrar histórico conforme
   supabase/MIGRACOES.md. Implantar a função existente vertice-student-portal
-  após configuração de segredo e então publicar a interface.
+  após criação do segredo no Vault e conferência das ACLs; então publicar a interface.
 - Com a base aprovada e os públicos conciliados, abrir a campanha, testar o
   link e monitorar totais agregados.
