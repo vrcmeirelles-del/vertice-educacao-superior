@@ -90,3 +90,70 @@ begin
 end;
 $test$;
 reset role;
+
+-- Resultados: fixture complementar da migração #335, sem dados reais.
+alter table public.vertice_cpa_questions add column sinaes_axis text, add column sinaes_dimension text, add column segment text;
+alter table public.vertice_cpa_answers add column id uuid not null default gen_random_uuid();
+create schema auth;
+create function auth.uid() returns uuid language sql stable as $$ select null::uuid $$;
+create schema vertice_private;
+create function vertice_private.can_read_institution(uuid) returns boolean language sql stable as $$ select false $$;
+create table public.vertice_admins(user_id uuid);
+grant usage on schema auth,vertice_private to authenticated,service_role;
+grant select on public.vertice_admins,public.vertice_cpa_campaigns,public.vertice_cpa_questions,public.vertice_cpa_responses,public.vertice_cpa_answers to service_role;
+\ir ../migrations_nao_aplicadas/20261216172500_cpa_escalas_e_resultados_agregados.sql
+
+-- Identificadores fixos exclusivamente sintéticos.
+insert into public.vertice_institutions values('10000000-0000-0000-0000-000000000001','IES agregação sintética');
+insert into public.vertice_cpa_instruments values('10000000-0000-0000-0000-000000000002','10000000-0000-0000-0000-000000000001','docente','publicado',null);
+insert into public.vertice_cpa_campaigns values('10000000-0000-0000-0000-000000000003','10000000-0000-0000-0000-000000000001','10000000-0000-0000-0000-000000000002',
+  'Agregação sintética','docente','encerrada',now()-interval '2 days',now()-interval '1 day',array['portal'],null,false);
+insert into public.vertice_cpa_questions(id,instrument_id,stable_code,sort_order,question_text,question_type,scale_config,required,sinaes_axis,sinaes_dimension)
+values
+ ('10000000-0000-0000-0000-000000000004','10000000-0000-0000-0000-000000000002','A',1,'Escala 6','likert','{"max":6}',true,'1','1'),
+ ('10000000-0000-0000-0000-000000000005','10000000-0000-0000-0000-000000000002','B',2,'Pequeno grupo','likert','{"max":6}',true,'1','1'),
+ ('10000000-0000-0000-0000-000000000006','10000000-0000-0000-0000-000000000002','C',3,'Comentário','text',null,false,'1','1');
+do $fixture$
+declare rid uuid; j int;
+begin
+ for j in 1..7 loop
+  insert into public.vertice_cpa_responses(campaign_id,instrument_id,status,completed_at)
+    values('10000000-0000-0000-0000-000000000003','10000000-0000-0000-0000-000000000002',
+      'concluido',now()) returning id into rid;
+  insert into public.vertice_cpa_answers(response_id,question_id,answer_value,is_na,is_dk,is_pnr)
+    values(rid,'10000000-0000-0000-0000-000000000004',case when j<=5 then '6' else null end,j=6,j=7,false);
+  if j<=4 then insert into public.vertice_cpa_answers(response_id,question_id,answer_value,is_na,is_dk,is_pnr)
+    values(rid,'10000000-0000-0000-0000-000000000005','1',false,false,false); end if;
+  insert into public.vertice_cpa_answers(response_id,question_id,answer_text)
+    values(rid,'10000000-0000-0000-0000-000000000006','COMENTARIO_SINTETICO_NAO_EXIBIR');
+ end loop;
+end;
+$fixture$;
+set role service_role;
+do $test$
+declare r jsonb;
+begin
+ r:=public.vertice_cpa_campaign_results('10000000-0000-0000-0000-000000000003');
+ if r->>'error' is not null or r->>'total_responses' is distinct from '7'
+ or r->>'suppressed_items' is distinct from '1'
+ or r->'questions'->0->>'avg_score' is distinct from '6.00'
+ or r->'questions'->0->>'valid_count' is distinct from '5'
+ or r->'questions'->0->>'na_count' is distinct from '1'
+ or r->'questions'->0->>'dk_count' is distinct from '1'
+ or r->'questions'->1->>'suppressed' is distinct from 'true'
+ or r->'questions'->1->>'valid_count' is not null
+ or r->'questions'->1->>'avg_score' is not null
+ or r->'questions'->2->>'open_answers' is not null
+ or r::text like '%COMENTARIO_SINTETICO_NAO_EXIBIR%'
+ then raise exception 'Agregação, supressão ou exclusão de NS/NA incorreta: %',r; end if;
+end;
+$test$;
+reset role;
+set role authenticated;
+do $test$
+begin
+ if public.vertice_cpa_campaign_results('10000000-0000-0000-0000-000000000003')->>'error' is distinct from 'not_found'
+ then raise exception 'Consulta sem vínculo institucional aceita'; end if;
+end;
+$test$;
+reset role;
