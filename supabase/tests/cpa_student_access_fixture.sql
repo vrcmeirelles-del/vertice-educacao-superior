@@ -26,8 +26,12 @@ create policy answers_old on public.vertice_cpa_answers for all to authenticated
 do $test$
 declare
  inst uuid:=gen_random_uuid(); ins uuid:=gen_random_uuid(); camp uuid:=gen_random_uuid(); other uuid:=gen_random_uuid();
- q uuid:=gen_random_uuid(); tok text:=repeat('c',64); cred text:=repeat('a',64); result jsonb;
+ q uuid:=gen_random_uuid(); tok text:=repeat('c',64); cred text; wrong_course text; enrollment_key text; result jsonb;
+ secret text:=repeat('a',64);
 begin
+ cred:=encode(extensions.hmac(concat_ws(chr(10),'cpa-enrollment-course-v2',camp::text,'00001234','DIREITO'),secret,'sha256'),'hex');
+ wrong_course:=encode(extensions.hmac(concat_ws(chr(10),'cpa-enrollment-course-v2',camp::text,'00001234','ENFERMAGEM'),secret,'sha256'),'hex');
+ enrollment_key:=encode(extensions.hmac(concat_ws(chr(10),'cpa-enrollment-v2',camp::text,'00001234'),secret,'sha256'),'hex');
  insert into public.vertice_institutions values(inst,'IES sintética');
  insert into public.vertice_cpa_instruments values(ins,inst,'estudante','publicado',null);
  insert into public.vertice_cpa_campaigns values
@@ -41,9 +45,22 @@ begin
  exception when check_violation then null;
  end;
  insert into public.vertice_cpa_student_access_config values(camp,inst,'2026/2','Secretaria sintética',1,now(),true);
- insert into public.vertice_cpa_student_eligibility(campaign_id,credential_hash,person_hash) values(camp,cred,repeat('b',64));
+ insert into public.vertice_cpa_student_eligibility(campaign_id,credential_hash,enrollment_hash,course_label) values(camp,cred,enrollment_key,'DIREITO');
+ begin
+   insert into public.vertice_cpa_student_eligibility(campaign_id,credential_hash,enrollment_hash,course_label)
+     values(camp,wrong_course,enrollment_key,'ENFERMAGEM');
+   raise exception 'matrícula repetida com outro curso aceita';
+ exception when unique_violation then null;
+ end;
  update public.vertice_cpa_campaigns set status='ativa' where id=camp;
- if not (public.vertice_cpa_student_access('info',camp)->>'ok')::boolean then raise exception 'campanha válida indisponível'; end if;
+ result:=public.vertice_cpa_student_access('info',camp);
+ if not (result->>'ok')::boolean or result->'courses' is distinct from '["DIREITO"]'::jsonb or
+    result::text like '%'||enrollment_key||'%' or result::text like '%00001234%' then
+   raise exception 'campanha válida indisponível ou opções incorretas';
+ end if;
+ if (public.vertice_cpa_student_access('login',camp,jsonb_build_object('credential_hash',wrong_course,'token_hash',tok))->>'ok')::boolean then
+   raise exception 'matrícula existente com curso errado aceita';
+ end if;
  if (public.vertice_cpa_student_access('login',camp,jsonb_build_object('credential_hash',repeat('d',64),'token_hash',tok))->>'ok')::boolean then raise exception 'credencial errada aceita'; end if;
  result:=public.vertice_cpa_student_access('login',camp,jsonb_build_object('credential_hash',cred,'token_hash',tok));
  if not (result->>'ok')::boolean or result::text like '%'||cred||'%' then raise exception 'login ou vazamento incorreto'; end if;
