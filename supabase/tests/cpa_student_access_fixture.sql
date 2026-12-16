@@ -27,7 +27,19 @@ grant select on public.vertice_cpa_campaigns,public.vertice_cpa_instruments to a
 grant select,insert on public.vertice_cpa_responses, public.vertice_cpa_answers to authenticated;
 create policy responses_old on public.vertice_cpa_responses for all to authenticated using(true) with check(true);
 create policy answers_old on public.vertice_cpa_answers for all to authenticated using(true) with check(true);
+create table public.vertice_cpa_invitations(id uuid primary key,campaign_id uuid,status text,delivered_at timestamptz);
+create schema auth;
+create function auth.uid() returns uuid language sql stable as $ select null::uuid $;
+create schema vertice_private;
+create function vertice_private.can_read_institution(uuid) returns boolean language sql stable as $ select false $;
+create table public.vertice_admins(user_id uuid);
+grant usage on schema auth,vertice_private to authenticated,service_role;
+grant select on public.vertice_admins to authenticated;
+grant select on public.vertice_admins,public.vertice_cpa_campaigns,public.vertice_cpa_questions,public.vertice_cpa_responses,public.vertice_cpa_answers to service_role;
+
+grant select on public.vertice_cpa_invitations to authenticated,service_role;
 \ir ../migrations_nao_aplicadas/20261216190000_cpa_acesso_discente.sql
+grant select on public.v_cpa_campaign_indicators to authenticated,service_role;
 
 do $test$
 declare
@@ -99,14 +111,6 @@ reset role;
 -- Resultados: fixture complementar da migração #335, sem dados reais.
 alter table public.vertice_cpa_questions add column sinaes_axis text, add column sinaes_dimension text, add column segment text;
 alter table public.vertice_cpa_answers add column id uuid not null default gen_random_uuid();
-create schema auth;
-create function auth.uid() returns uuid language sql stable as $$ select null::uuid $$;
-create schema vertice_private;
-create function vertice_private.can_read_institution(uuid) returns boolean language sql stable as $$ select false $$;
-create table public.vertice_admins(user_id uuid);
-grant usage on schema auth,vertice_private to authenticated,service_role;
-grant select on public.vertice_admins to authenticated;
-grant select on public.vertice_admins,public.vertice_cpa_campaigns,public.vertice_cpa_questions,public.vertice_cpa_responses,public.vertice_cpa_answers to service_role;
 \ir ../migrations_nao_aplicadas/20261216172500_cpa_escalas_e_resultados_agregados.sql
 
 -- Identificadores fixos exclusivamente sintéticos.
@@ -170,6 +174,7 @@ reset role;
 set role authenticated;
 do $test$
 begin
+ if exists(select 1 from public.vertice_cpa_campaigns c where public.vertice_cpa_student_eligible_count(c.id) is not null) then raise exception 'Lista CPA revelada a usuário sem vínculo'; end if;
  if has_function_privilege('authenticated','public.vertice_cpa_roster_secret()','EXECUTE') or has_function_privilege('anon','public.vertice_cpa_roster_secret()','EXECUTE') then raise exception 'RPC de segredo acessível ao público'; end if;
  begin
   insert into public.vertice_cpa_responses(campaign_id) select id from public.vertice_cpa_campaigns limit 1;
