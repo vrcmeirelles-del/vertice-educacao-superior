@@ -752,8 +752,9 @@ function ResultadosCPA({ institutionId, campIndicators }: { institutionId: strin
     setResults(data); setLoadingResults(false);
   };
 
-  const scoreColor = (v: number) => v >= 4 ? '#16a34a' : v >= 3 ? '#f59e0b' : '#dc2626';
-  const scoreBar = (v: number, max = 5) => ({ width: `${(v / max) * 100}%`, height: 10, borderRadius: 5, background: scoreColor(v), transition: 'width .3s' });
+  const favorColor = (v: number) => v >= 80 ? '#16a34a' : v >= 65 ? '#65a30d' : v >= 50 ? '#f59e0b' : '#dc2626';
+  const favorBar = (v: number) => ({ width: `${Math.max(0, Math.min(100,v))}%`, height: 10, borderRadius: 5, background: favorColor(v), transition: 'width .3s' });
+  const meanLabel = (v: number | null | undefined, max: number | null | undefined) => v == null || max == null ? '—' : `${v}/${max}`;
 
   return (
     <section>
@@ -776,11 +777,12 @@ function ResultadosCPA({ institutionId, campIndicators }: { institutionId: strin
         {/* KPIs principais */}
         <div className="alumni-kpis" style={{ marginBottom: 16 }}>
           <div className="alumni-kpi"><div className="alumni-kpi-value">{results.total_responses}</div><div className="alumni-kpi-label">Respostas</div></div>
-          <div className="alumni-kpi"><div className="alumni-kpi-value" style={{ color: scoreColor(results.institutional_avg || 0), fontSize: '1.5rem' }}>{results.institutional_avg || '—'}</div><div className="alumni-kpi-label">Média institucional</div></div>
-          <div className="alumni-kpi"><div className="alumni-kpi-value" style={{ color: '#2563eb' }}>{results.top2_pct || 0}%</div><div className="alumni-kpi-label">Notas 4 e 5</div></div>
+          <div className="alumni-kpi"><div className="alumni-kpi-value" style={{ fontSize: '1.5rem' }}>{meanLabel(results.institutional_avg,results.scale_max)}</div><div className="alumni-kpi-label">Média institucional</div></div>
+          <div className="alumni-kpi"><div className="alumni-kpi-value" style={{ color: '#2563eb' }}>{results.top2_pct == null ? '—' : `${results.top2_pct}%`}</div><div className="alumni-kpi-label">Favorabilidade</div></div>
           <div className="alumni-kpi"><div className="alumni-kpi-value">{AUDIENCES[results.target_audience] || results.target_audience}</div><div className="alumni-kpi-label">Segmento</div></div>
         </div>
 
+        {results.suppressed_items > 0 && <p className="alumni-hint">{results.suppressed_items} item(ns) sem cinco respostas válidas foram excluídos dos indicadores. Não confundir ausência de dados com resultado zero.</p>}
         {/* Abas de visualização */}
         <div style={{ display: 'flex', gap: 6, marginBottom: 16 }}>
           {[{k:'axes',l:'Por Eixo'},{k:'dimensions',l:'Por Dimensão'},{k:'questions',l:'Por Pergunta'},{k:'open',l:'Respostas Abertas'}].map(t => (
@@ -795,16 +797,16 @@ function ResultadosCPA({ institutionId, campIndicators }: { institutionId: strin
             {results.by_axis.map((a: any) => {
               const top2Pct = a.total_valid > 0 ? Math.round(100 * a.top2_total / a.total_valid) : 0;
               return (
-                <div key={a.axis} style={{ padding: 14, borderRadius: 10, background: '#f8fafc', border: '1px solid #e2e8f0', borderLeft: `4px solid ${scoreColor(a.avg_score)}` }}>
+                <div key={a.axis} style={{ padding: 14, borderRadius: 10, background: '#f8fafc', border: '1px solid #e2e8f0', borderLeft: `4px solid ${favorColor(top2Pct)}` }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
                     <div><strong>Eixo {a.axis}</strong> <span style={{ fontSize: '.8rem', color: '#64748b' }}>— {AXIS_NAMES[a.axis] || a.axis}</span></div>
                     <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
-                      <span style={{ fontSize: '.75rem', color: '#64748b' }}>{top2Pct}% notas 4–5</span>
-                      <strong style={{ fontSize: '1.2rem', color: scoreColor(a.avg_score) }}>{a.avg_score}</strong>
+                      <span style={{ fontSize: '.75rem', color: '#64748b' }}>{top2Pct}% favoráveis</span>
+                      <strong style={{ fontSize: '1.2rem', color: favorColor(top2Pct) }}>{meanLabel(a.avg_score,a.scale_max)}</strong>
                     </div>
                   </div>
                   <div style={{ height: 10, background: '#e2e8f0', borderRadius: 5, overflow: 'hidden' }}>
-                    <div style={scoreBar(a.avg_score)} />
+                    <div style={favorBar(top2Pct)} />
                   </div>
                 </div>
               );
@@ -822,11 +824,11 @@ function ResultadosCPA({ institutionId, campIndicators }: { institutionId: strin
                   <div><span style={{ fontSize: '.7rem', color: '#7c3aed' }}>Eixo {d.axis}</span><br/><strong style={{ fontSize: '.8rem' }}>Dim. {d.dimension}</strong> <span style={{ fontSize: '.7rem', color: '#64748b' }}>{DIM_NAMES[d.dimension] || ''}</span></div>
                   <div>
                     <div style={{ height: 10, background: '#e2e8f0', borderRadius: 5, overflow: 'hidden', position: 'relative' }}>
-                      <div style={scoreBar(d.avg_score)} />
+                      <div style={favorBar(top2Pct)} />
                     </div>
-                    <div style={{ fontSize: '.65rem', color: '#94a3b8', marginTop: 2 }}>{top2Pct}% notas 4–5 · {d.total_valid} respostas válidas</div>
+                    <div style={{ fontSize: '.65rem', color: '#94a3b8', marginTop: 2 }}>{top2Pct}% favoráveis · {d.total_valid} respostas válidas</div>
                   </div>
-                  <strong style={{ textAlign: 'right', fontSize: '1rem', color: scoreColor(d.avg_score) }}>{d.avg_score}</strong>
+                  <strong style={{ textAlign: 'right', fontSize: '1rem', color: favorColor(top2Pct) }}>{meanLabel(d.avg_score,d.scale_max)}</strong>
                 </div>
               );
             })}
@@ -839,47 +841,32 @@ function ResultadosCPA({ institutionId, campIndicators }: { institutionId: strin
             {results.questions.filter((q: any) => q.question_type === 'likert').map((q: any) => {
               const top2Pct = q.valid_count > 0 ? Math.round(100 * q.top2_count / q.valid_count) : 0;
               return (
-                <div key={q.question_id} style={{ padding: '8px 12px', borderRadius: 8, background: q.avg_score && q.avg_score < 3 ? '#fef2f2' : '#f8fafc', border: '1px solid #e2e8f0' }}>
+                <div key={q.question_id} style={{ padding: '8px 12px', borderRadius: 8, background: !q.suppressed && top2Pct < 50 ? '#fef2f2' : '#f8fafc', border: '1px solid #e2e8f0' }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, marginBottom: 4 }}>
                     <div style={{ flex: 1 }}>
                       <span style={{ fontSize: '.65rem', color: '#2563eb', marginRight: 6 }}>{q.stable_code}</span>
                       <span style={{ fontSize: '.8rem' }}>{q.question_text}</span>
                     </div>
-                    <strong style={{ fontSize: '1rem', color: scoreColor(q.avg_score || 0), flexShrink: 0 }}>{q.avg_score || '—'}</strong>
+                    <strong style={{ fontSize: '1rem', color: q.suppressed ? '#64748b' : favorColor(top2Pct), flexShrink: 0 }}>{meanLabel(q.avg_score,q.scale_max)}</strong>
                   </div>
-                  <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-                    <div style={{ flex: 1, height: 8, background: '#e2e8f0', borderRadius: 4, overflow: 'hidden' }}>
-                      <div style={{ ...scoreBar(q.avg_score || 0), height: 8 }} />
+                  {q.suppressed ? <div className="alumni-hint">Resultado suprimido: menos de 5 respostas válidas.</div> : <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                    <div style={{ flex: 1, height: 8, background: '#e2e8f0', borderRadius: 4, overflow: 'hidden', minWidth: 70 }}>
+                      <div style={{ ...favorBar(top2Pct), height: 8 }} />
                     </div>
-                    <div style={{ fontSize: '.6rem', color: '#94a3b8', whiteSpace: 'nowrap' }}>{q.valid_count}r · {top2Pct}% top · {q.na_count}NA · {q.dk_count}NS</div>
-                  </div>
+                    <div style={{ fontSize: '.7rem', color: '#475569' }}>{q.valid_count} válidas · {top2Pct}% favoráveis · {q.criticality_pct ?? '—'}% críticas · {q.na_count} NA · {q.dk_count} NS</div>
+                  </div>}
                 </div>
               );
             })}
           </div>
         )}
 
-        {/* RESPOSTAS ABERTAS */}
-        {viewMode === 'open' && results.questions && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-            {results.questions.filter((q: any) => q.question_type === 'text' && q.open_answers && q.open_answers.length > 0).map((q: any) => (
-              <div key={q.question_id} style={{ padding: 14, borderRadius: 10, background: '#f8fafc', border: '1px solid #e2e8f0' }}>
-                <strong style={{ fontSize: '.85rem' }}>{q.question_text}</strong>
-                <div style={{ marginTop: 8, display: 'flex', flexDirection: 'column', gap: 4 }}>
-                  {q.open_answers.filter((a: string | null) => a).map((a: string, i: number) => (
-                    <div key={i} style={{ padding: '6px 10px', borderRadius: 6, background: '#fff', border: '1px solid #e2e8f0', fontSize: '.8rem', color: '#475569' }}>"{a}"</div>
-                  ))}
-                </div>
-                <div style={{ fontSize: '.7rem', color: '#94a3b8', marginTop: 4 }}>{q.open_answers.filter((a: string | null) => a).length} resposta(s)</div>
-              </div>
-            ))}
-            {results.questions.filter((q: any) => q.question_type === 'text' && q.open_answers && q.open_answers.length > 0).length === 0 && <EmptyState msg="Nenhuma resposta aberta recebida." />}
-          </div>
-        )}
+        {/* RESPOSTAS ABERTAS: fluxo confidencial separado da análise agregada */}
+        {viewMode === 'open' && <EmptyState msg="Comentários brutos não são exibidos no BI. A CPA deve tratar e consolidar os temas em ambiente autorizado antes de qualquer devolutiva." />}
 
         {/* Legenda */}
         <div style={{ marginTop: 16, padding: 12, background: '#f5f3ff', borderRadius: 10, fontSize: '.75rem', color: '#475569' }}>
-          <strong>Escala:</strong> 🟢 ≥ 4,0 (bom/ótimo) · 🟡 3,0–3,9 (regular) · 🔴 &lt; 3,0 (atenção). "Não sei" e "Não se aplica" não integram a média. Denominadores e exclusões registrados por pergunta.
+          <strong>Favorabilidade:</strong> duas categorias superiores da escala (4–5 ou 5–6). Faixas gerenciais propostas: ≥80% fortaleza; 65% a menos de 80% adequado; 50% a menos de 65% atenção; abaixo de 50% intervenção. NS e NA não integram a média. Médias de escalas diferentes não são combinadas.
         </div>
       </>)}
 
