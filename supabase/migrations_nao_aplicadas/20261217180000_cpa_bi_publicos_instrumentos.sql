@@ -19,10 +19,7 @@ BEGIN
   SELECT * INTO c FROM public.vertice_cpa_campaigns WHERE id = p_campaign;
   IF NOT FOUND THEN RETURN jsonb_build_object('error','not_found'); END IF;
   IF current_setting('role',true) IS DISTINCT FROM 'service_role' AND (
-    auth.uid() IS NULL OR NOT (
-      COALESCE(vertice_private.can_read_institution(c.institution_id),false)
-      OR EXISTS (SELECT 1 FROM public.vertice_admins a WHERE a.user_id=auth.uid())
-    )
+    auth.uid() IS NULL OR NOT COALESCE(vertice_private.can_read_institution(c.institution_id),false)
   ) THEN RETURN jsonb_build_object('error','not_found'); END IF;
   IF c.status='cancelada' THEN RETURN jsonb_build_object('error','not_found'); END IF;
 
