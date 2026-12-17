@@ -568,11 +568,11 @@
       "status": "Em revisão",
       "acceptance": "Sem aceite registrado nesta central",
       "level": "Evidência pendente",
-      "summary": "Etapa 1: hospedagem versionada de matrizes por curso, importação de grades em Word com pré-visualização e curadoria, publicação imutável. Confronto com históricos em PDF é a etapa 2.",
+      "summary": "Etapa 1: hospedagem versionada de matrizes por curso, importação de grades em Word com pré-visualização e curadoria, publicação imutável. Etapa 3a: ajuste de matrizes por equivalências entre matrizes hospedadas, com casamento lógico automático auditado, divergências como pendência de validação e conjunto versionado. Confronto com históricos em PDF é a etapa 2.",
       "version": "A confirmar",
       "sha": "",
       "release": "Sem publicação registrada nesta central.",
-      "test": "Parser e validações com testes automatizados; fluxo real pendente.",
+      "test": "Parser/validações e motor de candidatos de equivalências com testes automatizados; fluxo real pendente.",
       "testScope": "Testes locais não comprovam importação, publicação nem isolamento em produção.",
       "real": "Nenhuma matriz real importada ou publicada por este módulo ainda.",
       "ownerArea": "Coordenação · Secretaria Acadêmica",
@@ -584,11 +584,15 @@
         ],
         [
           "Históricos em PDF",
-          "Etapa 2: leitura assistida e confronto, ainda não implementado"
+          "Etapa 2: leitura assistida, trajetória e confronto, ainda não implementado"
+        ],
+        [
+          "Equivalências entre matrizes",
+          "Etapa 3a: conjunto versionado com decisão fundamentada, sem deferimento automático"
         ],
         [
           "Banco de Equivalências",
-          "Precedentes entram na etapa de equivalências, sem deferimento automático"
+          "Precedentes e acervo entram na etapa 3b, sem deferimento automático"
         ]
       ],
       "risks": [
@@ -604,15 +608,16 @@
         ]
       ],
       "pending": [
-        "Aplicar a migração manualmente após o merge e registrar a versão.",
+        "Aplicar as migrações manualmente após cada merge e registrar a versão.",
         "Importar as grades reais, publicar o Direito e conferir a CH total na tela.",
+        "Confrontar matrizes hospedadas em rascunho (candidatas/simulação) e publicar um conjunto após publicar as matrizes.",
         "Conferir perfis e isolamento entre cursos com usuários reais."
       ],
       "decisions": [
         "Definir rótulo e vigência de cada matriz publicada.",
         "Designar responsável institucional pelo aceite."
       ],
-      "next": "Importar o Word das grades, curar e publicar a matriz do Direito com conferência da Secretaria.",
+      "next": "Importar o Word das grades, curar e publicar a matriz do Direito; confrontar matrizes em rascunho para validar candidatos de equivalência.",
       "flows": [
         [
           "Coordenação",
@@ -627,6 +632,16 @@
         [
           "Coordenação/NDE",
           "Abrir nova versão para corrigir matriz publicada",
+          "Pendente em produção"
+        ],
+        [
+          "Coordenação/NDE",
+          "Confrontar matriz origem × destino → decidir com fundamento → salvar conjunto",
+          "Pendente em produção"
+        ],
+        [
+          "Gestão",
+          "Publicar conjunto de equivalências entre matrizes publicadas",
           "Pendente em produção"
         ]
       ]
