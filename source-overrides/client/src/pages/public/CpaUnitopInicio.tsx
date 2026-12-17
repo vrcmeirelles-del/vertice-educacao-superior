@@ -74,10 +74,10 @@ export default function CpaUnitopInicio() {
       .cpa-unitop-home{background:#f6f8f7;color:#183629;min-height:100vh;font-family:system-ui,sans-serif;line-height:1.55}
       .cpa-unitop-home *{box-sizing:border-box}
       .cpa-unitop-home .shell{width:min(1120px,calc(100% - 40px));margin:0 auto}
-      .cpa-unitop-home .mast{background:white;border-bottom:1px solid #d9e2db;padding:12px 0}
+      .cpa-unitop-home .mast{background:white;border-bottom:1px solid #d9e2db;padding:16px 0}
       .cpa-unitop-home .mast .shell{display:flex;align-items:center;justify-content:space-between;gap:20px}
-      .cpa-unitop-home .brand{display:flex;align-items:center;gap:12px;font-weight:700;font-size:14px}
-      .cpa-unitop-home .brand img{width:150px;height:60px;object-fit:contain}
+      .cpa-unitop-home .brand{display:flex;align-items:center;gap:16px;font-weight:700;font-size:14px;min-width:0}
+      .cpa-unitop-home .brand img{display:block;width:210px;height:auto;max-width:100%}
       .cpa-unitop-home .hero{background:#104d35;color:white;padding:64px 0 56px;border-bottom:7px solid #d92c31}
       .cpa-unitop-home .hero h1{font-size:clamp(2rem,5vw,3.4rem);line-height:1.12;letter-spacing:-.045em;margin:12px 0 18px;color:white;max-width:800px}
       .cpa-unitop-home .hero p{font-size:1.12rem;max-width:730px;color:#edf8f0;margin:0 0 24px}
@@ -103,9 +103,9 @@ export default function CpaUnitopInicio() {
       .cpa-unitop-home button{font:inherit;color:#185435;border:1px solid #9ab4a1;border-radius:8px;padding:8px 12px;background:white;cursor:pointer}
       .cpa-unitop-home a:focus-visible,.cpa-unitop-home button:focus-visible{outline:3px solid #d52e35;outline-offset:4px}
       .cpa-unitop-home footer{background:#e4ede6;padding:24px 0;color:#274735;font-size:.92rem}
-      @media(max-width:680px){.cpa-unitop-home .shell{width:calc(100% - 28px)}.cpa-unitop-home .intro{grid-template-columns:1fr}.cpa-unitop-home .hero{padding:36px 0}.cpa-unitop-home .brand{gap:2px}.cpa-unitop-home .brand img{width:116px;height:52px}.cpa-unitop-home .mast .shell{gap:8px}.cpa-unitop-home .mast a{font-size:.85rem}.cpa-unitop-home .hero a{margin-left:0;display:block}.cpa-unitop-home .panel,.cpa-unitop-home .questionnaire{padding:18px}}
+      @media(max-width:680px){.cpa-unitop-home .shell{width:calc(100% - 28px)}.cpa-unitop-home .intro{grid-template-columns:1fr}.cpa-unitop-home .hero{padding:36px 0}.cpa-unitop-home .brand{gap:10px}.cpa-unitop-home .brand img{width:145px}.cpa-unitop-home .mast .shell{gap:10px;flex-wrap:wrap}.cpa-unitop-home .mast a{font-size:.85rem}.cpa-unitop-home .hero a{margin-left:0;display:block}.cpa-unitop-home .panel,.cpa-unitop-home .questionnaire{padding:18px}}
     `}</style>
-    <header className="mast"><div className="shell"><div className="brand"><img src={logo} alt="Logotipo oficial do Centro Universitário UNITOP"/><span>Comissão Própria de Avaliação<br/>CPA UNITOP</span></div><a href="#formularios" style={{color:'#135638',fontWeight:700}}>Questionários ↓</a></div></header>
+    <header className="mast"><div className="shell"><div className="brand"><img src={logo} width={300} height={120} alt="Centro Universitário UNITOP"/><span>Comissão Própria de Avaliação<br/>CPA UNITOP</span></div><a href="#formularios" style={{color:'#135638',fontWeight:700}}>Questionários ↓</a></div></header>
     <section className="hero"><div className="shell"><p className="overline" style={{fontSize:'.8rem',margin:0}}>Ciclo de autoavaliação • 2026/2</p><h1>A sua participação transforma a UNITOP.</h1><p>Avalie a sua experiência e ajude a identificar prioridades para melhorar a qualidade do ensino, a acessibilidade, os serviços e a vida acadêmica.</p><span className="deadline">Prazo de participação: 29/12/2026, às 23h59 (Palmas)</span><a href="#formularios">Escolher meu questionário →</a></div></section>
     <div className="shell">
       <section className="section intro" aria-label="Informações e instruções">
