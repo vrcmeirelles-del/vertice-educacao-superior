@@ -59,7 +59,7 @@ const profiles = [
     "purpose": "A Comissão Própria de Avaliação (CPA) ouve os estudantes para identificar o que funciona bem e o que precisa melhorar no ensino, na aprendizagem e na vida acadêmica.",
     "impact": "As contribuições orientam prioridades dos cursos, da infraestrutura, dos serviços de apoio e das ações de inclusão e permanência.",
     "access": "Tenha sua matrícula acadêmica em mãos e selecione seu curso. Não é necessário informar CPF para acessar os instrumentos discentes.",
-    "selection": "Responda à avaliação de Curso e Instituição. Se você estuda na modalidade EaD ou semipresencial, responda também ao instrumento específico. Responda à avaliação da docência quando estiver disponível.",
+    "selection": "Responda à avaliação de Curso e Instituição. Se você estuda na modalidade EaD ou semipresencial, responda também ao instrumento específico. Na avaliação da docência, selecione sua turma e responda por disciplina e professor.",
     "help": "Em caso de dúvida ou dificuldade de acesso, procure sua coordenação ou a CPA."
   },
   {
@@ -70,7 +70,7 @@ const profiles = [
     "intro": "Professor(a), sua experiência em sala de aula e na gestão acadêmica é essencial para aprimorar as condições de ensino, o apoio institucional, a inclusão e a formação dos nossos estudantes.",
     "purpose": "A Comissão Própria de Avaliação (CPA) ouve o corpo docente para compreender as condições de trabalho pedagógico, a gestão acadêmica e as oportunidades de desenvolvimento profissional.",
     "impact": "As contribuições orientam ações de formação docente, apoio pedagógico, acessibilidade curricular e aperfeiçoamento da gestão acadêmica.",
-    "access": "Informe sua matrícula funcional ou código docente, conforme solicitado na tela de acesso.",
+    "access": "Informe o e-mail cadastrado na UNITOP, conforme solicitado na tela de acesso.",
     "selection": "Responda aos dois instrumentos: Coordenação e Instituição e Autoavaliação Docente. Considere sua experiência no semestre 2026/2.",
     "help": "Em caso de dúvida ou dificuldade de acesso, procure a CPA ou a coordenação do seu curso."
   },

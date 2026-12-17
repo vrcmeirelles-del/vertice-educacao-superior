@@ -7,6 +7,7 @@ const box: React.CSSProperties = { padding: 16, borderRadius: 10, background: '#
 const btn: React.CSSProperties = { padding: '10px 20px', borderRadius: 8, border: 'none', fontWeight: 700, cursor: 'pointer', fontSize: '.9rem' };
 
 interface Question { id: string; stable_code: string; sort_order: number; question_text: string; question_type: string; scale_config: any; required: boolean; sinaes_axis?: string; sinaes_dimension?: string; }
+interface TeacherTarget { id:string; turma:string; periodo:string; disciplina:string; docente:string; completed:boolean; }
 interface Campaign { id: string; title: string; target_audience: string; status: string; opens_at: string; closes_at: string; instrument_id: string; institution_id: string; }
 
 export default function CpaAvaliacao() {
@@ -20,8 +21,11 @@ function CpaQuestionario() {
   const campaignId = params.get('campanha') || '';
 
   const [accessMode, setAccessMode] = useState<'student' | 'person' | 'legacy' | null>(null);
-  const [identifierType,setIdentifierType] = useState<'employee_id'|'cpf'|'invite_code'>('employee_id');
+  const [identifierType,setIdentifierType] = useState<'employee_id'|'cpf'|'invite_code'|'email'>('employee_id');
   const [accessTitle, setAccessTitle] = useState('');
+  const [teacherTargets,setTeacherTargets] = useState<TeacherTarget[] | null>(null);
+  const [teacherTurma,setTeacherTurma] = useState('');
+  const [teacherTarget,setTeacherTarget] = useState<TeacherTarget | null>(null);
   const [enrollment, setEnrollment] = useState('');
   const [course, setCourse] = useState('');
   const [courseOptions, setCourseOptions] = useState<string[]>([]);
@@ -52,7 +56,7 @@ function CpaQuestionario() {
           setAccessTitle(intro.data.title || 'Autoavaliação institucional'); setLoading(false); return;
         }
         if (intro.data.mode === 'person') {
-          if (!['employee_id','cpf','invite_code'].includes(intro.data.identifier_type)) throw new Error('unavailable');
+          if (!['employee_id','cpf','invite_code','email'].includes(intro.data.identifier_type)) throw new Error('unavailable');
           setIdentifierType(intro.data.identifier_type); setAccessMode('person');
           setAccessTitle(intro.data.title || 'Autoavaliação institucional'); setLoading(false); return;
         }
@@ -94,6 +98,7 @@ function CpaQuestionario() {
       }
       setCpaSession(data.session); setCampaign(data.campaign); setQuestions(data.questions);
       setInstName(data.institution_name || ''); setPage(0);
+      if(Array.isArray(data.teacher_targets)){setTeacherTargets(data.teacher_targets);const turmaList=[...new Set<string>(data.teacher_targets.map((t:TeacherTarget)=>t.turma))];setTeacherTurma(turmaList.length===1?turmaList[0]:'');}
     } catch {
       setError('Não foi possível validar seu acesso. Tente novamente mais tarde ou consulte a CPA.');
     } finally {
@@ -116,7 +121,7 @@ function CpaQuestionario() {
   };
 
   const handleSubmit = async () => {
-    if (!campaign || questions.length === 0) return;
+    if (saving || !campaign || questions.length === 0 || (teacherTargets && !teacherTarget)) return;
     // Check required
     const unanswered = questions.filter(q => q.required && !answers[q.id]?.value && !answers[q.id]?.text && !answers[q.id]?.is_na && !answers[q.id]?.is_dk);
     if (unanswered.length > 0) {
@@ -138,11 +143,12 @@ function CpaQuestionario() {
           }] : [];
         });
         const result = await supabase.functions.invoke('vertice-student-portal', {
-          body: { action: 'cpa_submit', campaign_id: campaign.id, session: cpaSession, answers: payload }
+          body: { action: 'cpa_submit', campaign_id: campaign.id, session: cpaSession, answers: payload, ...(teacherTarget ? { target_id:teacherTarget.id } : {}) }
         });
         if (result.error || !result.data?.ok) {
           setError('Não foi possível concluir o envio. Confira as respostas e tente novamente; se o acesso expirou, reabra a avaliação.'); return;
         }
+        if(teacherTarget && teacherTargets && !result.data.all_done){setTeacherTargets(teacherTargets.filter(t=>t.turma===teacherTarget.turma).map(t=>t.id===teacherTarget.id?{...t,completed:true}:t));setTeacherTurma(teacherTarget.turma);setTeacherTarget(null);setAnswers({});setPage(0);return;}
         setCpaSession(''); setAnswers({}); setSubmitted(true); return;
       }
       if (accessMode !== 'legacy') return;
@@ -196,8 +202,8 @@ function CpaQuestionario() {
         <h1 style={{ fontSize: '1.25rem', color: '#0f172a', margin: '0 0 8px' }}>CPA 360° · {accessMode === 'student' ? 'Acesso do estudante' : 'Acesso do participante'}</h1>
         <p style={{ color: '#475569', marginBottom: 20 }}>{accessTitle}</p>
         <form onSubmit={e => { e.preventDefault(); if (!saving) void validateStudent(); }} style={{ display: 'grid', gap: 14 }}>
-          <label style={{ display: 'grid', gap: 6, fontWeight: 600 }}>{accessMode === 'student' ? 'Matrícula' : identifierType === 'cpf' ? 'CPF' : identifierType === 'invite_code' ? 'Código individual de convite' : 'Matrícula funcional ou código docente'}
-            <input required value={enrollment} onChange={e => setEnrollment(e.target.value)} autoComplete="off" maxLength={60}
+          <label style={{ display: 'grid', gap: 6, fontWeight: 600 }}>{accessMode === 'student' ? 'Matrícula' : identifierType === 'email' ? 'E-mail cadastrado' : identifierType === 'cpf' ? 'CPF' : identifierType === 'invite_code' ? 'Código individual de convite' : 'Matrícula funcional ou código docente'}
+            <input required value={enrollment} onChange={e => setEnrollment(e.target.value)} type={identifierType==='email' ? 'email' : 'text'} autoComplete={identifierType==='email' ? 'email' : 'off'} maxLength={identifierType==='email' ? 254 : 60}
               style={{ width: '100%', padding: 12, border: '1px solid #cbd5e1', borderRadius: 8, fontSize: '1rem', boxSizing: 'border-box' }} />
           </label>
           {accessMode === 'student' && <label style={{ display: 'grid', gap: 6, fontWeight: 600 }}>Curso
@@ -226,6 +232,23 @@ function CpaQuestionario() {
   );
 
   if (!campaign) return null;
+  if (teacherTargets && !teacherTarget) {
+    const turmas=[...new Set(teacherTargets.map(t=>t.turma))].sort((a,b)=>a.localeCompare(b,'pt-BR'));
+    const selected=teacherTargets.filter(t=>t.turma===teacherTurma);
+    return <main style={{maxWidth:740,margin:'24px auto',padding:16,fontFamily:'system-ui,sans-serif'}}>
+      <h1 style={{fontSize:'1.45rem',color:'#104d35'}}>Avaliação da Docência — UNITOP</h1>
+      <p>Selecione a turma que você frequentou em 2026/2. Após o primeiro envio, a turma ficará vinculada à sua participação nesta avaliação.</p>
+      <label style={{display:'grid',gap:8,fontWeight:600}}>Turma
+        <select value={teacherTurma} onChange={e=>setTeacherTurma(e.target.value)} disabled={turmas.length===1 || teacherTargets.some(t=>t.completed)} style={{padding:12,border:'1px solid #cbd5e1',borderRadius:8,fontSize:'1rem'}}>
+          <option value="">Selecione sua turma</option>{turmas.map(t=><option key={t} value={t}>{t}</option>)}
+        </select>
+      </label>
+      {teacherTurma && <><p>{selected.filter(t=>t.completed).length} de {selected.length} avaliações concluídas. Responda a cada disciplina e professor listados.</p>
+        <div style={{display:'grid',gap:12}}>{selected.map(t=><article key={t.id} style={box}><h2 style={{fontSize:'1rem',margin:'0 0 6px'}}>{t.disciplina}</h2><p style={{margin:'0 0 12px'}}>{t.docente} · {t.periodo}</p>
+          {t.completed?<strong style={{color:'#166534'}}>Avaliação concluída</strong>:<button type="button" style={{...btn,background:'#104d35',color:'#fff'}} onClick={()=>{setTeacherTarget(t);setAnswers({});setPage(0);setError('');}}>Avaliar disciplina</button>}</article>)}</div></>}
+      <p style={{fontSize:'.85rem',color:'#475569'}}>As respostas não incluem matrícula nem identificador de acesso. Avalie apenas disciplinas e docentes que você conhece.</p>
+    </main>;
+  }
 
   const AUDIENCES: Record<string,string> = { estudante:'Estudante', docente:'Docente', tecnico:'Técnico-Administrativo', sociedade:'Sociedade Civil', egresso:'Egresso', gestao:'Gestão' };
 
@@ -236,6 +259,7 @@ function CpaQuestionario() {
         <h1 style={{ fontSize: '1.3rem', fontWeight: 800, color: '#0f172a', margin: '0 0 4px' }}>VÉRTICE</h1>
         {instName && <p style={{ fontSize: '.85rem', color: '#64748b', margin: '0 0 8px' }}>{instName}</p>}
         <h2 style={{ fontSize: '1.1rem', fontWeight: 700, margin: '0 0 4px' }}>{campaign.title}</h2>
+        {teacherTarget && <div style={{...box,background:'#f0fdf4',marginTop:12,textAlign:'left'}}><strong>{teacherTarget.disciplina}</strong><p style={{margin:'4px 0'}}>Professor(a): {teacherTarget.docente} · Turma: {teacherTarget.turma}</p><button type="button" disabled={saving} style={{...btn,background:'#e2e8f0',color:'#183629'}} onClick={()=>{setTeacherTarget(null);setAnswers({});setPage(0);setError('');}}>Voltar às disciplinas (descarta respostas não enviadas)</button></div>}
         <p style={{ fontSize: '.8rem', color: '#64748b' }}>{AUDIENCES[campaign.target_audience] || campaign.target_audience} · {questions.length} perguntas · Respostas confidenciais</p>
       </div>
 
