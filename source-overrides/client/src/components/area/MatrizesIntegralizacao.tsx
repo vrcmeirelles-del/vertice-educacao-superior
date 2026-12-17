@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { isFullAccess, type Role } from '@/lib/area';
 import {
   matrixHoursSum,
   normalizeName,
+  planComplementaryAdjustment,
   validateMatrixDraft,
   type ComponentKind,
   type MatrixComponentInput,
@@ -100,6 +101,13 @@ const MAT360_CSS = `
 .mat360 .m-period h5{margin:0 0 8px;font-size:15px;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap}
 .mat360 .m-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin:12px 0}
 .mat360 .m-empty{background:var(--m-bg);border:1px dashed #b6c2d6;border-radius:12px;padding:20px;text-align:center;color:var(--m-soft)}
+.mat360 .m-overlay{position:fixed;inset:0;background:rgba(15,23,42,.55);display:flex;align-items:center;justify-content:center;padding:16px;z-index:60}
+.mat360 .m-dialog{background:#fff;border-radius:16px;max-width:560px;width:100%;max-height:90vh;overflow:auto;padding:20px;box-shadow:0 20px 50px rgba(15,23,42,.35)}
+.mat360 .m-dialog h4{font-size:18px;margin-bottom:8px}
+.mat360 .m-dialog textarea{font:inherit;color:var(--m-ink);background:#fff;border:1px solid #b6c2d6;border-radius:8px;padding:8px 10px;width:100%;box-sizing:border-box}
+.mat360 .m-dialog .m-actions{margin-top:16px;justify-content:flex-end}
+.mat360 .m-kv{display:grid;grid-template-columns:1fr auto;gap:4px 16px;background:var(--m-bg);border:1px solid var(--m-line);border-radius:12px;padding:12px 14px;margin:12px 0}
+.mat360 .m-kv dt{color:var(--m-soft)} .mat360 .m-kv dd{margin:0;font-weight:700;text-align:right}
 @media (max-width:640px){.mat360{font-size:14.5px}.mat360 h2{font-size:20px}.mat360 .m-nums{text-align:left}.mat360 .m-actions{margin-left:0;width:100%}.mat360 .m-actions .m-btn{flex:1}.mat360 td,.mat360 th{padding:8px}}
 `;
 
@@ -146,6 +154,7 @@ export default function MatrizesIntegralizacao({
   const [importError, setImportError] = useState('');
   const [detail, setDetail] = useState<MatrixDetail | null>(null);
   const [areaInterna, setAreaInterna] = useState<'matrizes' | 'equivalencias'>('matrizes');
+  const [confirming, setConfirming] = useState<ConfirmState | null>(null);
 
   const reload = useCallback(async () => {
     setLoadError('');
@@ -222,6 +231,18 @@ export default function MatrizesIntegralizacao({
       setLoadError(e instanceof Error ? e.message : 'Operação recusada.');
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function openPublishConfirm(m: MatrixSummary, opener: HTMLElement) {
+    setConfirming({ kind: 'publish', matrix: m, opener, detail: null, loadError: '' });
+    try {
+      const loaded = await getMatrix(institutionId, m.id);
+      setConfirming(prev => (prev?.kind === 'publish' && prev.matrix.id === m.id
+        ? { ...prev, detail: loaded } : prev));
+    } catch (e) {
+      setConfirming(prev => (prev?.kind === 'publish' && prev.matrix.id === m.id
+        ? { ...prev, loadError: e instanceof Error ? e.message : 'Não foi possível conferir a matriz.' } : prev));
     }
   }
 
@@ -336,13 +357,8 @@ export default function MatrizesIntegralizacao({
                   return `Matriz ${m.label} v${m.version} aberta para conferência.`;
                 })}>Conferir</button>
                 {canWrite && m.status === 'draft' && (
-                  <button type="button" className="m-btn primary" disabled={busy} onClick={() => {
-                    if (!window.confirm(`Publicar ${m.label} v${m.version} (${m.componentCount} componentes, ${m.hoursSum}h)? Matriz publicada é imutável; correção abre nova versão.`)) return;
-                    void run(async () => {
-                      const r = await publishMatrix(institutionId, m.id);
-                      return `Publicada: ${m.label} v${r.version}, ${r.componentCount} componentes, ${r.hoursSum}h.`;
-                    });
-                  }}>Publicar</button>
+                  <button type="button" className="m-btn primary" disabled={busy}
+                    onClick={e => void openPublishConfirm(m, e.currentTarget)}>Publicar</button>
                 )}
                 {canWrite && m.status !== 'draft' && (
                   <button type="button" className="m-btn" disabled={busy} onClick={() => void run(async () => {
@@ -351,13 +367,8 @@ export default function MatrizesIntegralizacao({
                   })}>Nova versão</button>
                 )}
                 {canWrite && m.status !== 'archived' && (
-                  <button type="button" className="m-btn ghost" disabled={busy} onClick={() => {
-                    if (!window.confirm(`Arquivar ${m.label} v${m.version}? O conteúdo é preservado.`)) return;
-                    void run(async () => {
-                      await archiveMatrix(institutionId, m.id);
-                      return `Arquivada: ${m.label} v${m.version}.`;
-                    });
-                  }}>Arquivar</button>
+                  <button type="button" className="m-btn ghost" disabled={busy}
+                    onClick={e => setConfirming({ kind: 'archive', matrix: m, opener: e.currentTarget })}>Arquivar</button>
                 )}
               </div>
             </article>
@@ -416,7 +427,165 @@ export default function MatrizesIntegralizacao({
       )}
       </>
       )}
+      {confirming && (
+        <ConfirmDialog
+          state={confirming}
+          busy={busy}
+          onClose={() => setConfirming(null)}
+          onArchive={async () => {
+            const m = confirming.matrix;
+            await run(async () => {
+              await archiveMatrix(institutionId, m.id);
+              return `Arquivada: ${m.label} v${m.version}.`;
+            });
+            setConfirming(null);
+          }}
+          onPublish={async (options) => {
+            const m = confirming.matrix;
+            setBusy(true);
+            try {
+              const r = await publishMatrix(institutionId, m.id, options);
+              setNotice(r.adjustment
+                ? `Publicada com ajuste nas Atividades Complementares (${r.adjustment.acHoursBefore}h → ${r.adjustment.acHoursAfter}h): ${m.label} v${r.version}, ${r.componentCount} componentes, ${r.hoursSum}h.`
+                : `Publicada: ${m.label} v${r.version}, ${r.componentCount} componentes, ${r.hoursSum}h.`);
+              setConfirming(null);
+              await reload();
+              return '';
+            } catch (e) {
+              return e instanceof Error ? e.message : 'Publicação recusada.';
+            } finally {
+              setBusy(false);
+            }
+          }}
+        />
+      )}
     </section>
+  );
+}
+
+type ConfirmState =
+  | { kind: 'archive'; matrix: MatrixSummary; opener: HTMLElement }
+  | { kind: 'publish'; matrix: MatrixSummary; opener: HTMLElement; detail: MatrixDetail | null; loadError: string };
+
+/**
+ * Confirmação em modal próprio acessível. Diálogo nativo (confirm/prompt) é
+ * cancelado automaticamente por automação e some sem deixar rastro — foi o
+ * que travou o Publicar em produção. Aqui o erro fica visível no modal.
+ */
+function ConfirmDialog({ state, busy, onClose, onArchive, onPublish }: {
+  state: ConfirmState;
+  busy: boolean;
+  onClose: () => void;
+  onArchive: () => Promise<void>;
+  onPublish: (options: { adjustComplementary?: boolean; justification?: string; totalHoursDeclared?: number }) => Promise<string>;
+}) {
+  const m = state.matrix;
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const cancelRef = useRef<HTMLButtonElement>(null);
+  const [justification, setJustification] = useState(
+    'Divergência atribuída às Atividades Complementares conforme validação da coordenação.');
+  const [declaredInput, setDeclaredInput] = useState('');
+  const [error, setError] = useState('');
+
+  const detail = state.kind === 'publish' ? state.detail : null;
+  const declared = m.totalHoursDeclared ?? (declaredInput ? Number(declaredInput) : null);
+  const plan = detail ? planComplementaryAdjustment(detail.components, declared) : null;
+  const blocked = state.kind === 'publish' && (!plan || plan.status === 'bloqueado' || plan.status === 'sem-declarada');
+  const needsJustification = plan?.status === 'ajustavel';
+
+  useEffect(() => {
+    cancelRef.current?.focus();
+    const opener = state.opener;
+    return () => { opener.focus?.(); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  function onKeyDown(e: React.KeyboardEvent) {
+    if (e.key === 'Escape' && !busy) { e.stopPropagation(); onClose(); return; }
+    if (e.key !== 'Tab' || !dialogRef.current) return;
+    const focusable = [...dialogRef.current.querySelectorAll<HTMLElement>(
+      'button:not(:disabled), input:not(:disabled), textarea:not(:disabled), select:not(:disabled)')];
+    if (focusable.length === 0) return;
+    const first = focusable[0];
+    const last = focusable[focusable.length - 1];
+    if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+  }
+
+  async function confirm() {
+    setError('');
+    if (state.kind === 'archive') { await onArchive(); return; }
+    if (!plan || blocked) return;
+    const message = await onPublish({
+      adjustComplementary: needsJustification,
+      justification: needsJustification ? justification.trim() : undefined,
+      totalHoursDeclared: m.totalHoursDeclared ? undefined : Number(declaredInput),
+    });
+    if (message) setError(message);
+  }
+
+  return (
+    <div className="m-overlay" onMouseDown={e => { if (e.target === e.currentTarget && !busy) onClose(); }}>
+      <div ref={dialogRef} className="m-dialog" role="dialog" aria-modal="true"
+        aria-labelledby="mat360-confirm-title" onKeyDown={onKeyDown}>
+        <h4 id="mat360-confirm-title">
+          {state.kind === 'archive' ? 'Arquivar matriz' : 'Publicar matriz'}
+        </h4>
+        <p><strong>{m.courseName}</strong> — {m.label} · v{m.version}</p>
+        {state.kind === 'archive' ? (
+          <p className="m-soft">O conteúdo é preservado e a matriz sai do uso corrente. Continuar?</p>
+        ) : state.loadError ? (
+          <p role="alert" className="m-error">{state.loadError}</p>
+        ) : !detail || !plan ? (
+          <p role="status">Conferindo componentes e carga horária…</p>
+        ) : (
+          <>
+            <dl className="m-kv">
+              <dt>Componentes</dt><dd>{detail.components.length}</dd>
+              <dt>CH somada</dt><dd>{plan.hoursSum}h</dd>
+              <dt>CH declarada</dt><dd>{plan.totalHoursDeclared ? `${plan.totalHoursDeclared}h` : 'a informar'}</dd>
+              <dt>Atividades Complementares</dt>
+              <dd>{plan.acComponentCount ? `${plan.acHours}h em ${plan.acComponentCount} componente(s)` : 'sem componente'}</dd>
+              {plan.status === 'ajustavel' && (<>
+                <dt>Ajuste nas AC</dt><dd>{plan.adjustment > 0 ? '+' : ''}{plan.adjustment}h → {plan.newAcHours}h</dd>
+              </>)}
+            </dl>
+            {!m.totalHoursDeclared && (
+              <label className="m-field">CH total declarada do curso (h)
+                <input type="number" min={1} value={declaredInput}
+                  onChange={e => setDeclaredInput(e.target.value)} placeholder="Ex.: 3200" />
+              </label>
+            )}
+            {plan.status === 'bloqueado' || plan.status === 'sem-declarada' ? (
+              <p role="alert" className="m-error">Publicação bloqueada: {plan.reason}</p>
+            ) : (
+              <p className={plan.status === 'ajustavel' ? 'm-warnbox' : 'm-notice'}>{plan.reason}</p>
+            )}
+            {needsJustification && (
+              <label className="m-field">Fundamento da atribuição às Atividades Complementares (auditoria)
+                <textarea rows={3} value={justification}
+                  onChange={e => setJustification(e.target.value)} />
+              </label>
+            )}
+            <p className="m-soft">
+              Matriz publicada é imutável; correção abre nova versão. A publicação
+              {needsJustification ? ' e o ajuste' : ''} ficam registrados em auditoria.
+            </p>
+          </>
+        )}
+        {error && <p role="alert" className="m-error">{error}</p>}
+        <div className="m-actions">
+          <button ref={cancelRef} type="button" className="m-btn" disabled={busy} onClick={onClose}>
+            Cancelar
+          </button>
+          <button type="button" className="m-btn primary"
+            disabled={busy || blocked || (needsJustification && justification.trim().length < 10)}
+            onClick={() => void confirm()}>
+            {busy ? 'Aguarde…' : state.kind === 'archive' ? 'Arquivar' : needsJustification ? 'Ajustar AC e publicar' : 'Publicar'}
+          </button>
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -450,6 +619,22 @@ function MatrixDetailView({ detail, onClose }: { detail: MatrixDetail; onClose: 
         </div>
         <button type="button" className="m-btn" onClick={onClose}>Fechar</button>
       </div>
+      {(detail.auditEvents?.length ?? 0) > 0 && (
+        <div className="m-warnbox">
+          <strong>Auditoria:</strong>
+          <ul>
+            {detail.auditEvents!.map(ev => (
+              <li key={ev.id}>
+                {new Date(ev.createdAt).toLocaleString('pt-BR')} — {ev.action}
+                {ev.action === 'ac_adjustment' && (
+                  <>: Atividades Complementares {String(ev.details.acHoursBefore)}h → {String(ev.details.acHoursAfter)}h
+                  {' '}({String(ev.details.justification ?? '')})</>
+                )}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       {periods.map(([period, components]) => (
         <div key={period} className="m-period">
           <h5><span>{period}º período</span>

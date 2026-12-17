@@ -5,6 +5,7 @@ import {
   normalizeName,
   parseGradesDocxXml,
   parseHours,
+  planComplementaryAdjustment,
   validateMatrixDraft,
   type MatrixComponentInput,
 } from './matrizes-integralizacao';
@@ -216,5 +217,46 @@ describe('validações de curadoria', () => {
     expect(codes).toContain('sem-ch');
     expect(codes).toContain('ch-total-divergente');
     expect(codes).toContain('ch-periodo-divergente');
+  });
+});
+
+describe('validação da divergência nas Atividades Complementares', () => {
+  const comp = (name: string, kind: MatrixComponentInput['kind'], hoursTotal: number, i: number): MatrixComponentInput => ({
+    code: `CMP-${String(i).padStart(3, '0')}`, name, period: 1, kind, hoursTotal,
+    repeatable: kind === 'atividades_complementares', sortOrder: i, prerequisites: [],
+  });
+  it('sem divergência publica sem ajuste', () => {
+    const plan = planComplementaryAdjustment(
+      [comp('Civil', 'obrigatoria', 4020, 1), comp('AC', 'atividades_complementares', 180, 2)], 4200);
+    expect(plan.status).toBe('sem-divergencia');
+    expect(plan.adjustment).toBe(0);
+  });
+  it('ajusta AC existente e cria AC ausente para fechar a declarada', () => {
+    const existing = planComplementaryAdjustment(
+      [comp('Gestão', 'obrigatoria', 2820, 1), comp('AC', 'atividades_complementares', 120, 2)], 3000);
+    expect(existing).toMatchObject({ status: 'ajustavel', adjustment: 60, newAcHours: 180 });
+    const created = planComplementaryAdjustment([comp('Gestão', 'obrigatoria', 1500, 1)], 1600);
+    expect(created).toMatchObject({ status: 'ajustavel', adjustment: 100, acComponentCount: 0, newAcHours: 100 });
+    const reduced = planComplementaryAdjustment(
+      [comp('Gestão', 'obrigatoria', 1500, 1), comp('AC', 'atividades_complementares', 160, 2)], 1600);
+    expect(reduced).toMatchObject({ status: 'ajustavel', adjustment: -60, newAcHours: 100 });
+  });
+  it('bloqueia Estética e Cosmética, Terapia Ocupacional e AC negativa', () => {
+    const estetica = planComplementaryAdjustment(
+      [comp('Prática', 'obrigatoria', 2244, 1), comp('AC', 'atividades_complementares', 102, 2)], 2992);
+    expect(estetica.status).toBe('bloqueado');
+    expect(estetica.reason).toContain('teto de plausibilidade');
+    const terapia = planComplementaryAdjustment(
+      [comp('Anatomia', 'obrigatoria', 0, 1), comp('Fisiologia', 'obrigatoria', 0, 2)], 3254);
+    expect(terapia.status).toBe('bloqueado');
+    expect(terapia.reason).toContain('sem carga horária');
+    const negativa = planComplementaryAdjustment(
+      [comp('Gestão', 'obrigatoria', 3050, 1), comp('AC', 'atividades_complementares', 50, 2)], 3000);
+    expect(negativa.status).toBe('bloqueado');
+    expect(negativa.newAcHours).toBe(-50);
+  });
+  it('sem CH declarada pede a declarada antes de publicar', () => {
+    const plan = planComplementaryAdjustment([comp('Gestão', 'obrigatoria', 1500, 1)], null);
+    expect(plan.status).toBe('sem-declarada');
   });
 });
