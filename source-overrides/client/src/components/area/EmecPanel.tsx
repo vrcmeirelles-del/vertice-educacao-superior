@@ -12,7 +12,9 @@ const incompatibleSnapshot='Consulta e-MEC armazenada em formato incompatível. 
 function readableSnapshot(raw:EmecSnapshot|null,code?:string):{snapshot:EmecSnapshot|null;error:string}{
  if(!raw)return {snapshot:null,error:''};
  try{
-  const body=parseEmec(raw.body,code??raw.body?.emec_code??'');
+  // Institutions without a registered e-MEC code (e.g. demo) fall back to the stored
+  // code, as the summary already did; importing still requires the institution code.
+  const body=parseEmec(raw.body,code||raw.body?.emec_code||'');
   if(body.original_text!==undefined&&typeof body.original_text!=='string')throw new Error('invalid_original_text');
   return {snapshot:{...raw,body},error:''};
  }catch{return {snapshot:null,error:incompatibleSnapshot};}

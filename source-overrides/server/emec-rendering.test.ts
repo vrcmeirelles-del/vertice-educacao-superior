@@ -33,9 +33,9 @@ function summary(raw:unknown=snapshot(),status=''){
  return renderToStaticMarkup(createElement(EmecSummary,{institutionId:institution.id,onOpen:vi.fn(),onReference:vi.fn()}));
 }
 let panelTree:ReactElement;
-function panel(raw:unknown=snapshot(),role='master',pending:unknown=null,latest:unknown=raw){
+function panel(raw:unknown=snapshot(),role='master',pending:unknown=null,latest:unknown=raw,inst:unknown=institution){
  h.states=[[{id:'fixture-version',revision:7,created_at:'2026-01-01T00:00:00Z'}],raw,latest,pending,'all','','','',false,false];h.index=0;
- function Capture(){panelTree=EmecPanel({institution,role:role as any});return panelTree;}
+ function Capture(){panelTree=EmecPanel({institution:inst as any,role:role as any});return panelTree;}
  return renderToStaticMarkup(createElement(Capture));
 }
 function findButton(tree:any,label:string):any{
@@ -83,6 +83,20 @@ describe('e-MEC persisted snapshots are validated before rendering',()=>{
  it('keeps role restrictions when the stored snapshot is incompatible',()=>{
   for(const role of ['equipe','avaliador',''])expect(panel(snapshot({}),role)).not.toContain('Importar nova consulta');
   expect(panel(snapshot({}),'gestor')).toContain('Importar nova consulta');
+ });
+ it('renders a valid snapshot in the full panel when the institution has no registered e-MEC code',()=>{
+  const html=panel(snapshot(),'master',null,snapshot(),{...institution,emec_code:''});
+  expect(html).toContain('2 registros encontrados');
+  expect(html).not.toContain(incompatible);
+ });
+ it('renders the FV-DEMO demonstration payload proposed by the repair migration',()=>{
+  const demo={version:1,emec_code:'FV-DEMO',source_url:'https://emec.mec.gov.br/',consulted_on:'2026-12-17',coverage:'partial',gaps:['Ambiente de demonstração: dados fictícios, sem consulta real ao e-MEC.'],records:[
+   {kind:'institution',key:'FV-DEMO',title:'FV-DEMO — instituição fictícia de demonstração',data:{natureza:'demonstração',observação:'Registro fictício para exercitar a base regulatória; nenhum dado real de instituição.'}},
+  ]};
+  const html=summary(snapshot(demo));
+  expect(html).toContain('Consulta 2026-12-17 · versão 7 · cobertura parcial');
+  expect(html).toContain('0 processos · 0 alertas registrados · 1 lacunas');
+  expect(html).not.toContain(incompatible);
  });
  it('rejects a valid payload for another institution in the full panel',()=>{
   expect(panel(snapshot({...payload(),emec_code:'other'}))).toContain(incompatible);
