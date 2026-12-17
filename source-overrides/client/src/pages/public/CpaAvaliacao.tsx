@@ -1,6 +1,7 @@
 // CpaAvaliacao.tsx — Portal público de resposta CPA
 import { useState, useEffect } from 'react';
 import { supabase } from '@/lib/supabase';
+import CpaUnitopInicio from './CpaUnitopInicio';
 
 const box: React.CSSProperties = { padding: 16, borderRadius: 10, background: '#fff', border: '1px solid #e2e8f0' };
 const btn: React.CSSProperties = { padding: '10px 20px', borderRadius: 8, border: 'none', fontWeight: 700, cursor: 'pointer', fontSize: '.9rem' };
@@ -9,6 +10,12 @@ interface Question { id: string; stable_code: string; sort_order: number; questi
 interface Campaign { id: string; title: string; target_audience: string; status: string; opens_at: string; closes_at: string; instrument_id: string; institution_id: string; }
 
 export default function CpaAvaliacao() {
+  const params = new URLSearchParams(window.location.search);
+  if (!params.has('campanha') && params.get('instituicao')?.toLowerCase() === 'unitop') return <CpaUnitopInicio />;
+  return <CpaQuestionario />;
+}
+
+function CpaQuestionario() {
   const params = new URLSearchParams(window.location.search);
   const campaignId = params.get('campanha') || '';
 
