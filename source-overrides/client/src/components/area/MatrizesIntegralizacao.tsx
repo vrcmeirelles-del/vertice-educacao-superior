@@ -19,6 +19,7 @@ import {
   type MatrixDetail,
   type MatrixSummary,
 } from '@/lib/matrizes-integralizacao-api';
+import EquivalenciasMatrizes from '@/components/area/EquivalenciasMatrizes';
 
 type Course = { id: string; name: string; code?: string | null };
 
@@ -61,6 +62,7 @@ export default function MatrizesIntegralizacao({
   const [imported, setImported] = useState<ImportState | null>(null);
   const [importError, setImportError] = useState('');
   const [detail, setDetail] = useState<MatrixDetail | null>(null);
+  const [areaInterna, setAreaInterna] = useState<'matrizes' | 'equivalencias'>('matrizes');
 
   const reload = useCallback(async () => {
     setLoadError('');
@@ -122,6 +124,25 @@ export default function MatrizesIntegralizacao({
         </p>
       </header>
 
+      <nav aria-label="Áreas do módulo" style={{ display: 'flex', gap: 8, margin: '12px 0' }}>
+        <button type="button" aria-pressed={areaInterna === 'matrizes'}
+          onClick={() => setAreaInterna('matrizes')}>Matrizes</button>
+        <button type="button" aria-pressed={areaInterna === 'equivalencias'}
+          onClick={() => setAreaInterna('equivalencias')}>Equivalências</button>
+      </nav>
+
+      {areaInterna === 'equivalencias' ? (
+        matrices === null && !loadError ? (
+          <p role="status">Carregando matrizes…</p>
+        ) : (
+          <EquivalenciasMatrizes
+            institutionId={institutionId}
+            matrices={matrices ?? []}
+            canWrite={canWrite}
+          />
+        )
+      ) : (
+      <>
       {notice && <p role="status" style={{ background: 'var(--accent-light)', borderRadius: 8, padding: '10px 12px' }}>{notice}</p>}
       {loadError && <p role="alert" style={{ color: '#b91c1c' }}>{loadError}</p>}
 
@@ -248,6 +269,8 @@ export default function MatrizesIntegralizacao({
             />
           )}
         </>
+      )}
+      </>
       )}
     </section>
   );
