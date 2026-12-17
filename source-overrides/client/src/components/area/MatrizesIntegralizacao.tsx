@@ -118,8 +118,7 @@ export default function MatrizesIntegralizacao({
         <h2>🧭 Matrizes e Integralização 360°</h2>
         <p style={{ color: 'var(--ink-soft)' }}>
           Hospedagem das matrizes curriculares oficiais por curso, com importação das grades em Word,
-          curadoria antes de publicar e versão imutável após a publicação. O confronto com históricos
-          dos alunos entra na próxima etapa.
+          curadoria antes de publicar e versão imutável após a publicação.
         </p>
       </header>
 
