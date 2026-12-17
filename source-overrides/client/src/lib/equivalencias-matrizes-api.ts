@@ -53,6 +53,7 @@ export interface EquivalenceItem {
   fundamento: string | null;
   evidenciaRef: string | null;
   conflictNote: string | null;
+  autoRule: string | null;
   matchKind: string | null;
   confidence: number | null;
   decidedAt: string | null;
@@ -90,6 +91,7 @@ export interface EquivalenceItemInput {
   fundamento?: string;
   evidenciaRef?: string;
   conflictNote?: string;
+  autoRule?: string;
   matchKind?: string;
   confidence?: number;
   sources: { sourceComponentId: string; role?: 'principal' | 'complementar' }[];

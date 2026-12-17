@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  batchSample,
-  exactBatch,
+  autoMatchFundamento,
+  logicalMatches,
   generateCandidates,
   hoursOutcome,
   simulateEquivalence,
@@ -17,7 +17,7 @@ const comp = (partial: Partial<EqComponent> & Pick<EqComponent, 'code' | 'name'>
 });
 
 describe('equivalências entre matrizes — motor de candidatos (etapa 3a)', () => {
-  it('matriz idêntica casa 100% exato e o lote cobre todos os destinos', () => {
+  it('matriz idêntica casa 100% lógico, sem revisão humana', () => {
     const matrix = [
       comp({ code: 'CMP-001', name: 'Introdução ao Estudo do Direito', period: 1 }),
       comp({ code: 'CMP-002', name: 'Direito Civil I', period: 2 }),
@@ -25,7 +25,7 @@ describe('equivalências entre matrizes — motor de candidatos (etapa 3a)', () 
     ];
     const { candidates, conflicts } = generateCandidates(matrix, matrix);
     expect(conflicts).toEqual([]);
-    const batch = exactBatch(candidates);
+    const batch = logicalMatches(candidates);
     expect(batch).toHaveLength(3);
     expect(batch.every(c => c.exact && c.confidence >= 0.98)).toBe(true);
   });
@@ -92,7 +92,7 @@ describe('equivalências entre matrizes — motor de candidatos (etapa 3a)', () 
     expect(conflicts.length).toBeGreaterThanOrEqual(2);
   });
 
-  it('N→1 é proposto só para revisão, nunca para lote', () => {
+  it('N→1 é pendência de revisão, nunca casamento automático', () => {
     const source = [
       comp({ code: 'D01', name: 'Filosofia Jurídica', hoursTotal: 30 }),
       comp({ code: 'D02', name: 'Sociologia Jurídica', hoursTotal: 30 }),
@@ -103,15 +103,46 @@ describe('equivalências entre matrizes — motor de candidatos (etapa 3a)', () 
     expect(conjunto).toBeDefined();
     expect(conjunto!.needsReview).toBe(true);
     expect(conjunto!.exact).toBe(false);
-    expect(exactBatch(candidates)).toEqual([]);
+    expect(logicalMatches(candidates)).toEqual([]);
   });
 
-  it('amostra do lote é determinística e limitada', () => {
-    const items = Array.from({ length: 87 }, (_, i) => i);
-    const sample = batchSample(items, 10);
-    expect(sample).toHaveLength(10);
-    expect(sample).toEqual(batchSample(items, 10));
-    expect(batchSample([1, 2], 10)).toEqual([1, 2]);
+  it('regra do Virgilio: nome exato com CH divergente é pendência, não casamento automático', () => {
+    const source = [comp({ code: 'D01', name: 'Ciência Política', hoursTotal: 60 })];
+    const target = [comp({ code: 'CMP-001', name: 'Ciência Política', hoursTotal: 80 })];
+    const { candidates } = generateCandidates(source, target);
+    expect(candidates).toHaveLength(1);
+    expect(candidates[0].exact).toBe(false);
+    expect(candidates[0].needsReview).toBe(true);
+    expect(logicalMatches(candidates)).toEqual([]);
+  });
+
+  it('regra do Virgilio: período incompatível é pendência, não casamento automático', () => {
+    const source = [comp({ code: 'D01', name: 'Direito Civil I', period: 2 })];
+    const target = [comp({ code: 'CMP-001', name: 'Direito Civil I', period: 6 })];
+    const { candidates } = generateCandidates(source, target);
+    expect(candidates[0].exact).toBe(false);
+    expect(logicalMatches(candidates)).toEqual([]);
+  });
+
+  it('regra do Virgilio: ambiguidade de casamento exato vira pendência', () => {
+    const source = [
+      comp({ code: 'D01', name: 'Projeto Integrador', period: 1, repeatable: true }),
+      comp({ code: 'D02', name: 'Projeto Integrador', period: 1, repeatable: true }),
+    ];
+    const target = [comp({ code: 'CMP-001', name: 'Projeto Integrador', period: 1, repeatable: true })];
+    const { candidates } = generateCandidates(source, target);
+    expect(candidates.length).toBeGreaterThan(0);
+    expect(candidates.every(c => !c.exact && c.needsReview)).toBe(true);
+    expect(logicalMatches(candidates)).toEqual([]);
+  });
+
+  it('casamento lógico carrega a regra para auditoria', () => {
+    const matrix = [comp({ code: 'CMP-001', name: 'Introdução ao Estudo do Direito' })];
+    const { candidates } = generateCandidates(matrix, matrix);
+    const [match] = logicalMatches(candidates);
+    expect(match.autoRule).toContain('nome normalizado exato');
+    expect(autoMatchFundamento(match)).toContain('Casamento automático');
+    expect(autoMatchFundamento(match)).toContain('Reversível');
   });
 
   it('simulação soma aproveitado, pendente e residual sem contar destino duas vezes', () => {

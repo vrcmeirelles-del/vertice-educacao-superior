@@ -568,7 +568,7 @@
       "status": "Em revisão",
       "acceptance": "Sem aceite registrado nesta central",
       "level": "Evidência pendente",
-      "summary": "Etapa 1: hospedagem versionada de matrizes por curso, importação de grades em Word com pré-visualização e curadoria, publicação imutável. Etapa 3a: ajuste de matrizes por equivalências entre matrizes hospedadas, com candidatos, decisão fundamentada e conjunto versionado. Confronto com históricos em PDF é a etapa 2.",
+      "summary": "Etapa 1: hospedagem versionada de matrizes por curso, importação de grades em Word com pré-visualização e curadoria, publicação imutável. Etapa 3a: ajuste de matrizes por equivalências entre matrizes hospedadas, com casamento lógico automático auditado, divergências como pendência de validação e conjunto versionado. Confronto com históricos em PDF é a etapa 2.",
       "version": "A confirmar",
       "sha": "",
       "release": "Sem publicação registrada nesta central.",

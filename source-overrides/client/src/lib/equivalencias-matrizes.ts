@@ -2,8 +2,12 @@
  * Matrizes e Integralização 360° — etapa 3a: ajuste de matrizes por equivalências.
  *
  * Motor puro e testável de candidatos entre duas matrizes HOSPEDADAS.
- * Nada aqui decide: o motor propõe com confiança e evidência por sinal;
- * homologar/indeferir é decisão humana registrada no servidor (RPC).
+ * Regra do Virgilio (17/12/2026): o que for lógico faz o casamento sem
+ * revisão humana; o que for divergente fica como pendência. Casamento lógico
+ * = determinístico e sem ambiguidade (código exato, ou nome normalizado exato
+ * + mesma CH + período compatível, candidato único, sem conflito) — aplicado
+ * automaticamente com registro de auditoria e reversível. Todo o resto nasce
+ * como pendência de validação humana com evidência e estado.
  * Semântica herdada de inteligencia-curricular.ts (razão de carga e cobertura
  * de tópicos), estendida com código, nome, período, tipo e classe — as grades
  * importadas não têm tópicos nem código oficial.
@@ -57,8 +61,10 @@ export interface EqCandidate {
   /** Razão CH origem(s)/destino (sem teto; >1 é excedente). */
   hoursRatio: number;
   outcome: EqOutcome;
-  /** Casamento exato elegível a lote amostrado (código ou nome exato + CH). */
+  /** Casamento lógico: determinístico, sem ambiguidade, aplicado sem revisão. */
   exact: boolean;
+  /** Regra do casamento automático (auditoria), quando exact. */
+  autoRule?: string;
   /** N→1 e grupo sempre exigem revisão humana item a item. */
   needsReview: boolean;
   evidence: string[];
@@ -212,8 +218,13 @@ function scorePair(
   if (ratio > 1.25) evidence.push('excedente de CH não vira crédito automático');
 
   if (confidence < policy.minConfidence) return null;
+  // Casamento lógico: identidade (código ou nome exato) + mesma CH + período
+  // compatível (igual ou adjacente). Unicidade e ausência de conflito são
+  // conferidas em generateCandidates, que pode rebaixar para pendência.
   const exact =
-    (matchKind === 'codigo_exato' || matchKind === 'nome_exato') && ratio >= policy.integralMinRatio;
+    (matchKind === 'codigo_exato' || matchKind === 'nome_exato') &&
+    ratio === 1 &&
+    Math.abs(source.period - target.period) <= 1;
   return {
     candidate: {
       targetCode: target.code,
@@ -223,6 +234,11 @@ function scorePair(
       hoursRatio: Math.round(ratio * 1000) / 1000,
       outcome,
       exact,
+      autoRule: exact
+        ? matchKind === 'codigo_exato'
+          ? 'código exato + mesma CH + período compatível'
+          : 'nome normalizado exato + mesma CH + período compatível'
+        : undefined,
       needsReview: !exact,
       evidence,
     },
@@ -325,11 +341,36 @@ export function generateCandidates(
     }
   }
 
+  // Unicidade do casamento lógico: se um destino tem mais de um candidato
+  // exato, ou uma origem casa exato com mais de um destino, há ambiguidade —
+  // rebaixa para pendência de validação humana, nunca casa sozinho.
+  const exactPerTarget = new Map<string, number>();
+  const exactPerSource = new Map<string, number>();
+  for (const c of candidates) {
+    if (!c.exact) continue;
+    exactPerTarget.set(c.targetCode, (exactPerTarget.get(c.targetCode) ?? 0) + 1);
+    for (const code of c.sourceCodes) {
+      exactPerSource.set(code, (exactPerSource.get(code) ?? 0) + 1);
+    }
+  }
+  for (const c of candidates) {
+    if (!c.exact) continue;
+    const ambiguous =
+      (exactPerTarget.get(c.targetCode) ?? 0) > 1 ||
+      c.sourceCodes.some(code => (exactPerSource.get(code) ?? 0) > 1);
+    if (ambiguous) {
+      c.exact = false;
+      c.autoRule = undefined;
+      c.needsReview = true;
+      c.evidence = [...c.evidence, 'ambiguidade: mais de um casamento exato possível — pendência de validação'];
+    }
+  }
+
   return { candidates, conflicts };
 }
 
-/** Elegíveis a lote: somente casamento exato com CH compatível. */
-export function exactBatch(candidates: EqCandidate[]): EqCandidate[] {
+/** Casamentos lógicos: aplicados automaticamente, com auditoria e reversíveis. */
+export function logicalMatches(candidates: EqCandidate[]): EqCandidate[] {
   const byTarget = new Map<string, EqCandidate>();
   for (const c of candidates) {
     if (!c.exact) continue;
@@ -339,11 +380,9 @@ export function exactBatch(candidates: EqCandidate[]): EqCandidate[] {
   return [...byTarget.values()].sort((a, b) => a.targetCode.localeCompare(b.targetCode));
 }
 
-/** Amostra determinística do lote (estratificada por ordem, sem aleatoriedade). */
-export function batchSample<T>(items: T[], max = 10): T[] {
-  if (items.length <= max) return items;
-  const step = items.length / max;
-  return Array.from({ length: max }, (_, i) => items[Math.floor(i * step)]);
+/** Fundamento de auditoria gravado no item casado automaticamente. */
+export function autoMatchFundamento(candidate: EqCandidate): string {
+  return `Casamento automático — regra: ${candidate.autoRule ?? 'casamento lógico determinístico'}; evidência: ${candidate.evidence.join('; ')}. Reversível por decisão humana registrada.`;
 }
 
 export interface EqSimulationItem {

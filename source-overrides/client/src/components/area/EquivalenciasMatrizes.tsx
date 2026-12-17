@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   DEFAULT_EQ_POLICY,
-  batchSample,
-  exactBatch,
+  autoMatchFundamento,
   generateCandidates,
+  logicalMatches,
   simulateEquivalence,
   type EqCandidate,
   type EqComponent,
@@ -38,6 +38,8 @@ interface Decision {
   state: DecisionState;
   fundamento: string;
   complementDescription: string;
+  /** Casado automaticamente pela regra lógica (auditado, reversível). */
+  auto?: boolean;
 }
 interface GroupDecision {
   sourceCode: string;
@@ -87,8 +89,7 @@ export default function EquivalenciasMatrizes({
   const [decisions, setDecisions] = useState<Record<string, Decision>>({});
   const [groupDecisions, setGroupDecisions] = useState<GroupDecision[]>([]);
   const [filter, setFilter] = useState<'todos' | 'revisar' | 'sem-candidato' | 'homologadas'>('todos');
-  const [batchFundamento, setBatchFundamento] = useState('');
-  const [showBatch, setShowBatch] = useState(false);
+  const [showAutoReport, setShowAutoReport] = useState(false);
 
   const reloadSets = useCallback(async () => {
     try {
@@ -145,6 +146,30 @@ export default function EquivalenciasMatrizes({
     [sourceComponents, targetComponents, decisions, groupDecisions],
   );
 
+  /** Regra do Virgilio: lógico casa sozinho (auditado); divergente é pendência. */
+  function applyLogicalMatches(
+    src: MatrixDetail,
+    tgt: MatrixDetail,
+    pairAliases: { nameNormOrigem: string; targetCode: string }[],
+    into: Record<string, Decision>,
+  ): number {
+    if (!canWrite) return 0;
+    const { candidates } = generateCandidates(toEq(src), toEq(tgt), pairAliases, DEFAULT_EQ_POLICY);
+    let applied = 0;
+    for (const c of logicalMatches(candidates)) {
+      if (into[c.targetCode]) continue;
+      into[c.targetCode] = {
+        candidate: c,
+        state: 'homologada',
+        auto: true,
+        fundamento: autoMatchFundamento(c),
+        complementDescription: '',
+      };
+      applied += 1;
+    }
+    return applied;
+  }
+
   async function loadPair(nextSourceId: string, nextTargetId: string, nextPurpose: EquivalencePurpose) {
     setError('');
     setNotice('');
@@ -153,7 +178,7 @@ export default function EquivalenciasMatrizes({
     setSetId(null);
     setSetStatus(null);
     setAliases([]);
-    setShowBatch(false);
+    setShowAutoReport(false);
     if (!nextSourceId || !nextTargetId) {
       setSourceDetail(null);
       setTargetDetail(null);
@@ -203,15 +228,20 @@ export default function EquivalenciasMatrizes({
               evidence: ['item já registrado neste conjunto'],
             },
             state: item.state,
+            auto: Boolean(item.autoRule),
             fundamento: item.fundamento ?? '',
             complementDescription: item.complementDescription ?? '',
           };
         }
+        const autoCount = applyLogicalMatches(src, tgt, detail.aliases, loaded);
         setDecisions(loaded);
         setGroupDecisions(groups);
-        setNotice(`Conjunto ${SET_STATUS_LABEL[detail.set.status]} v${detail.set.version} carregado com ${detail.items.length} item(ns).`);
+        setNotice(`Conjunto ${SET_STATUS_LABEL[detail.set.status]} v${detail.set.version} carregado com ${detail.items.length} item(ns)${autoCount ? `; ${autoCount} casamento(s) lógico(s) aplicado(s) automaticamente` : ''}. Divergências aguardam validação na fila.`);
       } else {
-        setNotice('Par carregado. Gere as candidatas, decida item a item e salve o conjunto como rascunho.');
+        const loaded: Record<string, Decision> = {};
+        const autoCount = applyLogicalMatches(src, tgt, [], loaded);
+        setDecisions(loaded);
+        setNotice(`Par carregado: ${autoCount} casamento(s) lógico(s) aplicado(s) automaticamente, sem revisão. O restante é pendência de validação humana — decida na fila e salve o conjunto como rascunho.`);
       }
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Não foi possível carregar o par de matrizes.');
@@ -228,13 +258,22 @@ export default function EquivalenciasMatrizes({
         state: prev[targetCode]?.state ?? 'candidata',
         fundamento: prev[targetCode]?.fundamento ?? '',
         complementDescription: prev[targetCode]?.complementDescription ?? '',
+        auto: prev[targetCode]?.auto,
         ...patch,
+        // Decisão manual sobre item automático vira decisão humana registrada.
+        ...(patch.state && patch.state !== prev[targetCode]?.state ? { auto: false } : {}),
       },
     }));
   }
 
-  const batch = useMemo(() => exactBatch(generated.candidates), [generated]);
-  const sample = useMemo(() => batchSample(batch, 10), [batch]);
+  const autoDecisions = useMemo(
+    () => Object.values(decisions).filter(d => d.auto && d.state === 'homologada'),
+    [decisions],
+  );
+  const pendingCount = useMemo(
+    () => targetComponents.filter(t => decisions[t.code]?.state !== 'homologada').length,
+    [targetComponents, decisions],
+  );
   const targetByCode = useMemo(
     () => new Map(targetComponents.map(t => [t.code, t])),
     [targetComponents],
@@ -244,25 +283,17 @@ export default function EquivalenciasMatrizes({
     [sourceComponents],
   );
 
-  function applyBatch() {
-    if (batchFundamento.trim().length < 3) {
-      setError('Informe o fundamento do lote de casamentos exatos antes de confirmar.');
-      return;
-    }
+  function undoAutoMatches() {
     setDecisions(prev => {
       const next = { ...prev };
-      for (const c of batch) {
-        next[c.targetCode] = {
-          candidate: c,
-          state: 'homologada',
-          fundamento: batchFundamento.trim(),
-          complementDescription: prev[c.targetCode]?.complementDescription ?? '',
-        };
+      for (const [code, d] of Object.entries(next)) {
+        if (d.auto && d.state === 'homologada') {
+          next[code] = { ...d, state: 'candidata', auto: false, fundamento: '' };
+        }
       }
       return next;
     });
-    setShowBatch(false);
-    setNotice(`${batch.length} casamento(s) exato(s) marcados como homologados. Salve o conjunto para registrar.`);
+    setNotice('Casamentos automáticos desfeitos: voltaram a pendência de validação. Salve o conjunto para registrar a reversão.');
   }
 
   async function save() {
@@ -286,6 +317,7 @@ export default function EquivalenciasMatrizes({
           target.hoursTotal,
           d.candidate.sourceCodes.reduce((sum, code) => sum + (sourceByCode.get(code)?.hoursTotal ?? 0), 0),
         ),
+        autoRule: d.auto && d.state === 'homologada' ? d.candidate.autoRule : undefined,
         matchKind: d.candidate.matchKind,
         confidence: d.candidate.confidence || undefined,
         sources: d.candidate.sourceCodes
@@ -364,8 +396,9 @@ export default function EquivalenciasMatrizes({
     <div>
       <h3>Equivalências entre matrizes</h3>
       <p style={{ color: 'var(--ink-soft)' }}>
-        Confronto origem × destino com candidatos por código, nome, CH, período e tipo.
-        Nada é homologado automaticamente: cada decisão exige fundamento e fica registrada.
+        Confronto origem × destino: o que for lógico (código ou nome exato, mesma CH, período compatível,
+        sem ambiguidade) casa automaticamente, com auditoria e reversível; o que for divergente fica como
+        pendência de validação humana, com fundamento obrigatório.
         Entre matrizes em rascunho, candidatas e simulação; publicar o conjunto exige as duas matrizes publicadas ou arquivadas.
       </p>
       {notice && <p role="status" style={{ background: 'var(--accent-light)', borderRadius: 8, padding: '10px 12px' }}>{notice}</p>}
@@ -423,41 +456,39 @@ export default function EquivalenciasMatrizes({
             </div>
           )}
 
-          {canWrite && batch.length > 0 && (
-            <div style={{ border: '1px solid var(--border, #e2e8f0)', borderRadius: 10, padding: 12, margin: '12px 0' }}>
-              <strong>Lote de casamentos exatos:</strong> {batch.length} destino(s) com código ou nome idêntico e CH compatível.
-              Ambíguos nunca entram em lote.{' '}
-              <button type="button" disabled={busy} onClick={() => setShowBatch(v => !v)}>
-                {showBatch ? 'Ocultar amostra' : 'Ver amostra e homologar em lote'}
-              </button>
-              {showBatch && (
-                <div>
-                  <p>Amostra de {sample.length} de {batch.length} — confira antes de confirmar:</p>
-                  <ul>
-                    {sample.map(c => (
-                      <li key={c.targetCode}>
-                        {c.sourceCodes.map(code => sourceByCode.get(code)?.name ?? code).join(' + ')}
-                        {' → '}{targetByCode.get(c.targetCode)?.name ?? c.targetCode}
-                        {' '}({c.evidence.join('; ')})
-                      </li>
-                    ))}
-                  </ul>
-                  <label>Fundamento do lote{' '}
-                    <input value={batchFundamento} onChange={e => setBatchFundamento(e.target.value)}
-                      placeholder="Ex.: grade idêntica conferida pela coordenação" style={{ minWidth: 340 }} />
-                  </label>{' '}
-                  <button type="button" disabled={busy} onClick={applyBatch}>
-                    Homologar {batch.length} exato(s)
+          <div style={{ border: '1px solid var(--border, #e2e8f0)', borderRadius: 10, padding: 12, margin: '12px 0' }}>
+            <strong>Casamentos automáticos:</strong> {autoDecisions.length} aplicado(s) pela regra lógica
+            (código ou nome exato, mesma CH, período compatível, sem ambiguidade), com auditoria e reversíveis.{' '}
+            <strong>Pendências de validação:</strong> {pendingCount} destino(s) divergente(s) na fila abaixo.{' '}
+            {autoDecisions.length > 0 && (
+              <>
+                <button type="button" disabled={busy} onClick={() => setShowAutoReport(v => !v)}>
+                  {showAutoReport ? 'Ocultar relatório' : 'Ver relatório para conferência'}
+                </button>{' '}
+                {canWrite && (
+                  <button type="button" disabled={busy} onClick={undoAutoMatches}>
+                    Desfazer casamentos automáticos
                   </button>
-                </div>
-              )}
-            </div>
-          )}
+                )}
+              </>
+            )}
+            {showAutoReport && autoDecisions.length > 0 && (
+              <ul>
+                {autoDecisions.map(d => (
+                  <li key={d.candidate.targetCode}>
+                    {d.candidate.sourceCodes.map(code => sourceByCode.get(code)?.name ?? code).join(' + ')}
+                    {' → '}{targetByCode.get(d.candidate.targetCode)?.name ?? d.candidate.targetCode}
+                    {' '}({d.candidate.autoRule ?? 'casamento lógico'}; {d.candidate.evidence.join('; ')})
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
 
           <label>Filtrar fila{' '}
             <select value={filter} onChange={e => setFilter(e.target.value as typeof filter)}>
               <option value="todos">Todos os destinos</option>
-              <option value="revisar">Para revisar</option>
+              <option value="revisar">Pendências de validação</option>
               <option value="sem-candidato">Sem candidato</option>
               <option value="homologadas">Homologadas</option>
             </select>
@@ -494,7 +525,7 @@ export default function EquivalenciasMatrizes({
                             {options.map(o => (
                               <option key={o.sourceCodes.join('+')} value={o.sourceCodes.join('+')}>
                                 {o.sourceCodes.map(code => sourceByCode.get(code)?.name ?? code).join(' + ')}
-                                {o.needsReview ? ' (revisar)' : ' (exato)'}
+                                {o.needsReview ? ' (pendência)' : ' (lógico)'}
                               </option>
                             ))}
                           </select>

@@ -21,7 +21,13 @@
 --   * origem não é consumida duas vezes entre homologadas do mesmo conjunto;
 --     destino coberto duas vezes só com conflito registrado (conflict_note);
 --   * uma publicada por (origem, destino, finalidade); publicar nova versão
---     arquiva a anterior preservando o conteúdo.
+--     arquiva a anterior preservando o conteúdo;
+--   * regra do Virgilio (17/12/2026): casamento lógico determinístico e sem
+--     ambiguidade (código exato, ou nome normalizado exato + mesma CH +
+--     período compatível, origem única) é homologado automaticamente, com a
+--     regra gravada em auto_rule e como fundamento (auditoria, reversível por
+--     decisão humana). O servidor revalida as condições do casamento lógico;
+--     todo o resto é pendência de validação humana com fundamento obrigatório.
 --
 -- Aplicação: manual na Supabase após o merge, registrando a versão do nome do
 -- arquivo em supabase_migrations.schema_migrations (ver supabase/MIGRACOES.md).
@@ -86,6 +92,7 @@ create table if not exists vertice_private.vertice_equivalence_items (
  fundamento text,
  evidencia_ref text,
  conflict_note text,
+ auto_rule text,
  match_kind text,
  confidence numeric(4,3) check (confidence is null or (confidence >= 0 and confidence <= 1)),
  decided_by uuid,
@@ -274,7 +281,7 @@ begin
        'hoursRecognized', i.hours_recognized, 'complementHours', i.complement_hours,
        'complementDescription', i.complement_description, 'state', i.state,
        'fundamento', i.fundamento, 'evidenciaRef', i.evidencia_ref,
-       'conflictNote', i.conflict_note, 'matchKind', i.match_kind,
+       'conflictNote', i.conflict_note, 'autoRule', i.auto_rule, 'matchKind', i.match_kind,
        'confidence', i.confidence, 'decidedAt', i.decided_at,
        'supersedesItemId', i.supersedes_item_id,
        'sources', coalesce((
@@ -379,6 +386,29 @@ begin
       and length(btrim(coalesce(item->>'fundamento',''))) < 3 then
     raise exception 'Homologar ou indeferir exige fundamento registrado.' using errcode='23514';
    end if;
+   if nullif(btrim(coalesce(item->>'autoRule','')),'') is not null then
+    -- Casamento automático só nas condições lógicas, revalidadas no servidor.
+    if coalesce(item->>'state','candidata') <> 'homologada'
+       or nullif(item->>'targetComponentId','') is null
+       or jsonb_array_length(item->'sources') <> 1
+       or coalesce(item->>'outcome','integral') <> 'integral' then
+     raise exception 'Casamento automático exige item homologado integral, destino componente e origem única.' using errcode='23514';
+    end if;
+    if not exists(
+      select 1
+        from vertice_private.vertice_curricular_components o
+        join vertice_private.vertice_curricular_components t
+          on t.id = (item->>'targetComponentId')::uuid
+       where o.id = ((item->'sources'->0)->>'sourceComponentId')::uuid
+         and o.hours_total = t.hours_total and o.hours_total > 0
+         and abs(o.period - t.period) <= 1
+         and (o.name_norm = t.name_norm
+              or (lower(o.code) = lower(t.code) and o.code !~* '^CMP-[0-9]+$'))
+         and ((o.kind in ('obrigatoria','optativa') and t.kind in ('obrigatoria','optativa'))
+              or o.kind = t.kind)) then
+     raise exception 'Casamento automático recusado: identidade, mesma CH, período compatível e tipo compatível são obrigatórios; divergência é pendência de validação humana.' using errcode='23514';
+    end if;
+   end if;
    if coalesce(item->>'state','candidata') = 'homologada'
       and coalesce(item->>'outcome','integral') = 'parcial_complementacao'
       and length(btrim(coalesce(item->>'complementDescription',''))) < 3 then
@@ -453,7 +483,7 @@ begin
    insert into vertice_private.vertice_equivalence_items(
      set_id, target_component_id, target_group_kind, outcome, hours_recognized,
      complement_hours, complement_description, state, fundamento, evidencia_ref,
-     conflict_note, match_kind, confidence, decided_by, decided_at, supersedes_item_id)
+     conflict_note, auto_rule, match_kind, confidence, decided_by, decided_at, supersedes_item_id)
    values (s.id,
      nullif(item->>'targetComponentId','')::uuid,
      nullif(item->>'targetGroupKind',''),
@@ -465,6 +495,7 @@ begin
      nullif(btrim(coalesce(item->>'fundamento','')),''),
      nullif(btrim(coalesce(item->>'evidenciaRef','')),''),
      nullif(btrim(coalesce(item->>'conflictNote','')),''),
+     nullif(btrim(coalesce(item->>'autoRule','')),''),
      nullif(btrim(coalesce(item->>'matchKind','')),''),
      nullif(item->>'confidence','')::numeric,
      case when coalesce(item->>'state','candidata') in ('homologada','indeferida') then uid end,
@@ -601,7 +632,7 @@ begin
    insert into vertice_private.vertice_equivalence_items(
      set_id, target_component_id, target_group_kind, outcome, hours_recognized,
      complement_hours, complement_description, state, fundamento, evidencia_ref,
-     conflict_note, match_kind, confidence, decided_by, decided_at, supersedes_item_id)
+     conflict_note, auto_rule, match_kind, confidence, decided_by, decided_at, supersedes_item_id)
    values (s.id, v_existing.target_component_id, v_existing.target_group_kind,
      v_existing.outcome, v_existing.hours_recognized, v_existing.complement_hours,
      v_existing.complement_description, v_existing.state, v_existing.fundamento,
