@@ -1,0 +1,122 @@
+/**
+ * Matrizes e Integralização 360° — acesso à RPC vertice_curricular_matrices.
+ * Tabelas ficam em vertice_private (sem acesso direto pelo navegador); a função
+ * valida MFA, papel na IES e vínculo de curso, e garante matriz publicada imutável.
+ */
+import { supabase } from '@/lib/supabase';
+import { XlsxArchive } from '@/lib/xlsx-preview';
+import {
+  parseGradesDocxXml,
+  type MatrixComponentInput,
+  type MatrixStatus,
+  type ParsedCourseGrid,
+  type RequirementGroupInput,
+} from '@/lib/matrizes-integralizacao';
+
+export interface MatrixSummary {
+  id: string;
+  courseId: string;
+  courseName: string;
+  label: string;
+  shift: string;
+  modality: string;
+  validFromSemester: string | null;
+  validToSemester: string | null;
+  status: MatrixStatus;
+  version: number;
+  totalHoursDeclared: number | null;
+  sourceFilename: string | null;
+  sourceSha256: string | null;
+  publishedAt: string | null;
+  updatedAt: string;
+  componentCount: number;
+  hoursSum: number;
+}
+
+export interface MatrixDetail {
+  canWrite: boolean;
+  matrix: Omit<MatrixSummary, 'courseName' | 'componentCount' | 'hoursSum'>;
+  components: (MatrixComponentInput & { id: string; nameNorm: string })[];
+  groups: RequirementGroupInput[];
+}
+
+export interface MatrixDraftInput {
+  matrixId?: string;
+  courseId: string;
+  label: string;
+  shift: string;
+  modality: string;
+  validFromSemester?: string;
+  validToSemester?: string;
+  totalHoursDeclared?: number;
+  sourceFilename?: string;
+  sourceSha256?: string;
+  components: MatrixComponentInput[];
+  groups: RequirementGroupInput[];
+}
+
+async function call<T>(institutionId: string, courseId: string | null, action: string, payload: Record<string, unknown>): Promise<T> {
+  const { data, error } = await supabase.rpc('vertice_curricular_matrices', {
+    p_institution: institutionId,
+    p_course: courseId,
+    p_action: action,
+    p_payload: payload,
+  });
+  if (error) throw new Error(error.message || 'Operação recusada pelo servidor.');
+  return data as T;
+}
+
+export async function listMatrices(institutionId: string, courseId?: string) {
+  return call<{ canWrite: boolean; matrices: MatrixSummary[] }>(
+    institutionId, courseId ?? null, 'list', {});
+}
+
+export async function getMatrix(institutionId: string, matrixId: string) {
+  return call<MatrixDetail>(institutionId, null, 'get', { matrixId });
+}
+
+export async function saveMatrixDraft(institutionId: string, input: MatrixDraftInput) {
+  return call<{ matrixId: string; status: MatrixStatus; version: number }>(
+    institutionId, input.courseId, 'save_draft', { ...input });
+}
+
+export async function publishMatrix(institutionId: string, matrixId: string) {
+  return call<{ matrixId: string; status: MatrixStatus; version: number; componentCount: number; hoursSum: number }>(
+    institutionId, null, 'publish', { matrixId });
+}
+
+export async function archiveMatrix(institutionId: string, matrixId: string) {
+  return call<{ matrixId: string; status: MatrixStatus; version: number }>(
+    institutionId, null, 'archive', { matrixId });
+}
+
+export async function newMatrixVersion(institutionId: string, matrixId: string) {
+  return call<{ matrixId: string; status: MatrixStatus; version: number }>(
+    institutionId, null, 'new_version', { matrixId });
+}
+
+/**
+ * Lê um DOCX de grades no próprio navegador (mesmo ZIP conservador das planilhas):
+ * devolve a pré-visualização por curso e o SHA-256 do arquivo-fonte. Nada é
+ * enviado ao servidor nesta etapa; o salvamento é decisão de curadoria.
+ */
+export async function readGradesDocx(file: File): Promise<{ courses: ParsedCourseGrid[]; sha256: string }> {
+  if (!/\.docx$/i.test(file.name)) {
+    throw new Error('Selecione o arquivo de grades em formato Word (.docx).');
+  }
+  const buffer = await file.arrayBuffer();
+  const archive = new XlsxArchive(buffer);
+  let documentXml: string;
+  try {
+    documentXml = await archive.read('word/document.xml');
+  } catch {
+    throw new Error('Não foi possível ler o documento Word: parte principal ausente ou arquivo inválido.');
+  }
+  const courses = parseGradesDocxXml(documentXml);
+  if (courses.length === 0) {
+    throw new Error('Nenhuma grade reconhecida no documento. Confira se há um título por curso e tabelas por período.');
+  }
+  const digest = await crypto.subtle.digest('SHA-256', buffer);
+  const sha256 = Array.from(new Uint8Array(digest)).map(b => b.toString(16).padStart(2, '0')).join('');
+  return { courses, sha256 };
+}

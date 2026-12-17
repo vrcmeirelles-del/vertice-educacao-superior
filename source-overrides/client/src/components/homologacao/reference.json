@@ -552,6 +552,84 @@
           "Uso real pendente"
         ]
       ]
+    },
+    {
+      "owner": "A designar",
+      "ownerNote": "Sugestão de área responsável; sem atribuição nominal confirmada.",
+      "branch": "A confirmar",
+      "productionUrl": "https://verticesuperior.com.br/UNITOP",
+      "urlNote": "Módulo em revisão: entra em produção após merge, aplicação manual da migração e importação real das grades.",
+      "updated": "2026-12-17",
+      "checklist": [],
+      "id": "matrizes-integralizacao",
+      "name": "Matrizes e Integralização 360°",
+      "short": "Matrizes curriculares hospedadas e curadoria para integralização",
+      "icon": "book",
+      "status": "Em revisão",
+      "acceptance": "Sem aceite registrado nesta central",
+      "level": "Evidência pendente",
+      "summary": "Etapa 1: hospedagem versionada de matrizes por curso, importação de grades em Word com pré-visualização e curadoria, publicação imutável. Confronto com históricos em PDF é a etapa 2.",
+      "version": "A confirmar",
+      "sha": "",
+      "release": "Sem publicação registrada nesta central.",
+      "test": "Parser e validações com testes automatizados; fluxo real pendente.",
+      "testScope": "Testes locais não comprovam importação, publicação nem isolamento em produção.",
+      "real": "Nenhuma matriz real importada ou publicada por este módulo ainda.",
+      "ownerArea": "Coordenação · Secretaria Acadêmica",
+      "sources": [],
+      "integrations": [
+        [
+          "Construção Curricular",
+          "Módulos vizinhos e distintos: competências × matriz oficial hospedada"
+        ],
+        [
+          "Históricos em PDF",
+          "Etapa 2: leitura assistida e confronto, ainda não implementado"
+        ],
+        [
+          "Banco de Equivalências",
+          "Precedentes entram na etapa de equivalências, sem deferimento automático"
+        ]
+      ],
+      "risks": [
+        [
+          "alto",
+          "Matriz errada gera relatório errado",
+          "Publicação exige curadoria, soma de CH conferida e versão imutável carimbada."
+        ],
+        [
+          "alto",
+          "Grade do site pode não ser a matriz vigente",
+          "Rótulo e vigência são informados no cadastro, nunca inferidos do arquivo."
+        ]
+      ],
+      "pending": [
+        "Aplicar a migração manualmente após o merge e registrar a versão.",
+        "Importar as grades reais, publicar o Direito e conferir a CH total na tela.",
+        "Conferir perfis e isolamento entre cursos com usuários reais."
+      ],
+      "decisions": [
+        "Definir rótulo e vigência de cada matriz publicada.",
+        "Designar responsável institucional pelo aceite."
+      ],
+      "next": "Importar o Word das grades, curar e publicar a matriz do Direito com conferência da Secretaria.",
+      "flows": [
+        [
+          "Coordenação",
+          "Importar grades → pré-visualizar validações → curar → salvar rascunho",
+          "Pendente em produção"
+        ],
+        [
+          "Gestão",
+          "Conferir rascunho → publicar versão imutável",
+          "Pendente em produção"
+        ],
+        [
+          "Coordenação/NDE",
+          "Abrir nova versão para corrigir matriz publicada",
+          "Pendente em produção"
+        ]
+      ]
     }
   ],
   "sources": [
