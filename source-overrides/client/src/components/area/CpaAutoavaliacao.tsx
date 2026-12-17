@@ -788,6 +788,29 @@ function CpaCourseParticipationPanel({ campaigns }: { campaigns:CpaCampaign[] })
   </div>;
 }
 
+// Usa exclusivamente os resultados agregados autorizados da campanha. ACI identifica os itens
+// adicionados a partir do complemento de acessibilidade, sem cruzar respostas individuais.
+function CpaAccessibilityIndicator({ questions }: { questions:any[] }) {
+  const items=questions.filter(q=>q.question_type==='likert' && typeof q.stable_code==='string' && /-ACI-[0-9]+$/.test(q.stable_code));
+  if(!items.length)return null;
+  const visible=items.filter(q=>!q.suppressed && Number(q.valid_count)>=5 && q.top2_count!=null && q.valid_count!=null);
+  const valid=visible.reduce((s,q)=>s+Number(q.valid_count),0);
+  const favorable=visible.reduce((s,q)=>s+Number(q.top2_count),0);
+  const pct=valid>0?Math.round(1000*favorable/valid)/10:null;
+  return <div style={{margin:'16px 0',padding:16,border:'1px solid #bfdbfe',borderRadius:10,background:'#eff6ff'}}>
+    <h4 style={{margin:'0 0 6px'}}>Indicador de Acessibilidade e Inclusão Institucional</h4>
+    <div style={{display:'flex',gap:16,flexWrap:'wrap',alignItems:'center',marginBottom:8}}>
+      <div><strong style={{fontSize:'1.6rem',color:'#1d4ed8'}}>{pct==null?'N/D':pct.toLocaleString('pt-BR')+'%'}</strong><div className="alumni-hint">Favorabilidade dos itens de acessibilidade</div></div>
+      <div><strong>{visible.length} de {items.length} itens</strong><div className="alumni-hint">Com amostra válida suficiente</div></div>
+    </div>
+    <p className="alumni-hint">Cálculo pela soma das respostas favoráveis (duas categorias superiores da escala) dividida pela soma das respostas válidas dos itens temáticos desta campanha. Não representa percentual de pessoas nem certificação de conformidade. Não sei avaliar e não se aplica são excluídos.</p>
+    <div className="alumni-table-wrapper"><table className="alumni-table"><thead><tr><th>Questão</th><th>Respostas válidas</th><th>Favorabilidade</th></tr></thead><tbody>
+      {items.map(q=>{const shown=visible.includes(q);return <tr key={q.question_id}><td>{q.question_text}</td><td>{shown?q.valid_count:'—'}</td><td>{shown&&q.favorability_pct!=null?`${Number(q.favorability_pct).toLocaleString('pt-BR')}%`:'Amostra insuficiente'}</td></tr>;})}
+    </tbody></table></div>
+    <p className="alumni-hint">Mínimo de cinco respostas válidas por item. Os resultados são separados por campanha; não combinar públicos ou avaliações diferentes sem critérios metodológicos.</p>
+  </div>;
+}
+
 function ResultadosCPA({ institutionId, campIndicators }: { institutionId: string; campIndicators: CpaCampaignIndicator[] }) {
   const [campaigns, setCampaigns] = useState<CpaCampaign[]>([]);
   const [selectedCamp, setSelectedCamp] = useState('');
@@ -844,6 +867,7 @@ function ResultadosCPA({ institutionId, campIndicators }: { institutionId: strin
           <div className="alumni-kpi"><div className="alumni-kpi-value">{AUDIENCES[results.target_audience] || results.target_audience}</div><div className="alumni-kpi-label">Segmento</div></div>
         </div>
 
+        <CpaAccessibilityIndicator questions={Array.isArray(results.questions) ? results.questions : []} />
         {results.suppressed_items > 0 && <p className="alumni-hint">{results.suppressed_items} item(ns) sem cinco respostas válidas foram excluídos dos indicadores. Não confundir ausência de dados com resultado zero.</p>}
         {/* Abas de visualização */}
         <div style={{ display: 'flex', gap: 6, marginBottom: 16 }}>
