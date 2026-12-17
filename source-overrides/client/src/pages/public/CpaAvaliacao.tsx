@@ -20,9 +20,10 @@ function CpaQuestionario() {
   const params = new URLSearchParams(window.location.search);
   const campaignId = params.get('campanha') || '';
 
-  const [accessMode, setAccessMode] = useState<'student' | 'person' | 'legacy' | null>(null);
+  const [accessMode, setAccessMode] = useState<'student' | 'person' | 'legacy' | 'anonymous' | null>(null);
   const [identifierType,setIdentifierType] = useState<'employee_id'|'cpf'|'invite_code'|'email'>('employee_id');
   const [accessTitle, setAccessTitle] = useState('');
+  const [publicRevision,setPublicRevision] = useState('');
   const [teacherTargets,setTeacherTargets] = useState<TeacherTarget[] | null>(null);
   const [teacherTurma,setTeacherTurma] = useState('');
   const [teacherTarget,setTeacherTarget] = useState<TeacherTarget | null>(null);
@@ -59,6 +60,11 @@ function CpaQuestionario() {
           if (!['employee_id','cpf','invite_code','email'].includes(intro.data.identifier_type)) throw new Error('unavailable');
           setIdentifierType(intro.data.identifier_type); setAccessMode('person');
           setAccessTitle(intro.data.title || 'Autoavaliação institucional'); setLoading(false); return;
+        }
+        if (intro.data.mode === 'anonymous') {
+          if (!intro.data.campaign || !Array.isArray(intro.data.questions) || !intro.data.questions.length || typeof intro.data.revision !== 'string') throw new Error('unavailable');
+          setAccessMode('anonymous'); setCampaign(intro.data.campaign); setQuestions(intro.data.questions);
+          setInstName(intro.data.institution_name || 'UNITOP'); setPublicRevision(intro.data.revision); setLoading(false); return;
         }
         if (intro.data.mode !== 'legacy') throw new Error('unavailable');
         setAccessMode('legacy');
@@ -150,6 +156,19 @@ function CpaQuestionario() {
         }
         if(teacherTarget && teacherTargets && !result.data.all_done){setTeacherTargets(teacherTargets.filter(t=>t.turma===teacherTarget.turma).map(t=>t.id===teacherTarget.id?{...t,completed:true}:t));setTeacherTurma(teacherTarget.turma);setTeacherTarget(null);setAnswers({});setPage(0);return;}
         setCpaSession(''); setAnswers({}); setSubmitted(true); return;
+      }
+      if (accessMode === 'anonymous') {
+        const payload = questions.flatMap(q => {
+          const a = answers[q.id];
+          return a && (a.value || a.text.trim() || a.is_na || a.is_dk) ? [{
+            question_id: q.id, value: a.value, text: a.text, is_na: a.is_na, is_dk: a.is_dk
+          }] : [];
+        });
+        const result = await supabase.functions.invoke('vertice-student-portal', {
+          body: { action: 'cpa_public_submit', campaign_id: campaign.id, revision:publicRevision, answers:payload }
+        });
+        if (result.error || !result.data?.ok) { setError('Não foi possível concluir o envio. Confira as respostas e tente novamente.'); return; }
+        setAnswers({}); setSubmitted(true); return;
       }
       if (accessMode !== 'legacy') return;
       // Fluxo preexistente dos demais públicos.
