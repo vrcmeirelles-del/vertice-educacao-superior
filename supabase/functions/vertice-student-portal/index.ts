@@ -197,7 +197,21 @@ async function handle(action: string, b: Record<string, unknown>, req: Request) 
   // CPA tem um escopo independente: não cria sessão acadêmica, não devolve cadastro do aluno.
   if (action.startsWith("cpa_")) {
     const operation=action.slice(4), campaign=str(b.campaign_id,40);
-    if (!UUID.test(campaign) || !["info","login","submit"].includes(operation)) throw new Fail(400,"invalid_request");
+    if (!UUID.test(campaign)) throw new Fail(400,"invalid_request");
+    if (campaign.toLowerCase()==="ddb4fea0-a6b7-4956-922d-5c335d4174f1") {
+      if(!["info","public_submit"].includes(operation))throw new Fail(400,"invalid_request");
+      await throttle("cpa-society-"+operation+"-ip:"+clientIp(req),operation==="info"?300:30);
+      const payload:Record<string,unknown>={};
+      if(operation==="public_submit"){
+        if(!Array.isArray(b.answers)||b.answers.length>100||typeof b.revision!=="string"||!HEX64.test(b.revision))throw new Fail(400,"invalid_answers");
+        payload.answers=b.answers; payload.revision=b.revision;
+      }
+      const {data,error}=await admin.rpc("vertice_cpa_public_society",{p_action:operation==="info"?"info":"submit",p_campaign:campaign,p_payload:payload});
+      if(error)throw new Fail(503,"unavailable");
+      if(!data?.ok){if(data?.code==="invalid_answers"||data?.code==="questionnaire_changed")throw new Fail(400,data.code);throw new Fail(503,"unavailable");}
+      return data;
+    }
+    if (!["info","login","submit"].includes(operation)) throw new Fail(400,"invalid_request");
     const ip=clientIp(req);
     await throttle("cpa-"+operation+"-ip:"+ip,operation==="login"?180:300);
     const payload:Record<string,unknown>={};
