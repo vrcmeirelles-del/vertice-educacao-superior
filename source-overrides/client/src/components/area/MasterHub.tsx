@@ -7,6 +7,7 @@ import MasterOverview, { type MasterDestination } from './MasterOverview';
 import { useState, useEffect, useCallback, type FormEvent } from 'react';
 import { supabase } from '@/lib/supabase';
 import { experienceApi, type ExperienceInvite, type ExperienceRole } from '@/lib/experience-access';
+import { countContracts, mrrByTier } from '@/lib/platform-kpis';
 import type { DemoInstitutionMode } from '@/lib/demo-showroom';
 
 interface Props {
@@ -42,6 +43,7 @@ export default function MasterHub({ onNavigate }: Props) {
   const [recentIes, setRecentIes] = useState<Institution[]>([]);
   const [recentEscolas, setRecentEscolas] = useState<Institution[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
 
   // Convites demonstrativos
   const [showInvite, setShowInvite] = useState(false);
@@ -58,9 +60,10 @@ export default function MasterHub({ onNavigate }: Props) {
 
   const loadData = useCallback(async () => {
     setLoading(true);
+    setLoadError('');
 
     // Instituições
-    const { data: institutions } = await supabase
+    const { data: institutions, error: institutionsError } = await supabase
       .from('vertice_institutions')
       .select('id, name, tier, city, state, acronym, admin_dependency')
       .eq('status', 'ativa')
@@ -72,37 +75,36 @@ export default function MasterHub({ onNavigate }: Props) {
     setRecentIes(ies);
     setRecentEscolas(escolas);
 
-    // Contratos
-    const { data: contracts } = await supabase
+    // Contratos (colunas reais: package_code/student_count; selecionar uma
+    // coluna inexistente faz a consulta inteira falhar e zera os contadores)
+    const { data: contracts, error: contractsError } = await supabase
       .from('vertice_contracts')
-      .select('institution_id, status, package');
+      .select('institution_id, status, package_code, student_count');
 
-    const activeContracts = (contracts || []).filter(c => c.status === 'active' || c.status === 'ativo');
-    const trialContracts = (contracts || []).filter(c => c.status === 'trial');
+    const counts = countContracts(contracts || []);
+    const iesCounts = countContracts(contracts || [], new Set(ies.map(i => i.id)));
 
-    // MRR por tier
-    const { data: mrrData } = await supabase.from('v_mrr_by_tier').select('*');
-    const mrrIes = mrrData?.find(m => m.tier === 'superior')?.mrr || 0;
-    const mrrEscolas = mrrData?.find(m => m.tier === 'escolas')?.mrr || 0;
-
-    // Alunos IES (último semestre de cada IES)
-    const { data: iesStudents } = await supabase.rpc('simulate_pricing', { p_tier: 'superior', p_package: 'core', p_student_count: 0 }).maybeSingle();
-    // Fallback: somar contratos
-    const alunosIes = activeContracts.reduce((s, c) => s + ((c as any).student_count || 0), 0);
+    // MRR por tier (mesma visão financeira do Financeiro e do BI)
+    const { data: mrrData, error: mrrError } = await supabase.from('v_mrr_by_tier').select('*');
+    const mrr = mrrByTier(mrrData);
 
     // Alunos escolas (segmentos)
     const { data: segData } = await supabase.from('vertice_school_segments').select('classes_count, max_students_per_class').eq('active', true);
     const alunosEscolas = (segData || []).reduce((s, seg) => s + (seg.classes_count || 0) * (seg.max_students_per_class || 30), 0);
 
+    // Falha de consulta não pode virar zero silencioso no resumo.
+    const failure = institutionsError || contractsError || mrrError;
+    if (failure) setLoadError(`Não foi possível carregar todos os indicadores da plataforma: ${failure.message}`);
+
     setKpis({
       total_ies: ies.length,
       total_escolas: escolas.length,
-      total_alunos_ies: alunosIes,
+      total_alunos_ies: iesCounts.students,
       total_alunos_escolas: alunosEscolas,
-      mrr_ies: Number(mrrIes),
-      mrr_escolas: Number(mrrEscolas),
-      contratos_ativos: activeContracts.length,
-      trials_ativos: trialContracts.length,
+      mrr_ies: mrr.superior,
+      mrr_escolas: mrr.escolas,
+      contratos_ativos: counts.active,
+      trials_ativos: counts.trials,
     });
 
     setLoading(false);
@@ -165,6 +167,8 @@ export default function MasterHub({ onNavigate }: Props) {
   }
 
   return (
+    <>
+    {loadError && <p role="alert" style={{ padding: '10px 14px', background: '#fef2f2', border: '1px solid #fca5a5', borderRadius: 8, color: '#991b1b', fontSize: 13 }}>{loadError}</p>}
     <MasterOverview ies={recentIes} schools={recentEscolas} revenue={kpis.mrr_ies + kpis.mrr_escolas} contracts={kpis.contratos_ativos} trials={kpis.trials_ativos} onNavigate={onNavigate}>
       {/* ── Convites Demonstrativos ── */}
       <section className="master-invites" aria-labelledby="master-invites-title">
@@ -298,5 +302,6 @@ export default function MasterHub({ onNavigate }: Props) {
         )}
       </section>
     </MasterOverview>
+    </>
   );
 }
