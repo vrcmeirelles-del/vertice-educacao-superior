@@ -5,7 +5,7 @@ const icons: Record<string, LucideIcon> = {
   'atividades-ensino': GraduationCap, 'programas-pdi': Target, tcc: BookOpen,
   extensao: Handshake, estagio: BriefcaseBusiness, 'atividades-complementares': ClipboardCheck,
   conecta: Network, egressos: UsersRound, 'cpa-autoavaliacao': ClipboardCheck,
-  'construcao-curricular': Layers3, 'trilhas-enade': GraduationCap, enade: GraduationCap,
+  'construcao-curricular': Layers3, 'matrizes-integralizacao': Layers3, 'trilhas-enade': GraduationCap, enade: GraduationCap,
   discursiva: FileText, inclusao: UsersRound, 'acompanhamento-especial': UsersRound,
   'planejamento-estrategico': Target, 'planejamento-semestral': ClipboardCheck,
   metas: Target, plano: ClipboardCheck, diagnostico: ChartColumn, governanca: ShieldCheck,

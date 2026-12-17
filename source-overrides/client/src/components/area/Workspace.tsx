@@ -80,6 +80,7 @@ const Discursiva360 = lazy(() => import("./Discursiva360"));
 const CoursePlanning = lazy(() => import("./CoursePlanning"));
 const CentralAutomacao = lazy(() => import("../automacao360/CentralAutomacao"));
 const CurriculumBuilder = lazy(() => import("./CurriculumBuilder"));
+const MatrizesIntegralizacao = lazy(() => import("./MatrizesIntegralizacao"));
 const TrailAnalysis = lazy(() => import("./TrailAnalysis"));
 const TeachingPdiPanel = lazy(() => import("./TeachingPdiPanel"));
 const Tcc360 = lazy(() => import("./Tcc360"));
@@ -119,7 +120,7 @@ const TAB_GROUPS: {label:string;subtitle:string;icon:string;tabs:Tab[];tier?:'su
   {label:'Gestão',subtitle:'Planejamento, metas e governança',icon:'▦',tabs:['planejamento-estrategico','planejamento-semestral','base','metas','plano','diagnostico','equipe','cpa-autoavaliacao','automacao360'],tier:'both'},
   {label:'Gestão Institucional',subtitle:'Programas e metas do PDI',icon:'◎',tabs:['programas-pdi'],tier:'superior'},
   {label:'Regulação',subtitle:'Instrumentos e evidências MEC/INEP',icon:'◇',tabs:['emec','repositorio','validacao','avaliacao','novo_instrumento','biblioteca'],tier:'superior'},
-  {label:'Acadêmico',sortByLabel:true,subtitle:'Currículo, desempenho e avaliação',icon:'▤',tabs:['avalia360','discursiva','geral','cadastro','visao','construcao-curricular','trilhas-enade','enade','atividades-ensino','eorbit','backups','auditoria'],tier:'superior'},
+  {label:'Acadêmico',sortByLabel:true,subtitle:'Currículo, desempenho e avaliação',icon:'▤',tabs:['avalia360','discursiva','geral','cadastro','visao','construcao-curricular','matrizes-integralizacao','trilhas-enade','enade','atividades-ensino','eorbit','backups','auditoria'],tier:'superior'},
   {label:'Inteligência',subtitle:'Análises, integrações e decisões',icon:'◎',tabs:['mercado','analise','ia','fontes','conexoes','reitor','resultado-curso','simulador','raio-x-direito','vitrine-curso','aprendizagem'],tier:'superior'},
   {label:'Carreiras e Egressos',subtitle:'Relacionamento, desenvolvimento e empregabilidade',icon:'🎓',tabs:['conecta','egressos'],tier:'superior'},
   {label:'Extensão',subtitle:'Projetos de extensão, participantes e cobertura',icon:'🤝',tabs:['extensao'],tier:'superior'},
@@ -156,6 +157,7 @@ const TAB_DETAILS: Partial<Record<Tab,{icon:string;description:string}>> = {
  "escola-estagio":{icon:"▦",description:"Estágio Escolar, por etapa, turma e ano letivo"},
  "escola-captacao":{icon:"▦",description:"Captação Escolar, por etapa, turma e ano letivo"},
   "construcao-curricular":{icon:"🧬",description:"Matriz curricular por competências — perfil do egresso, DCNs e disciplinas"},
+  "matrizes-integralizacao":{icon:"🧭",description:"Matrizes curriculares hospedadas, importação de grades e curadoria para integralização"},
   "trilhas-enade":{icon:"🔬",description:"Trilhas de Formação ENADE — diagnóstico por competência e plano de ação"},
   "planejamento-estrategico":{icon:"◎",description:"Visão, análise de mercado, posicionamento e objetivos de longo prazo do curso"},
   "planejamento-semestral":{icon:"📅",description:"Atividades, eventos e ações organizados por semestre letivo"},
@@ -230,6 +232,7 @@ const TABS: [Tab, string][] = [
   ["gestao-escolar", "Consolidação Escolar"],
   ["mercado", "Inteligência de Mercado"],
   ["construcao-curricular", "Construção Curricular"],
+  ["matrizes-integralizacao", "Matrizes e Integralização 360°"],
   ["trilhas-enade", "Trilhas ENADE"],
   ["planejamento-estrategico", "Planejamento Estratégico"],
   ["automacao360", "Automação 360°"],
@@ -681,6 +684,8 @@ export default function Workspace({
  <Suspense fallback={<p role="status">Carregando Discursiva 360°…</p>}><Discursiva360 institutionId={String(id)} courses={data.courses.map(c=>({id:String(c.id),name:String(c.name)}))}/></Suspense>
  ) : tab === "construcao-curricular" ? (
         <Suspense fallback={<p role="status">Carregando construção curricular…</p>}><CurriculumBuilder institutionId={String(id)} courses={data.courses.map(c=>({id:String(c.id),name:String(c.name),code:String(c.code??"")}))} role={role} /></Suspense>
+      ) : tab === "matrizes-integralizacao" ? (
+        <Suspense fallback={<p role="status">Carregando matrizes e integralização…</p>}><MatrizesIntegralizacao institutionId={String(id)} courses={data.courses.map(c=>({id:String(c.id),name:String(c.name),code:String(c.code??"")}))} role={role} /></Suspense>
       ) : tab === "trilhas-enade" ? (
         <Suspense fallback={<p role="status">Carregando trilhas ENADE…</p>}><TrailAnalysis institutionId={String(id)} courses={data.courses.map(c=>({id:String(c.id),name:String(c.name),code:String(c.code??"")}))} role={role} /></Suspense>
       ) : tab === "atividades-ensino" || tab === "programas-pdi" ? (

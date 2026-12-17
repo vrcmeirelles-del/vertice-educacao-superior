@@ -21,6 +21,7 @@ export const PORTAL_MAIL_MODULES: Record<string, string> = {
   plano: "Planos de ação",
   biblioteca: "Biblioteca",
   "construcao-curricular": "Construção Curricular",
+  "matrizes-integralizacao": "Matrizes e Integralização 360°",
   "trilhas-enade": "Trilhas ENADE",
   inclusao: "Inclusão 360°",
   "acompanhamento-especial": "Acompanhamento Especial",
