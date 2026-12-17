@@ -3,9 +3,26 @@ import { ContextHelp } from '@/components/ContextHelp';
 /**
  * VerticeBI.tsx — BI unificado da plataforma Vértice
  * Visão cross-tier: Universidades + Escolas
+ *
+ * Fonte única com as demais telas: MRR de v_mrr_by_tier (visão financeira,
+ * como Master e Financeiro); documentos e achados com a mesma definição das
+ * páginas de instituição (exigências do repositório e diagnóstico), via
+ * @/lib/platform-kpis. A view legada v_doc_health segue só como fonte do
+ * Score IA, a mesma do gerenciador de documentos.
  */
 import { useState, useEffect, useCallback } from 'react';
 import { supabase } from '@/lib/supabase';
+import { listAllRepository } from '@/lib/repository-data';
+import {
+  avgTicket,
+  institutionDocHealth,
+  isActiveContractStatus,
+  isTrialContractStatus,
+  mrrByTier,
+  platformDocTotals,
+  type InstitutionDocHealth,
+} from '@/lib/platform-kpis';
+import type { Row } from '@/lib/area';
 
 interface Props {
   onBack: () => void;
@@ -30,58 +47,93 @@ interface Institution {
   state: string | null;
 }
 
+async function listAllDiagnosis(): Promise<Row[]> {
+  const all: Row[] = [];
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await supabase
+      .from('vertice_diagnosis_items')
+      .select('id, institution_id, status')
+      .order('id')
+      .range(from, from + 999);
+    if (error) throw error;
+    all.push(...((data ?? []) as Row[]));
+    if (!data || data.length < 1000) return all;
+  }
+}
+
 export default function VerticeBI({ onBack }: Props) {
   const [tiers, setTiers] = useState<TierSummary[]>([]);
   const [institutions, setInstitutions] = useState<Institution[]>([]);
-  const [docHealth, setDocHealth] = useState<any[]>([]);
+  const [health, setHealth] = useState<Record<string, InstitutionDocHealth>>({});
+  const [scores, setScores] = useState<Record<string, number>>({});
   const [loading, setLoading] = useState(true);
   const [error,setError]=useState(''),[updatedAt,setUpdatedAt]=useState(''),[selected,setSelected]=useState(''),[revision,setRevision]=useState(0);
 
   const load = useCallback(async () => {
     setLoading(true);setError('');
     try{
-    const [instRes, contractRes, modulesRes, docRes] = await Promise.all([
+    const [instRes, contractRes, modulesRes, docRes, mrrRes, requests, files, diagnosis] = await Promise.all([
       supabase.from('vertice_institutions').select('id, name, tier, acronym, city, state').eq('status', 'ativa'),
       supabase.rpc('vertice_platform_bi_contract_counts'),
       supabase.from('vertice_module_activations').select('institution_id, module_code, status'),
-      supabase.from('v_doc_health').select('*'),
+      supabase.from('v_doc_health').select('institution_id, avg_compliance_score'),
+      supabase.from('v_mrr_by_tier').select('*'),
+      listAllRepository('vertice_repository_requests'),
+      listAllRepository('vertice_repository_files'),
+      listAllDiagnosis(),
     ]);
 
-    for(const r of [instRes,contractRes,modulesRes,docRes])if(r.error)throw r.error;
+    for(const r of [instRes,contractRes,modulesRes,docRes,mrrRes])if(r.error)throw r.error;
     const insts = instRes.data || [];
     setInstitutions(insts);
 
     const contracts: {institution_id:string;status:string;total:number}[] = Array.isArray(contractRes.data)?contractRes.data:[];
     const modules = modulesRes.data || [];
-    if (docRes.data) setDocHealth(docRes.data);
+    const mrr = mrrByTier(mrrRes.data);
+
+    // Documentos/achados por instituição, mesma definição da página dela.
+    const healthByInstitution: Record<string, InstitutionDocHealth> = {};
+    for (const inst of insts) {
+      healthByInstitution[inst.id] = institutionDocHealth(inst.id, requests, files, diagnosis);
+    }
+    setHealth(healthByInstitution);
+
+    const scoreByInstitution: Record<string, number> = {};
+    for (const row of docRes.data || []) {
+      if (row.avg_compliance_score != null)
+        scoreByInstitution[row.institution_id] = Number(row.avg_compliance_score);
+    }
+    setScores(scoreByInstitution);
 
     // Agrupar por tier
     const tierMap: Record<string, TierSummary> = {};
     for (const tier of ['superior', 'escolas']) {
       const tierInsts = insts.filter(i => i.tier === tier);
       const tierContracts = contracts.filter(c =>
-        tierInsts.some(i => i.id === c.institution_id) && (c.status === 'active' || c.status === 'ativo')
+        tierInsts.some(i => i.id === c.institution_id) && isActiveContractStatus(c.status)
       );
       const tierTrials = contracts.filter(c =>
-        tierInsts.some(i => i.id === c.institution_id) && c.status === 'trial'
+        tierInsts.some(i => i.id === c.institution_id) && isTrialContractStatus(c.status)
       );
       const tierModules = modules.filter(m =>
         tierInsts.some(i => i.id === m.institution_id) && (m.status === 'ativo' || m.status === 'active')
       );
+      const activeContracts = tierContracts.reduce((sum,c)=>sum+Number(c.total||0),0);
+      const tierMrr = tier === 'superior' ? mrr.superior : mrr.escolas;
 
       tierMap[tier] = {
         tier,
         institutions: tierInsts.length,
-        contracts: tierContracts.reduce((sum,c)=>sum+Number(c.total||0),0),
-        mrr: null, // Não calculado sem fonte financeira consolidada.
-        avg_ticket: null,
+        contracts: activeContracts,
+        mrr: tierMrr,
+        avg_ticket: avgTicket(tierMrr, activeContracts),
         trials: tierTrials.reduce((sum,c)=>sum+Number(c.total||0),0),
         modules_active: tierModules.length,
       };
     }
     setTiers(Object.values(tierMap));
     setUpdatedAt(new Date().toISOString());setRevision(n=>n+1);
-    }catch(e){setError((e as Error).message||'Falha ao consultar BI Vértice');setTiers([]);setInstitutions([]);setDocHealth([]);}
+    }catch(e){setError((e as Error).message||'Falha ao consultar BI Vértice');setTiers([]);setInstitutions([]);setHealth({});setScores({});}
     finally{setLoading(false);}
   }, []);
 
@@ -92,11 +144,14 @@ export default function VerticeBI({ onBack }: Props) {
   const totalModules = tiers.reduce((s, t) => s + t.modules_active, 0);
   const totalMRR = tiers.length&&tiers.every(t=>t.mrr!=null)?tiers.reduce((s,t)=>s+(t.mrr??0),0):null;
 
-  const totalDocs = docHealth.reduce((s, d) => s + (d.total_docs || 0), 0);
-  const totalExpired = docHealth.reduce((s, d) => s + (d.expired_docs || 0), 0);
-  const totalFindings = docHealth.reduce((s, d) => s + (d.open_findings || 0), 0);
-  const avgCompliance = docHealth.filter(d => d.avg_compliance_score).length > 0
-    ? docHealth.reduce((s, d) => s + (d.avg_compliance_score || 0), 0) / docHealth.filter(d => d.avg_compliance_score).length
+  const docTotals = platformDocTotals(
+    institutions.map(i => health[i.id]).filter(Boolean),
+  );
+  const scoreValues = institutions
+    .map(i => scores[i.id])
+    .filter((value): value is number => value != null);
+  const avgCompliance = scoreValues.length > 0
+    ? scoreValues.reduce((s, value) => s + value, 0) / scoreValues.length
     : null;
 
   const KPI = ({ label, value, color, sub }: { label: string; value: string | number; color: string; sub?: string }) => (
@@ -151,16 +206,16 @@ export default function VerticeBI({ onBack }: Props) {
       {error&&<p role="alert">Não foi possível consultar o BI: {error}</p>}
       <label>Fontes dos módulos por instituição <select aria-label="Instituição das fontes do BI" value={selected} onChange={e=>setSelected(e.target.value)}><option value="">Selecione uma instituição</option>{institutions.map(i=><option key={i.id} value={i.id}>{i.name} · {i.tier==='escolas'?'Escolas':'Ensino Superior'}</option>)}</select></label>
       {selected&&institutions.some(i=>i.id===selected)&&<ModuleSourceStatus institutionId={selected} revision={revision}/>}
-      <p style={{fontSize:12,color:'#617383'}}>Os totais incluem ambientes de demonstração cadastrados, identificados pelo nome. MRR e ticket dependem da consolidação financeira e não são presumidos como zero.</p>
+      <p style={{fontSize:12,color:'#617383'}}>Os totais incluem ambientes de demonstração cadastrados, identificados pelo nome. MRR vem da visão financeira (a mesma do Master e do Financeiro); documentos são as exigências do repositório (validados/total) e achados os do diagnóstico, como nas páginas das instituições.</p>
       {/* KPIs globais */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: 10, marginBottom: 24 }}>
         <KPI label="Instituições" value={totalInst} color="#333" sub={`${tiers.find(t=>t.tier==='superior')?.institutions||0} IES · ${tiers.find(t=>t.tier==='escolas')?.institutions||0} escolas`} />
         <KPI label="MRR Total" value={totalMRR==null?'Não calculado':`R$ ${totalMRR.toLocaleString('pt-BR')}`} color="#16a34a" />
         <KPI label="Contratos" value={totalContracts} color="#ea580c" />
         <KPI label="Módulos ativos" value={totalModules} color="#2563eb" />
-        <KPI label="Documentos" value={totalDocs} color="#7c3aed" sub={totalDocs===0?'Sem documentos na fonte':totalExpired>0?`${totalExpired} vencidos`:'Nenhum vencido na fonte consultada'} />
+        <KPI label="Documentos" value={docTotals.total} color="#7c3aed" sub={docTotals.total===0?'Sem exigências na fonte':`${docTotals.validated} validados · ${docTotals.late} em atraso`} />
         <KPI label="Score IA médio" value={avgCompliance ? avgCompliance.toFixed(0) : '—'} color={avgCompliance && avgCompliance >= 70 ? '#16a34a' : '#ca8a04'} />
-        <KPI label="Achados abertos" value={totalFindings} color={totalFindings > 0 ? '#dc2626' : '#16a34a'} />
+        <KPI label="Achados abertos" value={docTotals.openFindings} color={docTotals.openFindings > 0 ? '#dc2626' : '#16a34a'} />
       </div>
 
       {/* Cards por tier */}
@@ -178,13 +233,14 @@ export default function VerticeBI({ onBack }: Props) {
             <th style={{ padding: '8px 6px', fontSize: 11, fontWeight: 600, color: '#666' }}>INSTITUIÇÃO<ContextHelp title="INSTITUIÇÃO" /></th>
             <th style={{ padding: '8px 6px', fontSize: 11, fontWeight: 600, color: '#666' }}>TIPO</th>
             <th style={{ padding: '8px 6px', fontSize: 11, fontWeight: 600, color: '#666' }}>CIDADE/UF</th>
-            <th style={{ padding: '8px 6px', fontSize: 11, fontWeight: 600, color: '#666' }}>DOCS</th>
+            <th style={{ padding: '8px 6px', fontSize: 11, fontWeight: 600, color: '#666' }}>DOCS VALIDADOS/TOTAL</th>
             <th style={{ padding: '8px 6px', fontSize: 11, fontWeight: 600, color: '#666' }}>SCORE IA</th>
           </tr>
         </thead>
         <tbody>
           {institutions.map(i => {
-            const dh = docHealth.find(d => d.institution_id === i.id);
+            const dh = health[i.id];
+            const score = scores[i.id];
             return (
               <tr key={i.id} style={{ borderBottom: '1px solid #f0f0f0' }}>
                 <td style={{ padding: '8px 6px', fontWeight: 600 }}>
@@ -198,9 +254,9 @@ export default function VerticeBI({ onBack }: Props) {
                   }}>{i.tier === 'superior' ? 'IES' : 'Escola'}</span>
                 </td>
                 <td style={{ padding: '8px 6px', color: '#666' }}>{i.city}/{i.state}</td>
-                <td style={{ padding: '8px 6px' }}>{dh?.total_docs ?? 0}</td>
-                <td style={{ padding: '8px 6px', fontWeight: 700, color: dh?.avg_compliance_score >= 70 ? '#16a34a' : dh?.avg_compliance_score ? '#ca8a04' : '#999' }}>
-                  {dh?.avg_compliance_score?.toFixed(0) ?? '—'}
+                <td style={{ padding: '8px 6px' }}>{dh ? `${dh.validated}/${dh.total}` : '0/0'}</td>
+                <td style={{ padding: '8px 6px', fontWeight: 700, color: score != null && score >= 70 ? '#16a34a' : score != null ? '#ca8a04' : '#999' }}>
+                  {score != null ? score.toFixed(0) : '—'}
                 </td>
               </tr>
             );
