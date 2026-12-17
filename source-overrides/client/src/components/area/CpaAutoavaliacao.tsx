@@ -575,7 +575,7 @@ function CampanhasCPA({ institutionId, role }: { institutionId: string; role: st
   const handleStatus = async (id: string, status: string) => {
     const { error } = await supabase.from('vertice_cpa_campaigns').update({ status, updated_at: new Date().toISOString() }).eq('id', id);
     if (error) {
-      alert('Não foi possível alterar a campanha. Campanhas de estudantes exigem lista oficial aprovada pela Secretaria e canal Portal.');
+      alert('Não foi possível alterar a campanha. Campanhas protegidas exigem lista oficial aprovada e canal Portal.');
       return;
     }
     setCampaigns(prev => prev.map(c => c.id === id ? { ...c, status } : c));
@@ -738,6 +738,79 @@ function CampaignForm({ instruments, cycles, audiences, onCreate, onCancel }: {
   );
 }
 
+type CpaCourseParticipation = { course_label:string; eligible:number; completed:number|null; pending:number|null; completion_pct:number|null };
+function CpaCourseParticipationPanel({ campaigns }: { campaigns:CpaCampaign[] }) {
+  const studentCampaigns=campaigns.filter(c=>c.target_audience==='estudante');
+  const [choice,setChoice]=useState('');
+  const campaignId=studentCampaigns.some(c=>c.id===choice)?choice:studentCampaigns[0]?.id||'';
+  const [data,setData]=useState<CpaCourseParticipation[]>([]);
+  const [loading,setLoading]=useState(false);
+  const [error,setError]=useState('');
+  const [refresh,setRefresh]=useState(0);
+  const [sort,setSort]=useState<'completion'|'pending'|'completed'>('completion');
+  useEffect(()=>{
+    let alive=true;
+    setData([]);setError('');
+    if(!campaignId){setLoading(false);return;}
+    setLoading(true);
+    void (async()=>{
+      try{
+        const result=await supabase.rpc('vertice_cpa_participation_by_course',{p_campaign:campaignId});
+        if(!alive)return;
+        if(result.error)throw result.error;
+        setData((result.data||[]) as CpaCourseParticipation[]);
+      }catch{if(alive)setError('Não foi possível consultar a participação por curso.');}
+      finally{if(alive)setLoading(false);}
+    })();
+    return ()=>{alive=false;};
+  },[campaignId,refresh]);
+  if(!studentCampaigns.length)return null;
+  const rows=[...data].sort((a,b)=>{
+    if(a.completed===null)return b.completed===null?0:1;
+    if(b.completed===null)return -1;
+    const delta=sort==='pending'?Number(b.pending)-Number(a.pending):sort==='completed'?Number(b.completed)-Number(a.completed):Number(a.completion_pct)-Number(b.completion_pct);
+    return delta||Number(b.pending)-Number(a.pending)||a.course_label.localeCompare(b.course_label,'pt-BR');
+  });
+  return <div style={{margin:'20px 0',padding:16,border:'1px solid #e2e8f0',borderRadius:10}}>
+    <h4 style={{margin:'0 0 8px'}}>Participação discente por curso</h4>
+    <p className="alumni-hint">Acompanhe adesão e pendências para mobilizar as coordenações. São contagens de elegibilidade concluída, sem vincular respostas individuais ao curso. Cada campanha tem sua própria base.</p>
+    <div style={{display:'flex',gap:10,flexWrap:'wrap',marginBottom:12}}>
+      <label>Campanha <select value={campaignId} onChange={e=>setChoice(e.target.value)}>{studentCampaigns.map(c=><option key={c.id} value={c.id}>{c.title}</option>)}</select></label>
+      <label>Ordenar por <select value={sort} onChange={e=>setSort(e.target.value as typeof sort)}><option value="completion">Menor adesão primeiro</option><option value="pending">Mais faltantes</option><option value="completed">Mais concluídos</option></select></label>
+      <button className="alumni-btn-small" onClick={()=>setRefresh(x=>x+1)}>Atualizar</button>
+    </div>
+    {loading?<p className="alumni-loading">Atualizando participação…</p>:error?<p role="alert">{error}</p>:!rows.length?<EmptyState msg="Nenhuma lista de elegibilidade aprovada para esta campanha."/>:<div className="alumni-table-wrapper">
+      <table className="alumni-table"><thead><tr><th>Curso</th><th>Elegíveis</th><th>Concluíram</th><th>Faltam</th><th>Adesão</th></tr></thead>
+        <tbody>{rows.map(r=><tr key={r.course_label}><td><strong>{r.course_label}</strong></td><td>{r.eligible}</td><td>{r.completed??'—'}</td><td>{r.pending??'—'}</td><td>{r.completion_pct===null?'—':`${Number(r.completion_pct).toLocaleString('pt-BR')}%`}</td></tr>)}</tbody>
+      </table>
+    </div>}
+    <p className="alumni-hint">Cursos com menos de cinco elegíveis são agrupados. A contagem de grupos muito pequenos é suprimida.</p>
+  </div>;
+}
+
+// Usa exclusivamente os resultados agregados autorizados da campanha. ACI identifica os itens
+// adicionados a partir do complemento de acessibilidade, sem cruzar respostas individuais.
+function CpaAccessibilityIndicator({ questions }: { questions:any[] }) {
+  const items=questions.filter(q=>q.question_type==='likert' && typeof q.stable_code==='string' && /-ACI-[0-9]+$/.test(q.stable_code));
+  if(!items.length)return null;
+  const visible=items.filter(q=>!q.suppressed && Number(q.valid_count)>=5 && q.top2_count!=null && q.valid_count!=null);
+  const valid=visible.reduce((s,q)=>s+Number(q.valid_count),0);
+  const favorable=visible.reduce((s,q)=>s+Number(q.top2_count),0);
+  const pct=valid>0?Math.round(1000*favorable/valid)/10:null;
+  return <div style={{margin:'16px 0',padding:16,border:'1px solid #bfdbfe',borderRadius:10,background:'#eff6ff'}}>
+    <h4 style={{margin:'0 0 6px'}}>Indicador de Acessibilidade e Inclusão Institucional</h4>
+    <div style={{display:'flex',gap:16,flexWrap:'wrap',alignItems:'center',marginBottom:8}}>
+      <div><strong style={{fontSize:'1.6rem',color:'#1d4ed8'}}>{pct==null?'N/D':pct.toLocaleString('pt-BR')+'%'}</strong><div className="alumni-hint">Favorabilidade dos itens de acessibilidade</div></div>
+      <div><strong>{visible.length} de {items.length} itens</strong><div className="alumni-hint">Com amostra válida suficiente</div></div>
+    </div>
+    <p className="alumni-hint">Cálculo pela soma das respostas favoráveis (duas categorias superiores da escala) dividida pela soma das respostas válidas dos itens temáticos desta campanha. Não representa percentual de pessoas nem certificação de conformidade. Não sei avaliar e não se aplica são excluídos.</p>
+    <div className="alumni-table-wrapper"><table className="alumni-table"><thead><tr><th>Questão</th><th>Respostas válidas</th><th>Favorabilidade</th></tr></thead><tbody>
+      {items.map(q=>{const shown=visible.includes(q);return <tr key={q.question_id}><td>{q.question_text}</td><td>{shown?q.valid_count:'—'}</td><td>{shown&&q.favorability_pct!=null?`${Number(q.favorability_pct).toLocaleString('pt-BR')}%`:'Amostra insuficiente'}</td></tr>;})}
+    </tbody></table></div>
+    <p className="alumni-hint">Mínimo de cinco respostas válidas por item. Os resultados são separados por campanha; não combinar públicos ou avaliações diferentes sem critérios metodológicos.</p>
+  </div>;
+}
+
 function ResultadosCPA({ institutionId, campIndicators }: { institutionId: string; campIndicators: CpaCampaignIndicator[] }) {
   const [campaigns, setCampaigns] = useState<CpaCampaign[]>([]);
   const [selectedCamp, setSelectedCamp] = useState('');
@@ -770,6 +843,7 @@ function ResultadosCPA({ institutionId, campIndicators }: { institutionId: strin
   return (
     <section>
       <h3>📈 Resultados e Indicadores</h3>
+      <CpaCourseParticipationPanel campaigns={campaigns} />
 
       {/* Seletor de campanha */}
       <div style={{ display: 'flex', gap: 8, marginBottom: 16, flexWrap: 'wrap' }}>
@@ -793,6 +867,7 @@ function ResultadosCPA({ institutionId, campIndicators }: { institutionId: strin
           <div className="alumni-kpi"><div className="alumni-kpi-value">{AUDIENCES[results.target_audience] || results.target_audience}</div><div className="alumni-kpi-label">Segmento</div></div>
         </div>
 
+        <CpaAccessibilityIndicator questions={Array.isArray(results.questions) ? results.questions : []} />
         {results.suppressed_items > 0 && <p className="alumni-hint">{results.suppressed_items} item(ns) sem cinco respostas válidas foram excluídos dos indicadores. Não confundir ausência de dados com resultado zero.</p>}
         {/* Abas de visualização */}
         <div style={{ display: 'flex', gap: 6, marginBottom: 16 }}>

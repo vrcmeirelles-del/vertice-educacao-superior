@@ -12,7 +12,8 @@ export default function CpaAvaliacao() {
   const params = new URLSearchParams(window.location.search);
   const campaignId = params.get('campanha') || '';
 
-  const [accessMode, setAccessMode] = useState<'student' | 'legacy' | null>(null);
+  const [accessMode, setAccessMode] = useState<'student' | 'person' | 'legacy' | null>(null);
+  const [identifierType,setIdentifierType] = useState<'employee_id'|'cpf'|'invite_code'>('employee_id');
   const [accessTitle, setAccessTitle] = useState('');
   const [enrollment, setEnrollment] = useState('');
   const [course, setCourse] = useState('');
@@ -43,6 +44,11 @@ export default function CpaAvaliacao() {
           setCourseOptions(intro.data.courses); setAccessMode('student');
           setAccessTitle(intro.data.title || 'Autoavaliação institucional'); setLoading(false); return;
         }
+        if (intro.data.mode === 'person') {
+          if (!['employee_id','cpf','invite_code'].includes(intro.data.identifier_type)) throw new Error('unavailable');
+          setIdentifierType(intro.data.identifier_type); setAccessMode('person');
+          setAccessTitle(intro.data.title || 'Autoavaliação institucional'); setLoading(false); return;
+        }
         if (intro.data.mode !== 'legacy') throw new Error('unavailable');
         setAccessMode('legacy');
       } catch {
@@ -68,13 +74,13 @@ export default function CpaAvaliacao() {
   }, [campaignId]);
 
   const validateStudent = async () => {
-    if (saving || !enrollment.trim() || !courseOptions.includes(course)) {
-      setError('Informe sua matrícula e selecione seu curso.'); return;
+    if (saving || !enrollment.trim() || (accessMode === 'student' && !courseOptions.includes(course))) {
+      setError(accessMode === 'student' ? 'Informe sua matrícula e selecione seu curso.' : 'Informe seu identificador de elegibilidade.'); return;
     }
     setSaving(true); setError('');
     try {
       const { data, error: validationError } = await supabase.functions.invoke('vertice-student-portal', {
-        body: { action: 'cpa_login', campaign_id: campaignId, enrollment_code: enrollment.trim(), course }
+        body: { action: 'cpa_login', campaign_id: campaignId, enrollment_code: enrollment.trim(), ...(accessMode === 'student' ? { course } : {}) }
       });
       if (validationError || !data?.ok || !data.session || !data.campaign || !data.questions?.length) {
         setError('Não foi possível validar seu acesso. Confira seus dados ou consulte a CPA, inclusive se já respondeu.'); return;
@@ -116,7 +122,7 @@ export default function CpaAvaliacao() {
 
     setSaving(true); setError('');
     try {
-      if (accessMode === 'student') {
+      if (accessMode === 'student' || accessMode === 'person') {
         if (!cpaSession) { setError('Seu acesso expirou. Reabra a avaliação para validar novamente.'); return; }
         const payload = questions.flatMap(q => {
           const a = answers[q.id];
@@ -171,35 +177,35 @@ export default function CpaAvaliacao() {
       <div style={{ ...box, textAlign: 'center', background: '#f0fdf4', border: '2px solid #16a34a' }}>
         <div style={{ fontSize: '3rem', marginBottom: 12 }}>✅</div>
         <h2 style={{ margin: '0 0 8px', color: '#16a34a' }}>Avaliação enviada!</h2>
-        <p style={{ color: '#475569' }}>Obrigado pela sua participação. As respostas contribuem para a melhoria da instituição e não incluem sua matrícula ou curso de validação.</p>
+        <p style={{ color: '#475569' }}>Obrigado pela sua participação. As respostas contribuem para a melhoria da instituição e não incluem o identificador utilizado para validação.</p>
         {instName && <p style={{ fontSize: '.85rem', color: '#64748b', marginTop: 12 }}>{instName}</p>}
       </div>
     </div>
   );
 
-  if (accessMode === 'student' && !campaign) return (
+  if ((accessMode === 'student' || accessMode === 'person') && !campaign) return (
     <div style={{ maxWidth: 440, margin: '40px auto', padding: 16, fontFamily: 'system-ui, sans-serif' }}>
       <div style={{ ...box, padding: 24 }}>
-        <h1 style={{ fontSize: '1.25rem', color: '#0f172a', margin: '0 0 8px' }}>CPA 360° · Acesso do estudante</h1>
+        <h1 style={{ fontSize: '1.25rem', color: '#0f172a', margin: '0 0 8px' }}>CPA 360° · {accessMode === 'student' ? 'Acesso do estudante' : 'Acesso do participante'}</h1>
         <p style={{ color: '#475569', marginBottom: 20 }}>{accessTitle}</p>
         <form onSubmit={e => { e.preventDefault(); if (!saving) void validateStudent(); }} style={{ display: 'grid', gap: 14 }}>
-          <label style={{ display: 'grid', gap: 6, fontWeight: 600 }}>Matrícula
+          <label style={{ display: 'grid', gap: 6, fontWeight: 600 }}>{accessMode === 'student' ? 'Matrícula' : identifierType === 'cpf' ? 'CPF' : identifierType === 'invite_code' ? 'Código individual de convite' : 'Matrícula funcional ou código docente'}
             <input required value={enrollment} onChange={e => setEnrollment(e.target.value)} autoComplete="off" maxLength={60}
               style={{ width: '100%', padding: 12, border: '1px solid #cbd5e1', borderRadius: 8, fontSize: '1rem', boxSizing: 'border-box' }} />
           </label>
-          <label style={{ display: 'grid', gap: 6, fontWeight: 600 }}>Curso
+          {accessMode === 'student' && <label style={{ display: 'grid', gap: 6, fontWeight: 600 }}>Curso
             <select required value={course} onChange={e => setCourse(e.target.value)}
               style={{ width: '100%', padding: 12, color: '#0f172a', background: '#fff', border: '1px solid #cbd5e1', borderRadius: 8, fontSize: '1rem', boxSizing: 'border-box' }}>
               <option value="">Selecione seu curso</option>
               {courseOptions.map(label => <option key={label} value={label}>{label}</option>)}
             </select>
-          </label>
+          </label>}
           {error && <p role="alert" style={{ color: '#b91c1c', fontSize: '.85rem', margin: 0 }}>{error}</p>}
           <button type="submit" disabled={saving} style={{ ...btn, background: '#2563eb', color: '#fff', padding: 14, opacity: saving ? .6 : 1 }}>
             {saving ? 'Validando…' : 'Iniciar avaliação'}
           </button>
         </form>
-        <p style={{ color: '#64748b', fontSize: '.8rem', lineHeight: 1.5, marginBottom: 0 }}>Seus dados são utilizados exclusivamente para conferir a elegibilidade e evitar respostas duplicadas. Matrícula e curso não são gravados junto às respostas. Não informe dados pessoais nas perguntas abertas.</p>
+        <p style={{ color: '#64748b', fontSize: '.8rem', lineHeight: 1.5, marginBottom: 0 }}>Seus dados são utilizados exclusivamente para conferir a elegibilidade e evitar respostas duplicadas. O identificador de acesso não é gravado junto às respostas. Não informe dados pessoais nas perguntas abertas.</p>
       </div>
     </div>
   );
@@ -277,7 +283,7 @@ export default function CpaAvaliacao() {
                   )}
 
                   {q.question_type === 'text' && (
-                    <textarea value={a.text} onChange={e => setAnswer(q.id, 'text', e.target.value)} rows={3} maxLength={accessMode === 'student' ? 2000 : undefined}
+                    <textarea value={a.text} onChange={e => setAnswer(q.id, 'text', e.target.value)} rows={3} maxLength={accessMode === 'student' || accessMode === 'person' ? 2000 : undefined}
                       placeholder="Descreva a situação ou melhoria, sem informar nomes ou dados pessoais."
                       style={{ width: '100%', padding: 10, borderRadius: 8, border: '1px solid #e2e8f0', fontSize: '.85rem', resize: 'vertical', fontFamily: 'inherit' }} />
                   )}

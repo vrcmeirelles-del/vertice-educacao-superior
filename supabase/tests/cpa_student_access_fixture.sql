@@ -180,3 +180,51 @@ begin
 end;
 $test$;
 reset role;
+
+-- Públicos adicionais e participação agregada: apenas dados sintéticos.
+\ir ../migrations/20261216230554_cpa_publicos_participacao.sql
+do $test$
+declare inst uuid:=gen_random_uuid();ins uuid:=gen_random_uuid();camp uuid:=gen_random_uuid();q uuid:=gen_random_uuid(); r jsonb; tok text:=repeat('b',64);
+begin
+ insert into public.vertice_institutions values(inst,'IES técnica sintética');
+ insert into public.vertice_cpa_instruments values(ins,inst,'tecnico','publicado',null);
+ insert into public.vertice_cpa_campaigns values(camp,inst,ins,'Técnicos sintéticos','tecnico','rascunho',now()-interval '1 day',now()+interval '1 day',array['portal'],null,false,true);
+ insert into public.vertice_cpa_questions(id,instrument_id,stable_code,sort_order,question_text,question_type,scale_config,required) values(q,ins,'Q1',1,'Teste','boolean',null,true);
+ begin update public.vertice_cpa_campaigns set status='ativa' where id=camp; raise exception 'Ativação sem lista aceita'; exception when check_violation then null; end;
+ begin update public.vertice_cpa_campaigns set roster_required=false where id=camp; raise exception 'Remoção da proteção aceita'; exception when check_violation then null; end;
+ if public.vertice_cpa_nonstudent_submission_allowed(camp) then raise exception 'Bypass de público protegido'; end if;
+ insert into public.vertice_cpa_student_access_config values(camp,inst,'2026/2','RH sintético',1,now(),true,'cpf');
+ insert into public.vertice_cpa_student_eligibility(campaign_id,credential_hash,enrollment_hash,course_label) values(camp,repeat('a',64),repeat('c',64),'SEM RECORTE POR CURSO');
+ update public.vertice_cpa_campaigns set status='ativa' where id=camp;
+ r:=public.vertice_cpa_student_access('info',camp);
+ if r->>'mode' is distinct from 'person' or r->>'identifier_type' is distinct from 'cpf' or r ? 'courses' then raise exception 'Modo de acesso incorreto'; end if;
+ if (public.vertice_cpa_student_access('login',camp,jsonb_build_object('credential_hash',repeat('d',64),'token_hash',tok))->>'ok')::boolean then raise exception 'Credencial errada aceita'; end if;
+ if not (public.vertice_cpa_student_access('login',camp,jsonb_build_object('credential_hash',repeat('a',64),'token_hash',tok))->>'ok')::boolean then raise exception 'Credencial válida recusada'; end if;
+ if not (public.vertice_cpa_student_access('submit',camp,jsonb_build_object('token_hash',tok,'answers',jsonb_build_array(jsonb_build_object('question_id',q,'value','Sim','text','','is_na',false,'is_dk',false))))->>'ok')::boolean then raise exception 'Envio válido recusado'; end if;
+ if (public.vertice_cpa_student_access('login',camp,jsonb_build_object('credential_hash',repeat('a',64),'token_hash',tok))->>'ok')::boolean then raise exception 'Segunda conclusão aceita'; end if;
+ if (select count(*) from public.vertice_cpa_responses where campaign_id=camp and invitation_id is null)<>1 then raise exception 'Vínculo indevido de resposta'; end if;
+end;
+$test$;
+-- A base discente anterior de um elegível precisa ter conclusão suprimida.
+set role service_role;
+do $test$
+begin
+ if not exists(select 1 from public.vertice_cpa_campaigns c cross join lateral public.vertice_cpa_participation_by_course(c.id) p where c.title='CPA sintética' and p.eligible=1 and p.completed is null and p.pending is null and p.completion_pct is null) then raise exception 'Supressão de grupo pequeno incorreta'; end if;
+ if exists(select 1 from public.vertice_cpa_campaigns c cross join lateral public.vertice_cpa_participation_by_course(c.id) p where c.target_audience<>'estudante') then raise exception 'Indicador indevido para outro público'; end if;
+end;
+$test$;
+reset role;
+set role authenticated;
+do $test$
+begin
+ begin
+   perform p.* from public.vertice_cpa_campaigns c cross join lateral public.vertice_cpa_participation_by_course(c.id) p where c.title='CPA sintética';
+   raise exception 'Ranking acessível sem vínculo';
+ exception when insufficient_privilege then null; end;
+ begin
+   insert into public.vertice_cpa_responses(campaign_id) select id from public.vertice_cpa_campaigns where title='Técnicos sintéticos';
+   raise exception 'Inserção direta em campanha protegida aceita';
+ exception when insufficient_privilege then null; end;
+end;
+$test$;
+reset role;
