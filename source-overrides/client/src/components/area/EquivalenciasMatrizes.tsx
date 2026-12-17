@@ -395,37 +395,37 @@ export default function EquivalenciasMatrizes({
   return (
     <div>
       <h3>Equivalências entre matrizes</h3>
-      <p style={{ color: 'var(--ink-soft)' }}>
+      <p className="m-soft">
         Confronto origem × destino: o que for lógico (código ou nome exato, mesma CH, período compatível,
         sem ambiguidade) casa automaticamente, com auditoria e reversível; o que for divergente fica como
         pendência de validação humana, com fundamento obrigatório.
         Entre matrizes em rascunho, candidatas e simulação; publicar o conjunto exige as duas matrizes publicadas ou arquivadas.
       </p>
-      {notice && <p role="status" style={{ background: 'var(--accent-light)', borderRadius: 8, padding: '10px 12px' }}>{notice}</p>}
-      {error && <p role="alert" style={{ color: '#b91c1c' }}>{error}</p>}
+      {notice && <p role="status" className="m-notice">{notice}</p>}
+      {error && <p role="alert" className="m-error">{error}</p>}
       {sets === null && !error && <p role="status">Carregando conjuntos…</p>}
       {sets !== null && sets.length > 0 && (
-        <p style={{ color: 'var(--ink-soft)' }}>
+        <p className="m-soft">
           Conjuntos existentes: {sets.map(s =>
             `${s.sourceCourseName} (${s.sourceLabel}) → ${s.targetCourseName} (${s.targetLabel}) · ${PURPOSE_LABEL[s.purpose]} · ${SET_STATUS_LABEL[s.status]} v${s.version}`,
           ).join(' · ')}
         </p>
       )}
 
-      <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', margin: '12px 0' }}>
-        <label>Matriz de origem{' '}
+      <div className="m-toolbar">
+        <label className="m-field">Matriz de origem
           <select value={sourceId} disabled={busy} onChange={e => { setSourceId(e.target.value); void loadPair(e.target.value, targetId, purpose); }}>
             <option value="">Selecione</option>
             {matrices.map(m => <option key={m.id} value={m.id}>{matrixOptionLabel(m)}</option>)}
           </select>
         </label>
-        <label>Matriz de destino{' '}
+        <label className="m-field">Matriz de destino
           <select value={targetId} disabled={busy} onChange={e => { setTargetId(e.target.value); void loadPair(sourceId, e.target.value, purpose); }}>
             <option value="">Selecione</option>
             {matrices.map(m => <option key={m.id} value={m.id}>{matrixOptionLabel(m)}</option>)}
           </select>
         </label>
-        <label>Finalidade{' '}
+        <label className="m-field">Finalidade
           <select value={purpose} disabled={busy} onChange={e => {
             const next = e.target.value as EquivalencePurpose;
             setPurpose(next);
@@ -446,7 +446,7 @@ export default function EquivalenciasMatrizes({
             {setStatus ? ` Conjunto: ${SET_STATUS_LABEL[setStatus]}.` : ' Conjunto ainda não salvo.'}
           </p>
           {generated.conflicts.length > 0 && (
-            <div style={{ color: '#92400e' }}>
+            <div className="m-warnbox">
               <strong>Conflitos para revisão ({generated.conflicts.length}):</strong>
               <ul>
                 {generated.conflicts.slice(0, 20).map((c, i) => (
@@ -456,17 +456,17 @@ export default function EquivalenciasMatrizes({
             </div>
           )}
 
-          <div style={{ border: '1px solid var(--border, #e2e8f0)', borderRadius: 10, padding: 12, margin: '12px 0' }}>
+          <div className="m-panel">
             <strong>Casamentos automáticos:</strong> {autoDecisions.length} aplicado(s) pela regra lógica
             (código ou nome exato, mesma CH, período compatível, sem ambiguidade), com auditoria e reversíveis.{' '}
             <strong>Pendências de validação:</strong> {pendingCount} destino(s) divergente(s) na fila abaixo.{' '}
             {autoDecisions.length > 0 && (
               <>
-                <button type="button" disabled={busy} onClick={() => setShowAutoReport(v => !v)}>
+                <button type="button" className="m-btn" disabled={busy} onClick={() => setShowAutoReport(v => !v)}>
                   {showAutoReport ? 'Ocultar relatório' : 'Ver relatório para conferência'}
                 </button>{' '}
                 {canWrite && (
-                  <button type="button" disabled={busy} onClick={undoAutoMatches}>
+                  <button type="button" className="m-btn" disabled={busy} onClick={undoAutoMatches}>
                     Desfazer casamentos automáticos
                   </button>
                 )}
@@ -485,7 +485,7 @@ export default function EquivalenciasMatrizes({
             )}
           </div>
 
-          <label>Filtrar fila{' '}
+          <label className="m-field">Filtrar fila
             <select value={filter} onChange={e => setFilter(e.target.value as typeof filter)}>
               <option value="todos">Todos os destinos</option>
               <option value="revisar">Pendências de validação</option>
@@ -494,7 +494,7 @@ export default function EquivalenciasMatrizes({
             </select>
           </label>
 
-          <div style={{ overflowX: 'auto', maxHeight: 560, overflowY: 'auto', marginTop: 10 }}>
+          <div className="m-scroll" style={{ maxHeight: 560 }}>
             <table>
               <thead>
                 <tr>
@@ -511,7 +511,7 @@ export default function EquivalenciasMatrizes({
                     <tr key={t.code}>
                       <td>{t.period}º · {t.name}<br /><small>{t.code} · {t.hoursTotal}h · {t.kind}</small></td>
                       <td>
-                        {options.length === 0 && !decision && <span style={{ color: 'var(--ink-soft)' }}>sem candidato</span>}
+                        {options.length === 0 && !decision && <span className="m-soft">sem candidato</span>}
                         {options.length > 0 && (
                           <select
                             aria-label={`Candidato para ${t.name}`}
@@ -565,7 +565,7 @@ export default function EquivalenciasMatrizes({
                       </td>
                       <td>{selected ? `${Math.round(selected.confidence * 100)}%` : '—'}</td>
                       <td><small>{selected?.evidence.join('; ') ?? '—'}</small></td>
-                      <td>{decision ? decision.state : selected ? 'candidata' : '—'}</td>
+                      <td>{decision || selected ? <span className={`m-pill ${decision?.state === 'homologada' ? 'published' : decision?.state === 'indeferida' ? 'div' : 'draft'}`}>{decision ? decision.state : 'candidata'}</span> : '—'}</td>
                       <td>
                         {selected && canWrite && (
                           <>
@@ -589,11 +589,11 @@ export default function EquivalenciasMatrizes({
                       <td style={{ whiteSpace: 'nowrap' }}>
                         {selected && canWrite && (
                           <>
-                            <button type="button" disabled={busy}
+                            <button type="button" className="m-btn primary" disabled={busy}
                               onClick={() => decide(t.code, selected, { state: 'homologada' })}>Homologar</button>{' '}
-                            <button type="button" disabled={busy}
+                            <button type="button" className="m-btn" disabled={busy}
                               onClick={() => decide(t.code, selected, { state: 'indeferida' })}>Indeferir</button>{' '}
-                            <button type="button" disabled={busy}
+                            <button type="button" className="m-btn" disabled={busy}
                               onClick={() => decide(t.code, selected, { state: 'candidata' })}>Candidata</button>
                           </>
                         )}
@@ -627,14 +627,14 @@ export default function EquivalenciasMatrizes({
 
           {canWrite && (
             <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 14 }}>
-              <button type="button" disabled={busy} onClick={() => void save()}>
+              <button type="button" className="m-btn primary" disabled={busy} onClick={() => void save()}>
                 Salvar conjunto em rascunho
               </button>
-              <button type="button" disabled={busy || !setId || setStatus !== 'draft'} onClick={() => void publish()}>
+              <button type="button" className="m-btn primary" disabled={busy || !setId || setStatus !== 'draft'} onClick={() => void publish()}>
                 Publicar conjunto
               </button>
               {setId && setStatus === 'published' && (
-                <button type="button" disabled={busy} onClick={() => void (async () => {
+                <button type="button" className="m-btn" disabled={busy} onClick={() => void (async () => {
                   setBusy(true);
                   try {
                     const r = await newEquivalenceSetVersion(institutionId, setId);
@@ -648,7 +648,7 @@ export default function EquivalenciasMatrizes({
                 </button>
               )}
               {setId && setStatus !== 'archived' && (
-                <button type="button" disabled={busy} onClick={() => void (async () => {
+                <button type="button" className="m-btn" disabled={busy} onClick={() => void (async () => {
                   if (!window.confirm('Arquivar este conjunto? O conteúdo é preservado.')) return;
                   setBusy(true);
                   try {
@@ -664,7 +664,7 @@ export default function EquivalenciasMatrizes({
                 </button>
               )}
               {!bothImmutable && (
-                <span style={{ color: 'var(--ink-soft)' }}>
+                <span className="m-soft">
                   Publicação indisponível enquanto origem ou destino estiver em rascunho — candidatas e simulação já funcionam.
                 </span>
               )}
@@ -704,7 +704,7 @@ function GroupForm({
       </select>{' '}
       <input aria-label="Fundamento do grupo" value={fundamento} placeholder="Fundamento"
         onChange={e => setFundamento(e.target.value)} />{' '}
-      <button type="button" disabled={busy || !sourceCode}
+      <button type="button" className="m-btn" disabled={busy || !sourceCode}
         onClick={() => { onAdd({ sourceCode, groupKind, fundamento: fundamento.trim() }); setSourceCode(''); setFundamento(''); }}>
         Destinar ao grupo
       </button>
