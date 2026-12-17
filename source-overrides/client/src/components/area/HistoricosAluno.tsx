@@ -1,0 +1,203 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import type { MatrixSummary } from '@/lib/matrizes-integralizacao-api';
+import {
+  computeTrajectory, entryCategory, matchEntries, situationLabel,
+  type MatchResult, type ParsedTranscript,
+} from '@/lib/historicos-aluno';
+import {
+  decidePendency, getTranscript, importTranscript, listTranscripts, readTranscriptPdf, revertMatch,
+  type TranscriptDetail, type TranscriptSummary,
+} from '@/lib/historicos-aluno-api';
+
+/** Históricos em PDF e trajetória do aluno (aba do módulo Matrizes 360°). */
+export default function HistoricosAluno({ institutionId, matrices, canWrite }: {
+  institutionId: string; matrices: MatrixSummary[]; canWrite: boolean;
+}) {
+  const published = useMemo(() => matrices.filter(m => m.status === 'published'), [matrices]);
+  const [list, setList] = useState<TranscriptSummary[] | null>(null);
+  const [detail, setDetail] = useState<TranscriptDetail | null>(null);
+  const [preview, setPreview] = useState<{ parsed: ParsedTranscript; sha256: string; filename: string } | null>(null);
+  const [matrixId, setMatrixId] = useState('');
+  const [studentName, setStudentName] = useState('');
+  const [enrollment, setEnrollment] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [justification, setJustification] = useState('');
+  const [linkChoice, setLinkChoice] = useState<Record<string, string>>({});
+
+  const reload = useCallback(async () => {
+    try { setList((await listTranscripts(institutionId)).transcripts); }
+    catch (e) { setError(e instanceof Error ? e.message : 'Falha ao listar históricos.'); }
+  }, [institutionId]);
+  useEffect(() => { void reload(); }, [reload]);
+
+  async function run(fn: () => Promise<string>) {
+    setBusy(true); setError('');
+    try { setNotice(await fn()); } catch (e) { setError(e instanceof Error ? e.message : 'Operação recusada.'); }
+    finally { setBusy(false); }
+  }
+  const trajectory = useMemo(() => {
+    if (!detail) return null;
+    const components = detail.components.map((c, idx) => ({ ...c, kind: c.kind as never, sortOrder: idx + 1, prerequisites: c.prerequisites.map(p => ({
+      rawText: p.rawText, kind: 'pre' as const, prerequisiteCode: p.prerequisiteCode ?? undefined })) }));
+    const matches: MatchResult[] = detail.entries.map((e, i) => ({
+      entryIndex: i, status: e.matchStatus === 'pendencia' ? 'pendencia' : 'automatico',
+      componentCode: e.componentCode, rule: 'divergente', evidence: e.evidence }));
+    return computeTrajectory(components, detail.entries, matches);
+  }, [detail]);
+
+  return (
+    <div>
+      <h3>Históricos e trajetória do aluno</h3>
+      <p className="m-soft">Importe o histórico em PDF (texto nativo), confira a pré-visualização e confirme o vínculo
+        com a matriz publicada. Casamento lógico entra automático com auditoria; divergência vira pendência.</p>
+      {notice && <p role="status" className="m-notice">{notice}</p>}
+      {error && <p role="alert" className="m-error">{error}</p>}
+
+      {canWrite && (
+        <div className="m-toolbar">
+          <label className="m-field">Histórico em PDF
+            <input type="file" accept=".pdf,application/pdf" disabled={busy} aria-label="Histórico do aluno em PDF"
+              onChange={e => { const f = e.target.files?.[0]; if (!f) return;
+                void run(async () => { const r = await readTranscriptPdf(f);
+                  setPreview({ ...r, filename: f.name }); setStudentName(r.parsed.studentName);
+                  setEnrollment(r.parsed.enrollment);
+                  return `Pré-visualização: ${r.parsed.entries.length} disciplina(s) lidas. Confira e confirme.`; }); }} />
+          </label>
+          <label className="m-field">Matriz publicada do aluno
+            <select value={matrixId} onChange={e => setMatrixId(e.target.value)}>
+              <option value="">Selecione…</option>
+              {published.map(m => <option key={m.id} value={m.id}>{m.courseName} · {m.label} v{m.version}</option>)}
+            </select>
+          </label>
+          <label className="m-field">Aluno
+            <input value={studentName} onChange={e => setStudentName(e.target.value)} /></label>
+          <label className="m-field">Matrícula
+            <input value={enrollment} onChange={e => setEnrollment(e.target.value)} /></label>
+        </div>
+      )}
+      {preview && (
+        <div className="m-panel">
+          <h4>Pré-visualização — {preview.filename}</h4>
+          {preview.parsed.warnings.map(w => <p key={w} className="m-warnbox">{w}</p>)}
+          <p className="m-soft">Ingresso {preview.parsed.entrySemester || '—'} {preview.parsed.entryMode} ·
+            CH cursada declarada {preview.parsed.declaredCompletedHours ?? '—'}h</p>
+          <div className="m-scroll"><table>
+            <thead><tr><th>Per.</th><th>Semestre</th><th>Código</th><th>Disciplina</th><th>CH</th><th>Média</th><th>Situação</th></tr></thead>
+            <tbody>{preview.parsed.entries.map((e, i) => (
+              <tr key={i}><td>{e.period}º</td><td>{e.semester}</td><td>{e.code}</td><td>{e.name}</td>
+                <td>{e.hours}h</td><td>{e.grade ?? '—'}</td><td>{e.situation} · {situationLabel(e.situation)}</td></tr>))}
+            </tbody></table></div>
+          <div className="m-actions" style={{ marginTop: 12 }}>
+            <button type="button" className="m-btn primary" disabled={busy || !matrixId || !studentName.trim() || !enrollment.trim()}
+              onClick={() => void run(async () => {
+                const r = await importTranscript(institutionId, { matrixId, studentName, enrollment,
+                  entrySemester: preview.parsed.entrySemester || undefined, entryMode: preview.parsed.entryMode || undefined,
+                  declaredCompletedHours: preview.parsed.declaredCompletedHours,
+                  sourceFilename: preview.filename, sourceSha256: preview.sha256, entries: preview.parsed.entries });
+                setPreview(null); await reload(); setDetail(await getTranscript(institutionId, r.transcriptId));
+                return `Histórico confirmado: ${r.automatic} casamento(s) automático(s), ${r.pending} pendência(s), ${r.proposals} proposta(s) de enriquecimento da matriz.`;
+              })}>Confirmar importação e vincular à matriz</button>
+          </div>
+        </div>
+      )}
+
+      <h4 style={{ marginTop: 20 }}>Alunos com histórico</h4>
+      {list === null && !error && <p role="status">Carregando históricos…</p>}
+      {list?.length === 0 && <p className="m-empty">Nenhum histórico importado ainda.</p>}
+      {list?.map(t => (
+        <article key={t.id} className="m-card">
+          <div className="m-card-main">
+            <div className="m-card-title">{t.studentName} <span className="m-soft">· {t.enrollment}</span></div>
+            <div className="m-meta">{t.courseName} · {t.matrixLabel} v{t.matrixVersion} · ingresso {t.entrySemester ?? '—'}</div>
+          </div>
+          <div className="m-nums">
+            <div><b>{t.entryCount}</b><span>Disciplinas</span></div>
+            <div><b>{t.pendingCount}</b><span>Pendências</span></div>
+          </div>
+          <div className="m-actions">
+            <button type="button" className="m-btn" disabled={busy}
+              onClick={() => void run(async () => { setDetail(await getTranscript(institutionId, t.id)); return 'Trajetória aberta.'; })}>
+              Trajetória e o que falta</button>
+          </div>
+        </article>
+      ))}
+
+      {detail && trajectory && (
+        <div className="m-panel">
+          <h4>{detail.transcript.studentName} — {detail.transcript.courseName} · {detail.transcript.matrixLabel} v{detail.transcript.matrixVersion}</h4>
+          <div className="m-summary">
+            <div className="m-stat ok"><b>{trajectory.completedHours}h</b><span>Integralizada</span></div>
+            <div className="m-stat info"><b>{trajectory.percent}%</b><span>Da matriz ({trajectory.matrixTotalHours}h)</span></div>
+            <div className="m-stat warn"><b>{trajectory.remainingHours}h</b><span>Restante</span></div>
+            <div className="m-stat bad"><b>{trajectory.pendingCount}</b><span>Pendências</span></div>
+          </div>
+          <p className="m-soft">
+            {Object.entries(trajectory.byCategory).map(([k, v]) => `${k}: ${v.count} (${v.hours}h)`).join(' · ') || 'Nada integralizado ainda.'}
+          </p>
+          <p className="m-soft">Por semestre: {trajectory.bySemester.map(s => `${s.semester}: ${s.hours}h`).join(' · ') || '—'}</p>
+
+          <h4 style={{ marginTop: 16 }}>Pendências de validação</h4>
+          {detail.entries.filter(e => e.matchStatus === 'pendencia').length === 0
+            ? <p className="m-soft">Nenhuma pendência.</p> : (
+            <>
+              <label className="m-field">Fundamento da decisão
+                <input value={justification} onChange={e => setJustification(e.target.value)}
+                  placeholder="Ex.: conferido no histórico oficial e na matriz vigente" /></label>
+              <div className="m-scroll"><table>
+                <thead><tr><th>Código</th><th>Disciplina do histórico</th><th>CH</th><th>Evidência</th><th>Vincular a</th><th>Ação</th></tr></thead>
+                <tbody>{detail.entries.filter(e => e.matchStatus === 'pendencia').map(e => (
+                  <tr key={e.id}><td>{e.code}</td><td>{e.name} ({e.semester})</td><td>{e.hours}h</td><td>{e.evidence}</td>
+                    <td><select aria-label={`Componente para ${e.name}`} value={linkChoice[e.id] ?? ''}
+                      onChange={ev => setLinkChoice({ ...linkChoice, [e.id]: ev.target.value })}>
+                      <option value="">Selecione…</option>
+                      {detail.components.map(c => <option key={c.id} value={c.id}>{c.period}º · {c.code} · {c.name} ({c.hoursTotal}h)</option>)}
+                    </select></td>
+                    <td><div className="m-actions">
+                      <button type="button" className="m-btn primary" disabled={busy || !linkChoice[e.id] || justification.trim().length < 10}
+                        onClick={() => void run(async () => { await decidePendency(institutionId, e.id, linkChoice[e.id], justification);
+                          setDetail(await getTranscript(institutionId, detail.transcript.id)); await reload(); return 'Pendência validada e vinculada.'; })}>Validar vínculo</button>
+                      <button type="button" className="m-btn ghost" disabled={busy || justification.trim().length < 10}
+                        onClick={() => void run(async () => { await decidePendency(institutionId, e.id, null, justification);
+                          setDetail(await getTranscript(institutionId, detail.transcript.id)); await reload(); return 'Pendência rejeitada com fundamento.'; })}>Rejeitar</button>
+                    </div></td></tr>))}
+                </tbody></table></div>
+            </>)}
+
+          <h4 style={{ marginTop: 16 }}>O que falta ({trajectory.missing.length} componentes · {trajectory.remainingHours}h)</h4>
+          <div className="m-scroll"><table>
+            <thead><tr><th>Per.</th><th>Código</th><th>Componente</th><th>CH</th><th>Pré-requisitos pendentes</th></tr></thead>
+            <tbody>{trajectory.missing.map(c => (
+              <tr key={c.code}><td>{c.period}º</td><td>{c.code}</td><td>{c.name}</td><td>{c.hours}h</td>
+                <td>{c.prerequisites.join('; ') || '—'}</td></tr>))}
+            </tbody></table></div>
+
+          <h4 style={{ marginTop: 16 }}>Casamentos registrados</h4>
+          <div className="m-scroll"><table>
+            <thead><tr><th>Semestre</th><th>Disciplina</th><th>Situação</th><th>Componente</th><th>Regra</th><th>Ação</th></tr></thead>
+            <tbody>{detail.entries.filter(e => e.componentCode).map(e => (
+              <tr key={e.id}><td>{e.semester}</td><td>{e.code} · {e.name}</td>
+                <td>{situationLabel(e.situation)} ({entryCategory(e.situation)})</td><td>{e.componentCode}</td><td>{e.matchRule}</td>
+                <td>{canWrite && <button type="button" className="m-btn ghost" disabled={busy || justification.trim().length < 10}
+                  onClick={() => void run(async () => { await revertMatch(institutionId, e.id, justification);
+                    setDetail(await getTranscript(institutionId, detail.transcript.id)); await reload();
+                    return 'Casamento revertido para pendência.'; })}>Reverter</button>}</td></tr>))}
+            </tbody></table></div>
+          {canWrite && <p className="m-soft">Para reverter um casamento, informe o fundamento no campo das pendências.</p>}
+
+          {detail.enrichmentProposals.length > 0 && (<>
+            <h4 style={{ marginTop: 16 }}>Propostas de enriquecimento da matriz (pendentes)</h4>
+            <div className="m-scroll"><table>
+              <thead><tr><th>Componente</th><th>Campo</th><th>Atual</th><th>Proposto</th><th>Evidência</th><th>Estado</th></tr></thead>
+              <tbody>{detail.enrichmentProposals.map(p => (
+                <tr key={p.id}><td>{p.componentCode ?? '—'}</td><td>{p.field === 'code' ? 'Código' : 'CH'}</td>
+                  <td>{p.currentValue ?? '—'}</td><td>{p.proposedValue}</td><td>{p.evidence}</td><td>{p.status}</td></tr>))}
+              </tbody></table></div>
+          </>)}
+        </div>
+      )}
+    </div>
+  );
+}
+export { matchEntries };
