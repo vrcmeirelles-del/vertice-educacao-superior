@@ -140,7 +140,7 @@ describe('equivalências entre matrizes — motor de candidatos (etapa 3a)', () 
     const matrix = [comp({ code: 'CMP-001', name: 'Introdução ao Estudo do Direito' })];
     const { candidates } = generateCandidates(matrix, matrix);
     const [match] = logicalMatches(candidates);
-    expect(match.autoRule).toContain('nome normalizado exato');
+    expect(match.autoRule).toContain('código exato');
     expect(autoMatchFundamento(match)).toContain('Casamento automático');
     expect(autoMatchFundamento(match)).toContain('Reversível');
   });
