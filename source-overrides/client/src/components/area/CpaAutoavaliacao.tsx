@@ -17,6 +17,7 @@ import {
   CpaCampaignIndicator, CpaCycleSummary,
   type CpaQuestion,
 } from '../../lib/cpa';
+import CpaInstrumentDashboard from './CpaInstrumentDashboard';
 import './egressos360.css'; // reutiliza estilos alumni-*
 
 const CPA_SCALE_5 = { min: 1, max: 5, labels: ['Péssimo', 'Ruim', 'Regular', 'Bom', 'Ótimo'], allow_na: true, allow_dk: true };
@@ -48,6 +49,7 @@ const NAV: { v: View; label: string; icon: string }[] = [
 
 export default function CpaAutoavaliacao({ institutionId, role }: Props) {
   const [view, setView] = useState<View>('overview');
+  const [initialCampaign, setInitialCampaign] = useState('');
   const [error, setError] = useState('');
 
   // Dados carregados sob demanda
@@ -81,13 +83,16 @@ export default function CpaAutoavaliacao({ institutionId, role }: Props) {
       </header>
       {error && <div className="alumni-error">⚠ {error}</div>}
 
-      {view === 'overview' && <OverviewCPA cycleSummary={cycleSummary} campIndicators={campIndicators} loading={loading} />}
+      {view === 'overview' && <>
+        <CpaInstrumentDashboard key={institutionId} institutionId={institutionId} onInspect={id=>{setInitialCampaign(id);setView('resultados');}} />
+        <OverviewCPA cycleSummary={cycleSummary} campIndicators={campIndicators} loading={loading} />
+      </>}
       {view === 'governanca' && <GovernancaCPA institutionId={institutionId} role={role} />}
       {view === 'referenciais' && <ReferenciaisCPA />}
       {view === 'ciclos' && <CiclosCPA institutionId={institutionId} role={role} />}
       {view === 'instrumentos' && <InstrumentosCPA institutionId={institutionId} role={role} />}
       {view === 'campanhas' && <CampanhasCPA institutionId={institutionId} role={role} />}
-      {view === 'resultados' && <ResultadosCPA institutionId={institutionId} campIndicators={campIndicators} />}
+      {view === 'resultados' && <ResultadosCPA key={institutionId} institutionId={institutionId} initialCampaign={initialCampaign} />}
       {view === 'relatorios' && <RelatoriosCPA institutionId={institutionId} role={role} />}
       {view === 'achados' && <AchadosCPA institutionId={institutionId} role={role} />}
       {view === 'planos' && <PlanosCPA institutionId={institutionId} role={role} />}
@@ -599,7 +604,7 @@ function CampanhasCPA({ institutionId, role }: { institutionId: string; role: st
       <div className="alumni-kpis" style={{ marginBottom: 16 }}>
         <div className="alumni-kpi"><div className="alumni-kpi-value">{campaigns.length}</div><div className="alumni-kpi-label">Campanhas</div></div>
         <div className="alumni-kpi"><div className="alumni-kpi-value" style={{ color: '#16a34a' }}>{campaigns.filter(c => c.status === 'ativa').length}</div><div className="alumni-kpi-label">Ativas</div></div>
-        <div className="alumni-kpi"><div className="alumni-kpi-value" style={{ color: '#2563eb' }}>{Object.values(responses).reduce((s, r) => s + r.completed, 0)}</div><div className="alumni-kpi-label">Respostas</div></div>
+        <div className="alumni-kpi"><div className="alumni-kpi-value" style={{ color: '#2563eb' }}>{Object.values(responses).reduce((s, r) => s + r.completed, 0)}</div><div className="alumni-kpi-label">Formulários concluídos</div></div>
         <div className="alumni-kpi"><div className="alumni-kpi-value" style={{ color: '#f59e0b' }}>{Object.values(responses).reduce((s, r) => s + r.in_progress, 0)}</div><div className="alumni-kpi-label">Em andamento</div></div>
       </div>
 
@@ -738,56 +743,6 @@ function CampaignForm({ instruments, cycles, audiences, onCreate, onCancel }: {
   );
 }
 
-type CpaCourseParticipation = { course_label:string; eligible:number; completed:number|null; pending:number|null; completion_pct:number|null };
-function CpaCourseParticipationPanel({ campaigns }: { campaigns:CpaCampaign[] }) {
-  const studentCampaigns=campaigns.filter(c=>c.target_audience==='estudante');
-  const [choice,setChoice]=useState('');
-  const campaignId=studentCampaigns.some(c=>c.id===choice)?choice:studentCampaigns[0]?.id||'';
-  const [data,setData]=useState<CpaCourseParticipation[]>([]);
-  const [loading,setLoading]=useState(false);
-  const [error,setError]=useState('');
-  const [refresh,setRefresh]=useState(0);
-  const [sort,setSort]=useState<'completion'|'pending'|'completed'>('completion');
-  useEffect(()=>{
-    let alive=true;
-    setData([]);setError('');
-    if(!campaignId){setLoading(false);return;}
-    setLoading(true);
-    void (async()=>{
-      try{
-        const result=await supabase.rpc('vertice_cpa_participation_by_course',{p_campaign:campaignId});
-        if(!alive)return;
-        if(result.error)throw result.error;
-        setData((result.data||[]) as CpaCourseParticipation[]);
-      }catch{if(alive)setError('Não foi possível consultar a participação por curso.');}
-      finally{if(alive)setLoading(false);}
-    })();
-    return ()=>{alive=false;};
-  },[campaignId,refresh]);
-  if(!studentCampaigns.length)return null;
-  const rows=[...data].sort((a,b)=>{
-    if(a.completed===null)return b.completed===null?0:1;
-    if(b.completed===null)return -1;
-    const delta=sort==='pending'?Number(b.pending)-Number(a.pending):sort==='completed'?Number(b.completed)-Number(a.completed):Number(a.completion_pct)-Number(b.completion_pct);
-    return delta||Number(b.pending)-Number(a.pending)||a.course_label.localeCompare(b.course_label,'pt-BR');
-  });
-  return <div style={{margin:'20px 0',padding:16,border:'1px solid #e2e8f0',borderRadius:10}}>
-    <h4 style={{margin:'0 0 8px'}}>Participação discente por curso</h4>
-    <p className="alumni-hint">Acompanhe adesão e pendências para mobilizar as coordenações. São contagens de elegibilidade concluída, sem vincular respostas individuais ao curso. Cada campanha tem sua própria base.</p>
-    <div style={{display:'flex',gap:10,flexWrap:'wrap',marginBottom:12}}>
-      <label>Campanha <select value={campaignId} onChange={e=>setChoice(e.target.value)}>{studentCampaigns.map(c=><option key={c.id} value={c.id}>{c.title}</option>)}</select></label>
-      <label>Ordenar por <select value={sort} onChange={e=>setSort(e.target.value as typeof sort)}><option value="completion">Menor adesão primeiro</option><option value="pending">Mais faltantes</option><option value="completed">Mais concluídos</option></select></label>
-      <button className="alumni-btn-small" onClick={()=>setRefresh(x=>x+1)}>Atualizar</button>
-    </div>
-    {loading?<p className="alumni-loading">Atualizando participação…</p>:error?<p role="alert">{error}</p>:!rows.length?<EmptyState msg="Nenhuma lista de elegibilidade aprovada para esta campanha."/>:<div className="alumni-table-wrapper">
-      <table className="alumni-table"><thead><tr><th>Curso</th><th>Elegíveis</th><th>Concluíram</th><th>Faltam</th><th>Adesão</th></tr></thead>
-        <tbody>{rows.map(r=><tr key={r.course_label}><td><strong>{r.course_label}</strong></td><td>{r.eligible}</td><td>{r.completed??'—'}</td><td>{r.pending??'—'}</td><td>{r.completion_pct===null?'—':`${Number(r.completion_pct).toLocaleString('pt-BR')}%`}</td></tr>)}</tbody>
-      </table>
-    </div>}
-    <p className="alumni-hint">Cursos com menos de cinco elegíveis são agrupados. A contagem de grupos muito pequenos é suprimida.</p>
-  </div>;
-}
-
 // Usa exclusivamente os resultados agregados autorizados da campanha. ACI identifica os itens
 // adicionados a partir do complemento de acessibilidade, sem cruzar respostas individuais.
 function CpaAccessibilityIndicator({ questions }: { questions:any[] }) {
@@ -811,9 +766,10 @@ function CpaAccessibilityIndicator({ questions }: { questions:any[] }) {
   </div>;
 }
 
-function ResultadosCPA({ institutionId, campIndicators }: { institutionId: string; campIndicators: CpaCampaignIndicator[] }) {
+function ResultadosCPA({ institutionId, initialCampaign }: { institutionId: string; initialCampaign: string }) {
   const [campaigns, setCampaigns] = useState<CpaCampaign[]>([]);
-  const [selectedCamp, setSelectedCamp] = useState('');
+  const [selectedCamp, setSelectedCamp] = useState(initialCampaign);
+  const [resultRefresh, setResultRefresh] = useState(0);
   const [results, setResults] = useState<any>(null);
   const [loadingResults, setLoadingResults] = useState(false);
   const [viewMode, setViewMode] = useState<'questions'|'axes'|'dimensions'|'open'>('axes');
@@ -821,20 +777,33 @@ function ResultadosCPA({ institutionId, campIndicators }: { institutionId: strin
   const AXIS_NAMES: Record<string,string> = {I:'Planejamento e Avaliação',II:'Desenvolvimento Institucional',III:'Políticas Acadêmicas',IV:'Políticas de Gestão',V:'Infraestrutura'};
   const DIM_NAMES: Record<string,string> = {I:'Missão e PDI',II:'Ensino, Pesquisa e Extensão',III:'Responsabilidade Social',IV:'Comunicação',V:'Pessoal Docente',VI:'Gestão Institucional',VII:'Infraestrutura',VIII:'Avaliação Institucional',IX:'Atendimento ao Estudante',X:'Sustentabilidade Financeira'};
 
-  useEffect(() => { fetchCampaigns(institutionId).then(c => { setCampaigns(c.filter(x => x.status === 'ativa' || x.status === 'encerrada')); }); }, [institutionId]);
+  useEffect(() => {
+    let alive=true;
+    setCampaigns([]);
+    fetchCampaigns(institutionId).then(items => {
+      if(alive)setCampaigns(items.filter(x => x.status === 'ativa' || x.status === 'encerrada'));
+    }).catch(()=>{if(alive)setResults({error:'Não foi possível listar campanhas.'});});
+    return ()=>{alive=false;};
+  }, [institutionId]);
 
-  const loadResults = async (campId: string) => {
-    setSelectedCamp(campId); setLoadingResults(true); setResults(null);
-    const { data, error } = await supabase.rpc('vertice_cpa_campaign_results', { p_campaign_id: campId });
-    if (error) {
-      setResults({ error: 'Não foi possível consultar os resultados. Tente novamente ou consulte a CPA.' });
-    } else if (data && !data.error && !Object.prototype.hasOwnProperty.call(data, 'suppressed_items')) {
-      setResults({ error: 'Indicadores em homologação. O banco ainda não está na versão de cálculo compatível.' });
-    } else {
-      setResults(data);
-    }
-    setLoadingResults(false);
-  };
+  const loadResults = (campId:string) => { setSelectedCamp(campId); setResultRefresh(x=>x+1); };
+  useEffect(() => {
+    let alive=true;
+    setResults(null);
+    if(!selectedCamp || !campaigns.some(c=>c.id===selectedCamp)){setLoadingResults(false);return;}
+    setLoadingResults(true);
+    void (async()=>{
+      try {
+        const {data,error}=await supabase.rpc('vertice_cpa_campaign_results',{p_campaign_id:selectedCamp});
+        if(!alive)return;
+        if(error) setResults({error:'Não foi possível consultar os resultados. Tente novamente ou consulte a CPA.'});
+        else if(data && !data.error && (data.campaign_id!==selectedCamp || !Object.prototype.hasOwnProperty.call(data,'suppressed_items'))) setResults({error:'Indicadores em homologação. O banco ainda não está na versão de cálculo compatível.'});
+        else setResults(data);
+      } catch {if(alive)setResults({error:'Não foi possível consultar os resultados.'});}
+      finally {if(alive)setLoadingResults(false);}
+    })();
+    return ()=>{alive=false;};
+  },[campaigns,selectedCamp,resultRefresh]);
 
   const favorColor = (v: number) => v >= 80 ? '#16a34a' : v >= 65 ? '#65a30d' : v >= 50 ? '#f59e0b' : '#dc2626';
   const favorBar = (v: number) => ({ width: `${Math.max(0, Math.min(100,v))}%`, height: 10, borderRadius: 5, background: favorColor(v), transition: 'width .3s' });
@@ -843,7 +812,7 @@ function ResultadosCPA({ institutionId, campIndicators }: { institutionId: strin
   return (
     <section>
       <h3>📈 Resultados e Indicadores</h3>
-      <CpaCourseParticipationPanel campaigns={campaigns} />
+      <CpaInstrumentDashboard institutionId={institutionId} onInspect={loadResults} selectedCampaignId={selectedCamp} />
 
       {/* Seletor de campanha */}
       <div style={{ display: 'flex', gap: 8, marginBottom: 16, flexWrap: 'wrap' }}>
@@ -958,19 +927,6 @@ function ResultadosCPA({ institutionId, campIndicators }: { institutionId: strin
 
       {results?.error && <div className="alumni-info-box" style={{ background: '#fef2f2' }}>Erro: {results.error}</div>}
 
-      {/* Participação (tabela original) */}
-      {campIndicators.length > 0 && (
-        <div style={{ marginTop: 20 }}>
-          <h4 style={{ fontSize: '.85rem', color: '#64748b' }}>Participação por campanha</h4>
-          <div className="alumni-table-wrapper">
-            <table className="alumni-table"><thead><tr><th>Campanha</th><th>Público</th><th style={{textAlign:'right'}}>Concluídos</th><th style={{textAlign:'right'}}>Em andamento</th><th style={{textAlign:'right'}}>% Conclusão</th></tr></thead>
-            <tbody>{campIndicators.map(c=><tr key={c.campaign_id}><td>{c.campaign_title}</td><td>{c.target_audience}</td>
-              <td style={{textAlign:'right'}}><strong>{c.total_completed}</strong></td>
-              <td style={{textAlign:'right'}}>{c.total_in_progress}</td>
-              <td style={{textAlign:'right',fontWeight:700,color:(c.pct_completion||0)>=50?'#16a34a':'#dc2626'}}>{c.pct_completion!=null?c.pct_completion+'%':'N/D'}</td></tr>)}</tbody></table>
-          </div>
-        </div>
-      )}
     </section>
   );
 }
