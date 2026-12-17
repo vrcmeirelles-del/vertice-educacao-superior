@@ -37,6 +37,87 @@ const KIND_LABEL: Record<ComponentKind, string> = {
   extensao: 'Extensão',
 };
 
+
+/* Leitura clara do módulo: sistema visual único (Matrizes + Equivalências). */
+const MAT360_CSS = `
+.mat360{--m-ink:#17233b;--m-soft:#475569;--m-line:#dbe3ef;--m-card:#fff;--m-bg:#f6f8fc;--m-accent:#1d4ed8;--m-accent-bg:#e3ecfd;--m-ok:#166534;--m-ok-bg:#dcfce7;--m-warn:#92400e;--m-warn-bg:#fef3c7;--m-bad:#b91c1c;--m-bad-bg:#fee2e2;--m-mut:#64748b;--m-mut-bg:#e8edf5;color:var(--m-ink);font-size:15px;line-height:1.5}
+.mat360 h2{font-size:24px;line-height:1.2;margin:0 0 6px;letter-spacing:-.01em}
+.mat360 h3{font-size:18px;margin:26px 0 10px}
+.mat360 h4{font-size:16px;margin:0}
+.mat360 p{margin:6px 0}
+.mat360 .m-soft{color:var(--m-soft)}
+.mat360 .m-tabs{display:inline-flex;gap:4px;background:var(--m-mut-bg);border:1px solid var(--m-line);border-radius:999px;padding:4px;margin:14px 0 4px;flex-wrap:wrap}
+.mat360 .m-tabs button{border:0;background:transparent;color:var(--m-soft);font:inherit;font-weight:600;padding:8px 18px;border-radius:999px;cursor:pointer;min-height:40px}
+.mat360 .m-tabs button[aria-pressed="true"]{background:var(--m-accent);color:#fff}
+.mat360 .m-summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin:14px 0}
+.mat360 .m-stat{background:var(--m-card);border:1px solid var(--m-line);border-top:4px solid var(--m-mut);border-radius:12px;padding:12px 14px}
+.mat360 .m-stat b{display:block;font-size:26px;line-height:1.1}
+.mat360 .m-stat span{color:var(--m-soft);font-size:13px;font-weight:600;text-transform:uppercase;letter-spacing:.04em}
+.mat360 .m-stat.ok{border-top-color:var(--m-ok)}.mat360 .m-stat.warn{border-top-color:#d97706}.mat360 .m-stat.bad{border-top-color:var(--m-bad)}.mat360 .m-stat.info{border-top-color:var(--m-accent)}
+.mat360 .m-toolbar{display:flex;gap:10px;flex-wrap:wrap;align-items:end;background:var(--m-bg);border:1px solid var(--m-line);border-radius:12px;padding:12px;margin:12px 0}
+.mat360 .m-field{display:flex;flex-direction:column;gap:4px;font-size:13px;font-weight:600;color:var(--m-soft)}
+.mat360 input,.mat360 select{font:inherit;color:var(--m-ink);background:#fff;border:1px solid #b6c2d6;border-radius:8px;padding:8px 10px;min-height:40px;max-width:100%}
+.mat360 input[type="checkbox"]{min-height:auto;width:18px;height:18px;accent-color:var(--m-accent)}
+.mat360 .m-chips{display:flex;gap:6px;flex-wrap:wrap}
+.mat360 .m-chip{border:1px solid #b6c2d6;background:#fff;color:var(--m-soft);font:inherit;font-weight:600;padding:7px 14px;border-radius:999px;cursor:pointer;min-height:38px}
+.mat360 .m-chip[aria-pressed="true"]{background:var(--m-ink);border-color:var(--m-ink);color:#fff}
+.mat360 .m-course{margin:20px 0 8px;font-size:16px;display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}
+.mat360 .m-course small{color:var(--m-soft);font-weight:500}
+.mat360 .m-card{background:var(--m-card);border:1px solid var(--m-line);border-radius:14px;padding:14px 16px;margin:8px 0;display:flex;gap:14px;flex-wrap:wrap;align-items:center;box-shadow:0 1px 2px rgba(23,35,59,.05)}
+.mat360 .m-card-main{flex:1 1 320px;min-width:0}
+.mat360 .m-card-title{font-weight:700;font-size:16px}
+.mat360 .m-meta{color:var(--m-soft);font-size:13.5px;margin-top:2px}
+.mat360 .m-nums{display:flex;gap:16px;flex-wrap:wrap;text-align:right}
+.mat360 .m-nums div b{display:block;font-size:17px}
+.mat360 .m-nums div span{font-size:12px;color:var(--m-soft);text-transform:uppercase;letter-spacing:.04em;font-weight:600}
+.mat360 .m-actions{display:flex;gap:8px;flex-wrap:wrap;margin-left:auto}
+.mat360 button{font:inherit}
+.mat360 .m-btn{border:1px solid #b6c2d6;background:#fff;color:var(--m-ink);font-weight:600;padding:8px 16px;border-radius:9px;cursor:pointer;min-height:40px}
+.mat360 .m-btn:hover:not(:disabled){border-color:var(--m-accent);color:var(--m-accent)}
+.mat360 .m-btn.primary{background:var(--m-accent);border-color:var(--m-accent);color:#fff}
+.mat360 .m-btn.primary:hover:not(:disabled){background:#1e40af;color:#fff}
+.mat360 .m-btn.ghost{border-color:transparent;color:var(--m-soft)}
+.mat360 .m-btn:disabled{opacity:.5;cursor:not-allowed}
+.mat360 button:focus-visible,.mat360 input:focus-visible,.mat360 select:focus-visible{outline:3px solid #93c5fd;outline-offset:2px}
+.mat360 .m-pill{display:inline-block;padding:2px 10px;border-radius:999px;font-size:12.5px;font-weight:700;vertical-align:middle}
+.mat360 .m-pill.draft{background:var(--m-warn-bg);color:var(--m-warn)}
+.mat360 .m-pill.published{background:var(--m-ok-bg);color:var(--m-ok)}
+.mat360 .m-pill.archived{background:var(--m-mut-bg);color:var(--m-mut)}
+.mat360 .m-pill.div{background:var(--m-bad-bg);color:var(--m-bad)}
+.mat360 .m-pill.ok{background:var(--m-ok-bg);color:var(--m-ok)}
+.mat360 .m-pill.info{background:var(--m-accent-bg);color:var(--m-accent)}
+.mat360 .m-notice{background:var(--m-ok-bg);color:var(--m-ok);border:1px solid #86efac;border-radius:10px;padding:10px 14px;font-weight:600}
+.mat360 .m-error{background:var(--m-bad-bg);color:var(--m-bad);border:1px solid #fca5a5;border-radius:10px;padding:10px 14px;font-weight:600}
+.mat360 .m-warnbox{background:var(--m-warn-bg);color:var(--m-warn);border:1px solid #fcd34d;border-radius:10px;padding:10px 14px;margin:10px 0}
+.mat360 .m-panel{background:var(--m-card);border:1px solid var(--m-line);border-radius:14px;padding:16px;margin-top:16px}
+.mat360 .m-scroll{overflow:auto;border:1px solid var(--m-line);border-radius:12px;margin-top:10px}
+.mat360 table{border-collapse:collapse;width:100%;font-size:14px}
+.mat360 th{position:sticky;top:0;background:#eef2f9;color:var(--m-ink);text-align:left;font-size:12px;text-transform:uppercase;letter-spacing:.05em;padding:10px 12px;border-bottom:2px solid var(--m-line);z-index:1;white-space:nowrap}
+.mat360 td{padding:9px 12px;border-bottom:1px solid #e8edf5;vertical-align:top}
+.mat360 tbody tr:nth-child(even){background:#f8fafc}
+.mat360 tbody tr:hover{background:#eff4fe}
+.mat360 .m-period{background:var(--m-bg);border:1px solid var(--m-line);border-radius:12px;padding:12px 14px;margin:12px 0}
+.mat360 .m-period h5{margin:0 0 8px;font-size:15px;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.mat360 .m-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin:12px 0}
+.mat360 .m-empty{background:var(--m-bg);border:1px dashed #b6c2d6;border-radius:12px;padding:20px;text-align:center;color:var(--m-soft)}
+@media (max-width:640px){.mat360{font-size:14.5px}.mat360 h2{font-size:20px}.mat360 .m-nums{text-align:left}.mat360 .m-actions{margin-left:0;width:100%}.mat360 .m-actions .m-btn{flex:1}.mat360 td,.mat360 th{padding:8px}}
+`;
+
+function StatusPill({ status }: { status: string }) {
+  return <span className={`m-pill ${status}`}>{STATUS_LABEL[status] ?? status}</span>;
+}
+
+function DivergencePill({ hoursSum, declared }: { hoursSum: number; declared: number | null }) {
+  if (!declared) return <span className="m-pill info">CH declarada a informar</span>;
+  const diff = hoursSum - declared;
+  if (diff === 0) return <span className="m-pill ok">CH fecha ✓</span>;
+  return (
+    <span className="m-pill div">
+      Divergência de {diff > 0 ? '+' : ''}{diff}h
+    </span>
+  );
+}
+
 interface ImportState {
   filename: string;
   sha256: string;
@@ -59,6 +140,8 @@ export default function MatrizesIntegralizacao({
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
   const [courseFilter, setCourseFilter] = useState('');
+  const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'draft' | 'published' | 'archived' | 'divergent'>('all');
   const [imported, setImported] = useState<ImportState | null>(null);
   const [importError, setImportError] = useState('');
   const [detail, setDetail] = useState<MatrixDetail | null>(null);
@@ -78,10 +161,38 @@ export default function MatrizesIntegralizacao({
 
   useEffect(() => { void reload(); }, [reload]);
 
-  const visible = useMemo(
-    () => (matrices ?? []).filter(m => !courseFilter || m.courseId === courseFilter),
-    [matrices, courseFilter],
-  );
+  const summary = useMemo(() => {
+    const all = matrices ?? [];
+    return {
+      total: all.length,
+      published: all.filter(m => m.status === 'published').length,
+      draft: all.filter(m => m.status === 'draft').length,
+      archived: all.filter(m => m.status === 'archived').length,
+      divergent: all.filter(m => m.totalHoursDeclared && m.hoursSum !== m.totalHoursDeclared).length,
+    };
+  }, [matrices]);
+
+  const visible = useMemo(() => {
+    const term = normalizeName(search.trim());
+    return (matrices ?? []).filter(m => {
+      if (courseFilter && m.courseId !== courseFilter) return false;
+      if (statusFilter === 'divergent') {
+        if (!m.totalHoursDeclared || m.hoursSum === m.totalHoursDeclared) return false;
+      } else if (statusFilter !== 'all' && m.status !== statusFilter) return false;
+      if (term && !normalizeName(`${m.courseName} ${m.label} ${m.shift}`).includes(term)) return false;
+      return true;
+    });
+  }, [matrices, courseFilter, statusFilter, search]);
+
+  const grouped = useMemo(() => {
+    const groups = new Map<string, MatrixSummary[]>();
+    for (const m of visible) {
+      const list = groups.get(m.courseName) ?? [];
+      list.push(m);
+      groups.set(m.courseName, list);
+    }
+    return [...groups.entries()].sort((a, b) => a[0].localeCompare(b[0], 'pt-BR'));
+  }, [visible]);
 
   async function onImportFile(file: File | undefined) {
     if (!file) return;
@@ -115,16 +226,17 @@ export default function MatrizesIntegralizacao({
   }
 
   return (
-    <section aria-label="Matrizes e Integralização 360°" style={{ padding: '4px 0 24px' }}>
+    <section aria-label="Matrizes e Integralização 360°" className="mat360" style={{ padding: '4px 0 24px' }}>
+      <style>{MAT360_CSS}</style>
       <header>
         <h2>🧭 Matrizes e Integralização 360°</h2>
-        <p style={{ color: 'var(--ink-soft)' }}>
+        <p className="m-soft">
           Hospedagem das matrizes curriculares oficiais por curso, com importação das grades em Word,
           curadoria antes de publicar e versão imutável após a publicação.
         </p>
       </header>
 
-      <nav aria-label="Áreas do módulo" style={{ display: 'flex', gap: 8, margin: '12px 0' }}>
+      <nav aria-label="Áreas do módulo" className="m-tabs">
         <button type="button" aria-pressed={areaInterna === 'matrizes'}
           onClick={() => setAreaInterna('matrizes')}>Matrizes</button>
         <button type="button" aria-pressed={areaInterna === 'equivalencias'}
@@ -143,94 +255,126 @@ export default function MatrizesIntegralizacao({
         )
       ) : (
       <>
-      {notice && <p role="status" style={{ background: 'var(--accent-light)', borderRadius: 8, padding: '10px 12px' }}>{notice}</p>}
-      {loadError && <p role="alert" style={{ color: '#b91c1c' }}>{loadError}</p>}
+      {notice && <p role="status" className="m-notice">{notice}</p>}
+      {loadError && <p role="alert" className="m-error">{loadError}</p>}
+
+      {matrices !== null && (
+        <div className="m-summary" aria-label="Resumo das matrizes">
+          <div className="m-stat info"><b>{summary.total}</b><span>Matrizes</span></div>
+          <div className="m-stat ok"><b>{summary.published}</b><span>Publicadas</span></div>
+          <div className="m-stat warn"><b>{summary.draft}</b><span>Em rascunho</span></div>
+          <div className="m-stat"><b>{summary.archived}</b><span>Arquivadas</span></div>
+          <div className="m-stat bad"><b>{summary.divergent}</b><span>Com divergência de CH</span></div>
+        </div>
+      )}
 
       <h3>Matrizes hospedadas</h3>
-      <label style={{ display: 'block', marginBottom: 10 }}>
-        <span>Filtrar por curso </span>
-        <select value={courseFilter} onChange={e => setCourseFilter(e.target.value)}>
-          <option value="">Todos os cursos</option>
-          {courses.map(c => (
-            <option key={c.id} value={c.id}>{c.code ? `${c.code} · ` : ''}{c.name}</option>
-          ))}
-        </select>
-      </label>
+      <div className="m-toolbar">
+        <label className="m-field">Buscar curso ou rótulo
+          <input type="search" value={search} placeholder="Ex.: Direito, Matriz 3…"
+            onChange={e => setSearch(e.target.value)} />
+        </label>
+        <label className="m-field">Curso
+          <select value={courseFilter} onChange={e => setCourseFilter(e.target.value)}>
+            <option value="">Todos os cursos</option>
+            {courses.map(c => (
+              <option key={c.id} value={c.id}>{c.code ? `${c.code} · ` : ''}{c.name}</option>
+            ))}
+          </select>
+        </label>
+        <div className="m-field">Estado
+          <div className="m-chips" role="group" aria-label="Filtrar por estado">
+            {([
+              ['all', 'Todas'], ['published', 'Publicadas'], ['draft', 'Rascunhos'],
+              ['archived', 'Arquivadas'], ['divergent', 'Divergência de CH'],
+            ] as const).map(([value, text]) => (
+              <button key={value} type="button" className="m-chip"
+                aria-pressed={statusFilter === value}
+                onClick={() => setStatusFilter(value)}>{text}</button>
+            ))}
+          </div>
+        </div>
+      </div>
 
       {matrices === null && !loadError && <p role="status">Carregando matrizes…</p>}
       {matrices !== null && visible.length === 0 && (
-        <p role="status" style={{ color: 'var(--ink-soft)' }}>
-          Nenhuma matriz hospedada ainda{courseFilter ? ' para este curso' : ''}. Importe o arquivo de grades abaixo para começar pela curadoria.
+        <p role="status" className="m-empty">
+          Nenhuma matriz neste recorte. Ajuste a busca/filtros ou importe o arquivo de grades abaixo para começar pela curadoria.
         </p>
       )}
-      {visible.length > 0 && (
-        <div style={{ overflowX: 'auto' }}>
-          <table>
-            <thead>
-              <tr>
-                <th>Curso</th><th>Rótulo</th><th>Turno</th><th>Vigência</th><th>Estado</th>
-                <th>Versão</th><th>Componentes</th><th>CH somada</th><th>CH declarada</th><th>Ações</th>
-              </tr>
-            </thead>
-            <tbody>
-              {visible.map(m => (
-                <tr key={m.id}>
-                  <td>{m.courseName}</td>
-                  <td>{m.label}</td>
-                  <td>{m.shift || '—'}</td>
-                  <td>{m.validFromSemester ?? 'a informar'}{m.validToSemester ? ` a ${m.validToSemester}` : ''}</td>
-                  <td>{STATUS_LABEL[m.status] ?? m.status}</td>
-                  <td>v{m.version}</td>
-                  <td>{m.componentCount}</td>
-                  <td>{m.hoursSum}h</td>
-                  <td>{m.totalHoursDeclared ? `${m.totalHoursDeclared}h` : '—'}</td>
-                  <td style={{ whiteSpace: 'nowrap' }}>
-                    <button type="button" disabled={busy} onClick={() => void run(async () => {
-                      setDetail(await getMatrix(institutionId, m.id));
-                      return `Matriz ${m.label} v${m.version} aberta para conferência.`;
-                    })}>Conferir</button>{' '}
-                    {canWrite && m.status === 'draft' && (
-                      <button type="button" disabled={busy} onClick={() => {
-                        if (!window.confirm(`Publicar ${m.label} v${m.version} (${m.componentCount} componentes, ${m.hoursSum}h)? Matriz publicada é imutável; correção abre nova versão.`)) return;
-                        void run(async () => {
-                          const r = await publishMatrix(institutionId, m.id);
-                          return `Publicada: ${m.label} v${r.version}, ${r.componentCount} componentes, ${r.hoursSum}h.`;
-                        });
-                      }}>Publicar</button>
-                    )}{' '}
-                    {canWrite && m.status !== 'draft' && (
-                      <button type="button" disabled={busy} onClick={() => void run(async () => {
-                        const r = await newMatrixVersion(institutionId, m.id);
-                        return `Nova versão em rascunho criada (v${r.version}) a partir de ${m.label}.`;
-                      })}>Nova versão</button>
-                    )}{' '}
-                    {canWrite && m.status !== 'archived' && (
-                      <button type="button" disabled={busy} onClick={() => {
-                        if (!window.confirm(`Arquivar ${m.label} v${m.version}? O conteúdo é preservado.`)) return;
-                        void run(async () => {
-                          await archiveMatrix(institutionId, m.id);
-                          return `Arquivada: ${m.label} v${m.version}.`;
-                        });
-                      }}>Arquivar</button>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+      {matrices !== null && visible.length > 0 && (
+        <p className="m-soft" role="status">
+          Mostrando {visible.length} de {summary.total} matriz(es), agrupadas por curso.
+        </p>
       )}
+      {grouped.map(([courseName, items]) => (
+        <div key={courseName}>
+          <h4 className="m-course">{courseName}
+            <small>{items.length} matriz(es) · {items.filter(m => m.status === 'published').length} publicada(s)</small>
+          </h4>
+          {items.map(m => (
+            <article key={m.id} className="m-card">
+              <div className="m-card-main">
+                <div className="m-card-title">
+                  {m.label} <span className="m-soft">· v{m.version}</span>{' '}
+                  <StatusPill status={m.status} />{' '}
+                  <DivergencePill hoursSum={m.hoursSum} declared={m.totalHoursDeclared} />
+                </div>
+                <div className="m-meta">
+                  {m.shift || 'Turno a informar'} · {m.modality || 'Modalidade a informar'} · Vigência{' '}
+                  {m.validFromSemester ?? 'a informar'}{m.validToSemester ? ` a ${m.validToSemester}` : ''}
+                </div>
+              </div>
+              <div className="m-nums" aria-label="Números da matriz">
+                <div><b>{m.componentCount}</b><span>Componentes</span></div>
+                <div><b>{m.hoursSum}h</b><span>CH somada</span></div>
+                <div><b>{m.totalHoursDeclared ? `${m.totalHoursDeclared}h` : '—'}</b><span>CH declarada</span></div>
+              </div>
+              <div className="m-actions">
+                <button type="button" className="m-btn" disabled={busy} onClick={() => void run(async () => {
+                  setDetail(await getMatrix(institutionId, m.id));
+                  return `Matriz ${m.label} v${m.version} aberta para conferência.`;
+                })}>Conferir</button>
+                {canWrite && m.status === 'draft' && (
+                  <button type="button" className="m-btn primary" disabled={busy} onClick={() => {
+                    if (!window.confirm(`Publicar ${m.label} v${m.version} (${m.componentCount} componentes, ${m.hoursSum}h)? Matriz publicada é imutável; correção abre nova versão.`)) return;
+                    void run(async () => {
+                      const r = await publishMatrix(institutionId, m.id);
+                      return `Publicada: ${m.label} v${r.version}, ${r.componentCount} componentes, ${r.hoursSum}h.`;
+                    });
+                  }}>Publicar</button>
+                )}
+                {canWrite && m.status !== 'draft' && (
+                  <button type="button" className="m-btn" disabled={busy} onClick={() => void run(async () => {
+                    const r = await newMatrixVersion(institutionId, m.id);
+                    return `Nova versão em rascunho criada (v${r.version}) a partir de ${m.label}.`;
+                  })}>Nova versão</button>
+                )}
+                {canWrite && m.status !== 'archived' && (
+                  <button type="button" className="m-btn ghost" disabled={busy} onClick={() => {
+                    if (!window.confirm(`Arquivar ${m.label} v${m.version}? O conteúdo é preservado.`)) return;
+                    void run(async () => {
+                      await archiveMatrix(institutionId, m.id);
+                      return `Arquivada: ${m.label} v${m.version}.`;
+                    });
+                  }}>Arquivar</button>
+                )}
+              </div>
+            </article>
+          ))}
+        </div>
+      ))}
 
       {detail && (
         <MatrixDetailView detail={detail} onClose={() => setDetail(null)} />
       )}
 
-      <h3 style={{ marginTop: 28 }}>Importar grades em Word (.docx)</h3>
+      <h3>Importar grades em Word (.docx)</h3>
       {!canWriteRole ? (
-        <p style={{ color: 'var(--ink-soft)' }}>Seu perfil pode consultar as matrizes; importação e publicação são da gestão, coordenação ou NDE.</p>
+        <p style={{ color: 'var(--m-soft)' }}>Seu perfil pode consultar as matrizes; importação e publicação são da gestão, coordenação ou NDE.</p>
       ) : (
         <>
-          <p style={{ color: 'var(--ink-soft)' }}>
+          <p style={{ color: 'var(--m-soft)' }}>
             A leitura acontece no seu navegador e gera pré-visualização por curso com validações.
             Rótulo, turno, modalidade e vigência são informados por você — nunca inferidos do arquivo.
           </p>
@@ -242,7 +386,7 @@ export default function MatrizesIntegralizacao({
             onChange={e => void onImportFile(e.target.files?.[0])}
           />
           {busy && <p role="status">Lendo o arquivo…</p>}
-          {importError && <p role="alert" style={{ color: '#b91c1c' }}>{importError}</p>}
+          {importError && <p role="alert" className="m-error">{importError}</p>}
           {imported && (
             <ImportPreview
               imported={imported}
@@ -278,40 +422,60 @@ export default function MatrizesIntegralizacao({
 
 function MatrixDetailView({ detail, onClose }: { detail: MatrixDetail; onClose: () => void }) {
   const m = detail.matrix;
+  const periods = useMemo(() => {
+    const groups = new Map<number, typeof detail.components>();
+    for (const c of detail.components) {
+      const list = groups.get(c.period) ?? [];
+      list.push(c);
+      groups.set(c.period, list);
+    }
+    return [...groups.entries()].sort((a, b) => a[0] - b[0]);
+  }, [detail.components]);
   return (
-    <div style={{ border: '1px solid var(--border, #e2e8f0)', borderRadius: 10, padding: 14, marginTop: 16 }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-        <h4 style={{ margin: 0 }}>
-          {m.label} · v{m.version} · {STATUS_LABEL[m.status]} · {detail.components.length} componentes ·{' '}
-          {matrixHoursSum(detail.components)}h{m.totalHoursDeclared ? ` de ${m.totalHoursDeclared}h declaradas` : ''}
-        </h4>
-        <button type="button" onClick={onClose}>Fechar</button>
+    <div className="m-panel">
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'start', gap: 12, flexWrap: 'wrap' }}>
+        <div>
+          <h4>{m.label} · v{m.version} <StatusPill status={m.status} />{' '}
+            <DivergencePill hoursSum={matrixHoursSum(detail.components)} declared={m.totalHoursDeclared} />
+          </h4>
+          <p className="m-meta">
+            {detail.components.length} componentes · {matrixHoursSum(detail.components)}h somadas
+            {m.totalHoursDeclared ? ` de ${m.totalHoursDeclared}h declaradas` : ''} · {periods.length} período(s)
+          </p>
+          {m.sourceFilename && (
+            <p className="m-meta">
+              Fonte: {m.sourceFilename}{m.sourceSha256 ? ` · SHA-256 ${m.sourceSha256.slice(0, 12)}…` : ''}
+            </p>
+          )}
+        </div>
+        <button type="button" className="m-btn" onClick={onClose}>Fechar</button>
       </div>
-      {m.sourceFilename && (
-        <p style={{ color: 'var(--ink-soft)', fontSize: 13 }}>
-          Fonte: {m.sourceFilename}{m.sourceSha256 ? ` · SHA-256 ${m.sourceSha256.slice(0, 12)}…` : ''}
-        </p>
-      )}
-      <div style={{ overflowX: 'auto', maxHeight: 420, overflowY: 'auto' }}>
-        <table>
-          <thead>
-            <tr><th>Per.</th><th>Código</th><th>Componente</th><th>Tipo</th><th>Classe</th><th>CH</th><th>Pré-requisito</th></tr>
-          </thead>
-          <tbody>
-            {detail.components.map(c => (
-              <tr key={c.id}>
-                <td>{c.period}º</td>
-                <td>{c.code}</td>
-                <td>{c.name}{c.repeatable ? ' (repetível)' : ''}</td>
-                <td>{KIND_LABEL[c.kind]}</td>
-                <td>{c.classCode ?? '—'}</td>
-                <td>{c.hoursTotal}h</td>
-                <td>{c.prerequisites.map(pr => `${pr.rawText}${pr.resolved ? '' : ' (não resolvido)'}`).join('; ') || '—'}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+      {periods.map(([period, components]) => (
+        <div key={period} className="m-period">
+          <h5><span>{period}º período</span>
+            <span className="m-soft">{components.length} componente(s) · {matrixHoursSum(components)}h</span>
+          </h5>
+          <div className="m-scroll" style={{ marginTop: 0 }}>
+            <table>
+              <thead>
+                <tr><th>Código</th><th>Componente</th><th>Tipo</th><th>Classe</th><th>CH</th><th>Pré-requisito</th></tr>
+              </thead>
+              <tbody>
+                {components.map(c => (
+                  <tr key={c.id}>
+                    <td>{c.code}</td>
+                    <td><strong>{c.name}</strong>{c.repeatable ? ' (repetível)' : ''}</td>
+                    <td>{KIND_LABEL[c.kind]}</td>
+                    <td>{c.classCode ?? '—'}</td>
+                    <td><strong>{c.hoursTotal}h</strong></td>
+                    <td>{c.prerequisites.map(pr => `${pr.rawText}${pr.resolved ? '' : ' (não resolvido)'}`).join('; ') || '—'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      ))}
     </div>
   );
 }
@@ -376,9 +540,8 @@ function ImportPreview({
   }
 
   return (
-    <div style={{ border: '1px solid var(--border, #e2e8f0)', borderRadius: 10, padding: 14, marginTop: 14 }}>
-      <label>
-        <span>Curso lido do arquivo </span>
+    <div className="m-panel">
+      <label className="m-field">Curso lido do arquivo
         <select value={selected} onChange={e => selectGrid(Number(e.target.value))}>
           {imported.grids.map((g, i) => (
             <option key={`${g.courseName}-${i}`} value={i}>
@@ -389,46 +552,46 @@ function ImportPreview({
         </select>
       </label>
 
-      <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', margin: '12px 0' }}>
-        <label>Curso no portal{' '}
+      <div className="m-grid">
+        <label className="m-field">Curso no portal
           <select value={courseId} onChange={e => setCourseId(e.target.value)}>
             <option value="">Selecione</option>
             {courses.map(c => <option key={c.id} value={c.id}>{c.code ? `${c.code} · ` : ''}{c.name}</option>)}
           </select>
         </label>
-        <label>Rótulo{' '}
+        <label className="m-field">Rótulo
           <input value={label} onChange={e => setLabel(e.target.value)} placeholder="Ex.: Matriz 3" />
         </label>
-        <label>Turno{' '}
+        <label className="m-field">Turno
           <input value={shift} onChange={e => setShift(e.target.value)} placeholder="Ex.: Noturno" />
         </label>
-        <label>Modalidade{' '}
+        <label className="m-field">Modalidade
           <input value={modality} onChange={e => setModality(e.target.value)} />
         </label>
-        <label>Vigência inicial{' '}
+        <label className="m-field">Vigência inicial
           <input value={validFrom} onChange={e => setValidFrom(e.target.value)} placeholder="AAAA/1" size={7} />
         </label>
-        <label>Vigência final{' '}
+        <label className="m-field">Vigência final
           <input value={validTo} onChange={e => setValidTo(e.target.value)} placeholder="opcional" size={7} />
         </label>
       </div>
 
       {errors.length > 0 && (
-        <div role="alert" style={{ color: '#b91c1c' }}>
+        <div role="alert" className="m-error">
           <strong>Impede publicar (corrija na curadoria):</strong>
           <ul>{errors.map((i, idx) => <li key={idx}>{i.message}</li>)}</ul>
         </div>
       )}
       {warnings.length > 0 && (
-        <div style={{ color: '#92400e' }}>
+        <div className="m-warnbox">
           <strong>Conferir antes de publicar ({warnings.length}):</strong>
           <ul>{warnings.slice(0, 30).map((i, idx) => <li key={idx}>{i.message}</li>)}</ul>
           {warnings.length > 30 && <p>… e mais {warnings.length - 30} itens.</p>}
         </div>
       )}
-      {issues.length === 0 && <p role="status">Validações limpas: totais fecham e pré-requisitos resolvem.</p>}
+      {issues.length === 0 && <p role="status" className="m-notice">Validações limpas: totais fecham e pré-requisitos resolvem.</p>}
 
-      <div style={{ overflowX: 'auto', maxHeight: 460, overflowY: 'auto' }}>
+      <div className="m-scroll" style={{ maxHeight: 460 }}>
         <table>
           <thead>
             <tr><th>Per.</th><th>Componente</th><th>Tipo</th><th>Classe</th><th>CH</th><th>Repetível</th><th>Pré-requisito (fonte)</th><th /></tr>
@@ -468,7 +631,7 @@ function ImportPreview({
                 </td>
                 <td>{c.prerequisites.map(pr => pr.rawText).join('; ') || '—'}</td>
                 <td>
-                  <button type="button" disabled={busy}
+                  <button type="button" className="m-btn ghost" disabled={busy}
                     onClick={() => setComponents(prev => prev.filter((_, idx) => idx !== i))}>
                     Remover
                   </button>
@@ -480,7 +643,7 @@ function ImportPreview({
       </div>
 
       <div style={{ display: 'flex', gap: 10, marginTop: 12, flexWrap: 'wrap' }}>
-        <button type="button" disabled={busy} onClick={() => setComponents(prev => [...prev, {
+        <button type="button" className="m-btn" disabled={busy} onClick={() => setComponents(prev => [...prev, {
           code: `CMP-${String(prev.length + 1).padStart(3, '0')}`,
           name: '', period: 1, kind: 'obrigatoria', hoursTotal: 0,
           repeatable: false, sortOrder: prev.length + 1, prerequisites: [],
@@ -489,6 +652,7 @@ function ImportPreview({
         </button>
         <button
           type="button"
+          className="m-btn primary"
           disabled={busy || !courseId || !label.trim()}
           onClick={() => void onSave(grid, {
             courseId, label: label.trim(), shift: shift.trim(), modality: modality.trim(),
@@ -498,7 +662,7 @@ function ImportPreview({
           Salvar como rascunho ({components.length} componentes · {matrixHoursSum(components)}h)
         </button>
         {(!courseId || !label.trim()) && (
-          <span style={{ color: 'var(--ink-soft)' }}>Informe o curso no portal e o rótulo para salvar.</span>
+          <span style={{ color: 'var(--m-soft)' }}>Informe o curso no portal e o rótulo para salvar.</span>
         )}
       </div>
     </div>
