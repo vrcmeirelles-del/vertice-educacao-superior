@@ -203,7 +203,7 @@ async function handle(action: string, b: Record<string, unknown>, req: Request) 
     const payload:Record<string,unknown>={};
     let key="";
     if(operation==="login"){
-      const raw=str(b.enrollment_code,60).toUpperCase();
+      const raw=str(b.enrollment_code,254).toUpperCase();
       const {data:intro,error:introError}=await admin.rpc("vertice_cpa_student_access",{p_action:"info",p_campaign:campaign,p_payload:{}});
       if(introError||!intro?.ok||!["student","person"].includes(intro.mode))throw new Fail(503,"unavailable");
       const enrollment=intro.identifier_type==="cpf"?raw.replace(/[. -]/g,""):raw;
@@ -218,9 +218,11 @@ async function handle(action: string, b: Record<string, unknown>, req: Request) 
       await throttle("cpa-enrollment:"+scope,5);
       if(intro.mode==="student"){
         if(!/^[A-Z0-9._/-]{1,60}$/.test(enrollment)||!course||course.length>120||/[\u0000-\u001f\u007f-\u009f]/.test(course))throw new Fail(401,"invalid_credentials");
-        payload.credential_hash=await hmac(["cpa-enrollment-course-v2",campaign.toLowerCase(),enrollment,course]);
+        const source=typeof intro.credential_source_campaign_id==="string"&&UUID.test(intro.credential_source_campaign_id)?intro.credential_source_campaign_id.toLowerCase():null;
+        const original=await hmac(["cpa-enrollment-course-v2",source||campaign.toLowerCase(),enrollment,course]);
+        payload.credential_hash=source?await sha256(["cpa-teaching-v1",campaign.toLowerCase(),original].join("\n")):original;
       }else{
-        const valid=intro.identifier_type==="cpf"?/^[0-9]{11}$/.test(enrollment):intro.identifier_type==="invite_code"?/^[A-Z0-9-]{12,60}$/.test(enrollment):intro.identifier_type==="employee_id"&&/^[A-Z0-9._/-]{1,60}$/.test(enrollment);
+        const valid=intro.identifier_type==="email"?/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(enrollment):intro.identifier_type==="cpf"?/^[0-9]{11}$/.test(enrollment):intro.identifier_type==="invite_code"?/^[A-Z0-9-]{12,60}$/.test(enrollment):intro.identifier_type==="employee_id"&&/^[A-Z0-9._/-]{1,60}$/.test(enrollment);
         if(!valid)throw new Fail(401,"invalid_credentials");
         payload.credential_hash=await hmac(["cpa-person-v1",campaign.toLowerCase(),enrollment]);
       }
@@ -232,6 +234,7 @@ async function handle(action: string, b: Record<string, unknown>, req: Request) 
       if(!Array.isArray(b.answers)||b.answers.length>100)throw new Fail(400,"invalid_answers");
       payload.token_hash=await sha256(key);
       payload.answers=b.answers;
+      if(b.target_id!==undefined){const targetId=str(b.target_id,40);if(!UUID.test(targetId))throw new Fail(400,"invalid_request");payload.target_id=targetId;}
     }
     const {data,error}=await admin.rpc("vertice_cpa_student_access",{p_action:operation,p_campaign:campaign,p_payload:payload});
     if(error)throw new Fail(503,"unavailable");
