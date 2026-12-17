@@ -393,3 +393,81 @@ export function validateMatrixDraft(
 export function matrixHoursSum(components: MatrixComponentInput[]): number {
   return components.reduce((sum, c) => sum + (c.hoursTotal || 0), 0);
 }
+
+export interface ComplementaryAdjustmentPlan {
+  status: 'sem-divergencia' | 'ajustavel' | 'bloqueado' | 'sem-declarada';
+  hoursSum: number;
+  totalHoursDeclared: number | null;
+  /** Soma menos declarada (negativo = falta CH na soma). */
+  divergence: number | null;
+  /** Ajuste a aplicar nas Atividades Complementares (declarada menos soma). */
+  adjustment: number;
+  acHours: number;
+  acComponentCount: number;
+  newAcHours: number | null;
+  /** Teto de plausibilidade das AC: maior entre 200h e 10% da CH declarada. */
+  acCap: number | null;
+  reason: string;
+}
+
+/**
+ * Plano de validação da divergência de CH atribuída às Atividades
+ * Complementares (decisão de Virgilio, 2026-12-17). Nunca força: AC
+ * negativa/zerada, AC final acima do teto de plausibilidade ou soma zerada
+ * (componentes sem CH na fonte) bloqueiam a publicação com o motivo claro —
+ * são os casos de Estética e Cosmética e de Terapia Ocupacional.
+ */
+export function planComplementaryAdjustment(
+  components: MatrixComponentInput[],
+  totalHoursDeclared?: number | null,
+): ComplementaryAdjustmentPlan {
+  const hoursSum = matrixHoursSum(components);
+  const ac = components.filter(c => c.kind === 'atividades_complementares');
+  const acHours = ac.reduce((sum, c) => sum + (c.hoursTotal || 0), 0);
+  const base = { hoursSum, acHours, acComponentCount: ac.length };
+  if (!totalHoursDeclared || totalHoursDeclared <= 0) {
+    return {
+      ...base, status: 'sem-declarada', totalHoursDeclared: null, divergence: null,
+      adjustment: 0, newAcHours: null, acCap: null,
+      reason: 'CH total declarada não informada: informe a CH declarada para conferir o fechamento antes de publicar.',
+    };
+  }
+  const divergence = hoursSum - totalHoursDeclared;
+  const adjustment = -divergence;
+  const acCap = Math.max(200, Math.ceil(totalHoursDeclared * 0.1));
+  const newAcHours = acHours + adjustment;
+  if (divergence === 0) {
+    return {
+      ...base, status: 'sem-divergencia', totalHoursDeclared, divergence, adjustment: 0,
+      newAcHours: acHours, acCap, reason: 'A soma dos componentes fecha a CH declarada.',
+    };
+  }
+  if (components.length === 0 || hoursSum === 0) {
+    return {
+      ...base, status: 'bloqueado', totalHoursDeclared, divergence, adjustment,
+      newAcHours, acCap,
+      reason: 'Componentes sem carga horária na fonte (soma 0h): a divergência não é das Atividades Complementares e precisa de curadoria da CH dos componentes.',
+    };
+  }
+  if (newAcHours <= 0) {
+    return {
+      ...base, status: 'bloqueado', totalHoursDeclared, divergence, adjustment,
+      newAcHours, acCap,
+      reason: `A divergência de ${divergence}h não cabe nas Atividades Complementares (${acHours}h): o ajuste deixaria as AC em ${newAcHours}h. Corrija na curadoria.`,
+    };
+  }
+  if (newAcHours > acCap) {
+    return {
+      ...base, status: 'bloqueado', totalHoursDeclared, divergence, adjustment,
+      newAcHours, acCap,
+      reason: `A divergência de ${divergence}h levaria as Atividades Complementares de ${acHours}h para ${newAcHours}h, acima do teto de plausibilidade de ${acCap}h (10% da CH declarada). A causa é outra: corrija na curadoria, sem forçar as AC.`,
+    };
+  }
+  return {
+    ...base, status: 'ajustavel', totalHoursDeclared, divergence, adjustment,
+    newAcHours, acCap,
+    reason: ac.length === 0
+      ? `Será criado o componente Atividades Complementares com ${newAcHours}h para fechar a CH declarada.`
+      : `As Atividades Complementares passam de ${acHours}h para ${newAcHours}h (${adjustment > 0 ? '+' : ''}${adjustment}h) e a soma fecha a CH declarada.`,
+  };
+}

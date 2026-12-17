@@ -4,13 +4,13 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import MatrizesIntegralizacao from './MatrizesIntegralizacao';
 
-const api = vi.hoisted(() => ({ list: vi.fn() }));
+const api = vi.hoisted(() => ({ list: vi.fn(), get: vi.fn(), publish: vi.fn(), archive: vi.fn() }));
 vi.mock('@/lib/matrizes-integralizacao-api', () => ({
   listMatrices: api.list,
-  getMatrix: vi.fn(),
-  publishMatrix: vi.fn(),
+  getMatrix: api.get,
+  publishMatrix: api.publish,
   newMatrixVersion: vi.fn(),
-  archiveMatrix: vi.fn(),
+  archiveMatrix: api.archive,
   readGradesDocx: vi.fn(),
   saveMatrixDraft: vi.fn(),
 }));
@@ -36,6 +36,7 @@ beforeEach(() => {
       matrix({ id: 'm2', courseId: 'c2', courseName: 'Administração', status: 'published', hoursSum: 3000, totalHoursDeclared: 3000 }),
     ],
   });
+  api.get.mockReset(); api.publish.mockReset(); api.archive.mockReset();
   host = document.createElement('div');
   document.body.append(host);
   root = createRoot(host);
@@ -73,5 +74,86 @@ describe('Matrizes e Integralização — leitura', () => {
     });
     expect(host.querySelectorAll('.m-card')).toHaveLength(0);
     expect(host.textContent).toContain('Nenhuma matriz neste recorte');
+  });
+});
+
+describe('Matrizes e Integralização — publicação em modal próprio', () => {
+  const detail = (components: unknown[], declared = 4200) => ({
+    canWrite: true,
+    matrix: { ...matrix(), totalHoursDeclared: declared },
+    components, groups: [], auditEvents: [],
+  });
+  const comp = (name: string, kind: string, hoursTotal: number, i: number) => ({
+    id: `k${i}`, code: `CMP-00${i}`, name, nameNorm: name.toLowerCase(), period: 1, kind,
+    hoursTotal, repeatable: false, sortOrder: i, prerequisites: [],
+  });
+
+  it('publica com ajuste nas AC pelo modal, sem diálogo nativo', async () => {
+    const confirmSpy = vi.spyOn(window, 'confirm');
+    api.get.mockResolvedValue(detail([
+      comp('Direito Civil', 'obrigatoria', 4020, 1),
+      comp('Atividades Complementares', 'atividades_complementares', 120, 2),
+    ]));
+    api.publish.mockResolvedValue({
+      matrixId: 'm1', status: 'published', version: 1, componentCount: 2, hoursSum: 4200,
+      adjustment: { adjustment: 60, acHoursBefore: 120, acHoursAfter: 180, createdComponentCode: null, justification: 'x' },
+    });
+    await render();
+    const publishBtn = [...host.querySelectorAll('button')].find(b => b.textContent === 'Publicar')!;
+    await act(async () => publishBtn.click());
+    const dialog = host.querySelector('[role="dialog"]')!;
+    expect(dialog).toBeTruthy();
+    expect(dialog.textContent).toContain('Ajuste nas AC');
+    expect(dialog.textContent).toContain('+60h → 180h');
+    const confirmBtn = [...dialog.querySelectorAll('button')]
+      .find(b => b.textContent === 'Ajustar AC e publicar')!;
+    await act(async () => confirmBtn.click());
+    expect(confirmSpy).not.toHaveBeenCalled();
+    expect(api.publish).toHaveBeenCalledWith('i1', 'm1', expect.objectContaining({
+      adjustComplementary: true,
+      justification: expect.stringContaining('Atividades Complementares'),
+    }));
+    expect(host.querySelector('[role="dialog"]')).toBeNull();
+    expect(host.textContent).toContain('Publicada com ajuste nas Atividades Complementares (120h → 180h)');
+  });
+
+  it('bloqueia no modal divergência que não cabe nas AC (Estética)', async () => {
+    api.list.mockResolvedValue({
+      canWrite: true,
+      matrices: [matrix({ courseName: 'Estética e Cosmética', hoursSum: 2346, totalHoursDeclared: 2992 })],
+    });
+    api.get.mockResolvedValue(detail([
+      comp('Prática', 'obrigatoria', 2244, 1),
+      comp('Atividades Complementares', 'atividades_complementares', 102, 2),
+    ], 2992));
+    await render();
+    const publishBtn = [...host.querySelectorAll('button')].find(b => b.textContent === 'Publicar')!;
+    await act(async () => publishBtn.click());
+    const dialog = host.querySelector('[role="dialog"]')!;
+    expect(dialog.textContent).toContain('Publicação bloqueada');
+    expect(dialog.textContent).toContain('teto de plausibilidade');
+    const confirmBtn = [...dialog.querySelectorAll('button')]
+      .find(b => b.textContent === 'Publicar') as HTMLButtonElement;
+    expect(confirmBtn.disabled).toBe(true);
+    expect(api.publish).not.toHaveBeenCalled();
+  });
+
+  it('arquiva pelo modal próprio e fecha com Escape', async () => {
+    api.archive.mockResolvedValue({ matrixId: 'm1', status: 'archived', version: 1 });
+    await render();
+    const archiveBtn = [...host.querySelectorAll('button')].find(b => b.textContent === 'Arquivar')!;
+    await act(async () => archiveBtn.click());
+    let dialog = host.querySelector('[role="dialog"]')!;
+    expect(dialog.textContent).toContain('Arquivar matriz');
+    await act(async () => {
+      dialog.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    });
+    expect(host.querySelector('[role="dialog"]')).toBeNull();
+    await act(async () => archiveBtn.click());
+    dialog = host.querySelector('[role="dialog"]')!;
+    const confirmBtn = [...dialog.querySelectorAll('button')]
+      .filter(b => b.textContent === 'Arquivar').at(-1)!;
+    await act(async () => confirmBtn.click());
+    expect(api.archive).toHaveBeenCalledWith('i1', 'm2');
   });
 });

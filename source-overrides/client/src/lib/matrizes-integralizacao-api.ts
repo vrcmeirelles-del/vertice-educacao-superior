@@ -33,8 +33,17 @@ export interface MatrixSummary {
   hoursSum: number;
 }
 
+export interface MatrixAuditEvent {
+  id: string;
+  action: string;
+  actorId: string | null;
+  details: Record<string, unknown>;
+  createdAt: string;
+}
+
 export interface MatrixDetail {
   canWrite: boolean;
+  auditEvents?: MatrixAuditEvent[];
   matrix: Omit<MatrixSummary, 'courseName' | 'componentCount' | 'hoursSum'>;
   components: (MatrixComponentInput & { id: string; nameNorm: string })[];
   groups: RequirementGroupInput[];
@@ -80,9 +89,25 @@ export async function saveMatrixDraft(institutionId: string, input: MatrixDraftI
     institutionId, input.courseId, 'save_draft', { ...input });
 }
 
-export async function publishMatrix(institutionId: string, matrixId: string) {
-  return call<{ matrixId: string; status: MatrixStatus; version: number; componentCount: number; hoursSum: number }>(
-    institutionId, null, 'publish', { matrixId });
+export interface PublishMatrixOptions {
+  /** Atribui a divergência de CH às Atividades Complementares (validado no servidor). */
+  adjustComplementary?: boolean;
+  /** Fundamento da atribuição, gravado na auditoria. Obrigatório com ajuste. */
+  justification?: string;
+  /** CH declarada informada na publicação, só quando ainda não há uma registrada. */
+  totalHoursDeclared?: number;
+}
+
+export async function publishMatrix(
+  institutionId: string, matrixId: string, options: PublishMatrixOptions = {},
+) {
+  return call<{
+    matrixId: string; status: MatrixStatus; version: number; componentCount: number; hoursSum: number;
+    adjustment: {
+      adjustment: number; acHoursBefore: number; acHoursAfter: number;
+      createdComponentCode: string | null; justification: string;
+    } | null;
+  }>(institutionId, null, 'publish', { matrixId, ...options });
 }
 
 export async function archiveMatrix(institutionId: string, matrixId: string) {
