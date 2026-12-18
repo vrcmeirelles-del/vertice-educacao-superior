@@ -10,10 +10,15 @@
  * fragmento seguinte, sem espaço. O parser trabalha sobre o fluxo de
  * fragmentos: localiza "Nº (CÓDIGO)", junta os fragmentos do nome até o
  * token de período ("1º Per.") e lê a CH seguinte. A forma de linha única
- * (texto montado da mesma impressão) também é aceita.
+ * (texto montado da mesma impressão) também é aceita — é ela que a leitura
+ * por posição (extractPdfTextByPosition) entrega, reconstruindo cada linha
+ * visual da tabela a partir das coordenadas dos fragmentos.
  * Nada é inferido: pré-requisito só entra quando a coluna vem preenchida, e
  * a CH total é a soma conferida dos componentes — divergência é da
- * curadoria, nunca correção silenciosa.
+ * curadoria, nunca correção silenciosa. Única convenção: a disciplina cuja
+ * célula de período diz "Optativa" (a fonte não declara período numérico)
+ * entra como optativa no último período da grade, só como posição de
+ * exibição — a curadoria do rascunho pode mover.
  */
 import {
   inferComponentKind,
@@ -24,12 +29,18 @@ import {
 } from '@/lib/matrizes-integralizacao';
 
 const HEADER_RE = /GRADE CURRICULAR VERS[ÃA]O\s+(\d+)\s+DO CURSO DE\s+(.+)/i;
+/** Título com as palavras coladas ("CURRICULARVERSÃO", "DEADMINISTRAÇÃO"):
+ * acontece quando o espaço entre fragmentos é só o avanço do Td e a
+ * reconstrução por posição junta os fragmentos sem espaço. */
+const HEADER_GLUE_RE = /GRADE\s*CURRICULAR\s*VERS[ÃA]O\s*(\d+)\s*DO\s*CURSO\s*DE\s*(.+)/i;
 const CODE_TOKEN_RE = /^\(([A-Za-z]{1,4}\d{1,4}[A-Za-z]?)\)$/;
 const NUMBER_TOKEN_RE = /^\d{1,3}$/;
 const PERIOD_TOKEN_RE = /^(\d{1,2})\s*[ºo°]\s*Per\.?$/i;
 const PERIOD_SPLIT_RE = /^(\d{1,2})\s*[ºo°]$/;
+const OPTATIVA_TOKEN_RE = /^Optativa$/i;
 const HOURS_TOKEN_RE = /^\d{1,4}$/;
 const LINE_ROW_RE = /^(\d{1,3})\s+\(([A-Za-z]{1,4}\d{1,4}[A-Za-z]?)\)\s+(.+?)\s+(\d{1,2})\s*[ºo°]\s*Per\.?\s+(\d{1,4})\s*(.*)$/i;
+const LINE_OPTATIVA_RE = /^(\d{1,3})\s+\(([A-Za-z]{1,4}\d{1,4}[A-Za-z]?)\)\s+(.+?)\s+Optativa\s+(\d{1,4})\s*(.*)$/i;
 const TABLE_HEADER_TOKENS = new Set(['nº', 'no', 'código', 'codigo', 'disciplina', 'período', 'periodo', 'c.h.', 'pré-', 'pre-', 'requisitos']);
 const PAGE_NOISE_RE = /^(centr|universit|ário|ario|itop|unitop|página|pagina|usuário|usuario|data\/hora)/i;
 
@@ -46,17 +57,29 @@ interface RawRow {
   period: number;
   hours: number;
   prerequisiteRaw: string;
+  /** Célula de período com o literal "Optativa": a fonte não declara
+   * período numérico; o período é resolvido na montagem da grade. */
+  optativa?: boolean;
 }
 
 function rowsFromLines(lines: string[]): RawRow[] {
   const rows: RawRow[] = [];
   for (const line of lines) {
     const m = line.match(LINE_ROW_RE);
-    if (!m) continue;
-    rows.push({
-      sortOrder: Number(m[1]), code: m[2].toUpperCase(), name: m[3].trim(),
-      period: Number(m[4]), hours: Number(m[5]), prerequisiteRaw: m[6].trim(),
-    });
+    if (m) {
+      rows.push({
+        sortOrder: Number(m[1]), code: m[2].toUpperCase(), name: m[3].trim(),
+        period: Number(m[4]), hours: Number(m[5]), prerequisiteRaw: m[6].trim(),
+      });
+      continue;
+    }
+    const o = line.match(LINE_OPTATIVA_RE);
+    if (o) {
+      rows.push({
+        sortOrder: Number(o[1]), code: o[2].toUpperCase(), name: o[3].trim(),
+        period: 0, hours: Number(o[4]), prerequisiteRaw: o[5].trim(), optativa: true,
+      });
+    }
   }
   return rows;
 }
@@ -73,16 +96,18 @@ function rowsFromFragments(lines: { token: string; raw: string }[]): RawRow[] {
     let j = i + 2;
     const nameParts: string[] = [];
     let period = 0;
+    let optativa = false;
     while (j < tokens.length) {
       const p = tokens[j].match(PERIOD_TOKEN_RE);
       if (p) { period = Number(p[1]); j += 1; break; }
       const split = tokens[j].match(PERIOD_SPLIT_RE);
       if (split && /^Per\.?$/i.test(tokens[j + 1] ?? '')) { period = Number(split[1]); j += 2; break; }
+      if (OPTATIVA_TOKEN_RE.test(tokens[j])) { optativa = true; j += 1; break; }
       // raw preserva o espaço de fim de fragmento (palavra separada na fonte).
       nameParts.push(lines[j].raw);
       j += 1;
     }
-    if (!period || !HOURS_TOKEN_RE.test(tokens[j] ?? '')) { i += 1; continue; }
+    if ((!period && !optativa) || !HOURS_TOKEN_RE.test(tokens[j] ?? '')) { i += 1; continue; }
     const hours = Number(tokens[j]);
     j += 1;
     // Pré-requisitos: tokens até a próxima linha da tabela. Ruído de quebra
@@ -101,6 +126,7 @@ function rowsFromFragments(lines: { token: string; raw: string }[]): RawRow[] {
     rows.push({
       sortOrder, code, name: nameParts.join('').replace(/\s+/g, ' ').trim(),
       period, hours, prerequisiteRaw: noise ? '' : preParts.join(' ').trim(),
+      ...(optativa ? { optativa: true } : {}),
     });
     i = j;
   }
@@ -114,9 +140,10 @@ export function parseEorbitMatrixText(text: string): ParsedCourseGrid | null {
   const tokens = lines.map(l => l.token);
   // Cabeçalho: os fragmentos se completam sem espaço ("DIREIT" + "O").
   const headerJoined = tokens.slice(0, 20).join('');
-  const header = headerJoined.match(HEADER_RE) ?? text.replace(/\s+/g, ' ').match(HEADER_RE);
+  const header = headerJoined.match(HEADER_RE) ?? text.replace(/\s+/g, ' ').match(HEADER_RE)
+    ?? headerJoined.match(HEADER_GLUE_RE) ?? text.replace(/\s+/g, '').match(HEADER_GLUE_RE);
   if (!header) return null;
-  const courseName = header[2].replace(/\s*(Nº|N\.º|Código|Disciplina|Período|C\.H\.).*$/i, '').trim();
+  const courseName = header[2].replace(/\s*(Nº|N\.º|Código|Disciplina|Período|C\.H\.|Pré-).*$/i, '').trim();
   const lineRows = rowsFromLines(tokens);
   const fragmentRows = rowsFromFragments(lines);
   const rawRows = lineRows.length >= fragmentRows.length ? lineRows : fragmentRows;
@@ -127,12 +154,16 @@ export function parseEorbitMatrixText(text: string): ParsedCourseGrid | null {
     const key = normalizeName(r.name);
     nameCounts.set(key, (nameCounts.get(key) ?? 0) + 1);
   }
+  // "Optativa" na célula de período: a fonte não declara período numérico.
+  // A disciplina entra como optativa no último período da grade — posição
+  // de exibição, visível e ajustável na curadoria do rascunho.
+  const lastPeriod = Math.max(1, ...rawRows.filter(r => !r.optativa).map(r => r.period));
   const components: MatrixComponentInput[] = rawRows.map(r => {
-    const kind = inferComponentKind(r.name);
+    const kind = r.optativa ? 'optativa' : inferComponentKind(r.name);
     return {
       code: r.code,
       name: r.name,
-      period: r.period,
+      period: r.optativa ? lastPeriod : r.period,
       kind,
       hoursTotal: r.hours,
       repeatable:
