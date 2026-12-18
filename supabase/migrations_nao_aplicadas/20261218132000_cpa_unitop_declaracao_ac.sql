@@ -109,7 +109,7 @@ create table vertice_private.cpa_unitop_ac_course_delivery (
 alter table vertice_private.cpa_unitop_ac_course_delivery enable row level security;
 revoke all on vertice_private.cpa_unitop_ac_course_delivery from public,anon,authenticated;
 create function public.vertice_cpa_unitop_ac_dispatch_list() returns jsonb
-language sql stable security definer set search_path='' as $
+language sql stable security definer set search_path='' as $$
  select coalesce(jsonb_agg(to_jsonb(x)),'[]'::jsonb) from (
  select md5('unitop-cpa-2026-2:'||f.course_id::text||':'||f.user_id::text)::uuid id,
  f.course_id,f.user_id,u.email,c.name course,
@@ -128,14 +128,14 @@ language sql stable security definer set search_path='' as $
  and not exists(select 1 from vertice_private.cpa_unitop_ac_course_delivery d where d.id=md5('unitop-cpa-2026-2:'||f.course_id::text||':'||f.user_id::text)::uuid)
  order by f.course_id,f.user_id limit 5
  ) x
-$;
+$$;
 revoke all on function public.vertice_cpa_unitop_ac_dispatch_list() from public,anon,authenticated;
 grant execute on function public.vertice_cpa_unitop_ac_dispatch_list() to service_role;
 create function public.vertice_cpa_unitop_ac_dispatch_finish(p_id uuid,p_course uuid,p_user uuid,p_state text) returns void
-language sql security definer set search_path='' as $
+language sql security definer set search_path='' as $$
  insert into vertice_private.cpa_unitop_ac_course_delivery(id,course_id,user_id,state)
  values(p_id,p_course,p_user,p_state) on conflict(id) do nothing
-$;
+$$;
 revoke all on function public.vertice_cpa_unitop_ac_dispatch_finish(uuid,uuid,uuid,text) from public,anon,authenticated;
 grant execute on function public.vertice_cpa_unitop_ac_dispatch_finish(uuid,uuid,uuid,text) to service_role;
 commit;
