@@ -37,3 +37,5 @@ contêm o SQL original, e várias migrações antigas foram aplicadas em partes 
 
 ## CPA — 18/12/2026
 - `20261218133705_cpa_unitop_declaracao_ac.sql`: DDL aplicada com aprovação explícita e registrada pela integração Supabase. Conferência pós-migração: duas tabelas com RLS, oito funções, nenhuma exposta a anon, uma função de listagem concedida a authenticated (escopo curso + MFA). Base nominal ainda vazia; concessão desabilitada. SQL idêntico ao homologado na PR #356.
+
+- `20261218135401_cpa_unitop_ac_escopo_historia_pendente.sql`: migração complementar registrada em produção. Permite curso nulo exclusivamente para o rótulo HISTÓRIA - SEMIPRESENCIAL enquanto não houver identificação inequívoca do curso canônico; não atribui acesso nominal a coordenação. Importação confirmada: 3.365 estudantes, 3.357 mapeados e 8 pendentes de vínculo; readiness true.

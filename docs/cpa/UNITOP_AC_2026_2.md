@@ -15,3 +15,7 @@ Uma concessão de três horas por matrícula, após a conclusão de todos os ins
 
 ## Testes
 `supabase/tests/cpa_unitop_ac_fixture.sql` usa dados inteiramente sintéticos; verifica importação, elegibilidade, três instrumentos, concessão única, recusa de e-mail inválido e respostas inválidas, controle MFA e acesso restrito por curso. O fixture da CPA original continua validando o protocolo de respostas. As verificações de integração (SQL real, provedor de e-mail, agenda, UI e perfis) são necessárias antes de publicar.
+
+## Situação operacional em 18/12/2026
+- Base nominal importada: 3.365 estudantes, cobertura integral das três campanhas; 3.357 com curso canônico, 8 de História Semipresencial sem vínculo de coordenação até homologação do cadastro. Migração `20261218135401` preserva elegibilidade e evita atribuição nominal ao curso incorreto.
+- Edge Function `vertice-student-portal` versão 16 ativa; um estudante anteriormente concluinte reconciliado. Nenhum aceite de e-mail constatado, zero vínculos ativos de coordenação e agendamento ainda não configurado. Não enviar relações até validar destinatários. A verificação pública mostrou questionários indisponíveis; validar publicação e funcionamento ponta a ponta.
