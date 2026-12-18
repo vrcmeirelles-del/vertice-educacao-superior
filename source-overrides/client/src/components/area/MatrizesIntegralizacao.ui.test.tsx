@@ -186,7 +186,12 @@ describe('Matrizes e Integralização — salvar rascunho da matriz do e-ORBIT',
 
   async function renderPreview() {
     api.readEorbit.mockResolvedValue({ courses: [gridAdm], sha256: 'abc' });
-    await render();
+    // A área de importação só aparece para perfil com escrita
+    // (canWriteRole): renderiza como coordenação, não com role=null.
+    await act(async () => root.render(
+      <MatrizesIntegralizacao institutionId="i1" role="coordenador"
+        courses={[{ id: 'c1', name: 'Direito' }, { id: 'c2', name: 'Administração' }]} />,
+    ));
     const input = host.querySelector<HTMLInputElement>(
       'input[aria-label="Arquivo PDF da matriz oficial do e-ORBIT"]')!;
     const file = new File(['%PDF-1.4'], 'administracao-grade-06.pdf', { type: 'application/pdf' });

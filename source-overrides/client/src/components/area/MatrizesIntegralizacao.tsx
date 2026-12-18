@@ -782,8 +782,10 @@ function ImportPreview({
 
   useEffect(() => {
     if (saveError) {
-      saveErrorRef.current?.scrollIntoView({ block: 'nearest' });
-      saveErrorRef.current?.focus();
+      // Nem todo ambiente implementa scrollIntoView: a guarda evita que
+      // o próprio aviso de erro vire uma exceção.
+      saveErrorRef.current?.scrollIntoView?.({ block: 'nearest' });
+      saveErrorRef.current?.focus?.();
     }
   }, [saveError]);
 
