@@ -250,15 +250,44 @@ async function handle(action: string, b: Record<string, unknown>, req: Request) 
       payload.answers=b.answers;
       if(b.target_id!==undefined){const targetId=str(b.target_id,40);if(!UUID.test(targetId))throw new Fail(400,"invalid_request");payload.target_id=targetId;}
     }
-    const {data,error}=await admin.rpc("vertice_cpa_student_access",{p_action:operation,p_campaign:campaign,p_payload:payload});
+    let acEnabled=false;
+    if(UNITOP_AC_CAMPAIGNS.has(campaign.toLowerCase())){
+      const readiness=await admin.rpc("vertice_cpa_unitop_ac_ready");
+      acEnabled=!readiness.error&&readiness.data===true;
+    }
+    const {data,error}=acEnabled&&operation==="submit"
+      ? await admin.rpc("vertice_cpa_unitop_ac_submit",{p_campaign:campaign,p_payload:payload,p_email:str(b.declaration_email,254)})
+      : await admin.rpc("vertice_cpa_student_access",{p_action:operation,p_campaign:campaign,p_payload:payload});
     if(error)throw new Fail(503,"unavailable");
     if(!data?.ok){
       const code=data?.code;
       if(code==="invalid_credentials")throw new Fail(401,"invalid_credentials");
-      if(code==="invalid_answers"||code==="questionnaire_changed")throw new Fail(400,code);
+      if(code==="invalid_answers"||code==="questionnaire_changed"||code==="invalid_email")throw new Fail(400,code);
       throw new Fail(503,"unavailable");
     }
-    return operation==="login"?{...data,session:key}:data;
+    if(operation==="info" || operation==="login"){
+      return operation==="login"?{...data,session:key,ac_enabled:acEnabled}:{...data,ac_enabled:acEnabled};
+    }
+    const {ac_delivery:delivery,...publicResult}=data;
+    if(delivery && acEnabled && UUID.test(delivery.id)){
+      // A conclusão não depende de sucesso do provedor; o registro nominal permanece.
+      publicResult.ac_mail="pending";
+      try {
+        const date=new Date(delivery.completed_at).toLocaleDateString("pt-BR",{timeZone:"America/Araguaina"});
+        const outcome=await sendPortalEmail({
+          module:"cpa-autoavaliacao",institutionId:UNITOP_INSTITUTION,courseId:delivery.course_id,
+          recipient:delivery.email,requestId:delivery.id,fingerprint:"cpa-unitop-ac:"+delivery.id,
+        },async()=>({
+          subject:"UNITOP | Declaração de participação na CPA 2026/2 — 3 horas",
+          html:`<div style="font-family:Arial,sans-serif;max-width:620px;margin:auto;padding:28px;border:2px solid #135638;color:#183629"><h2>Centro Universitário UNITOP</h2><p>Comissão Própria de Avaliação — CPA</p><hr><h1 style="font-size:24px">Declaração de participação</h1><p>Declaramos que <strong>${esc(delivery.name)}</strong>, matrícula <strong>${esc(delivery.enrollment)}</strong>, do curso de <strong>${esc(delivery.course)}</strong>, concluiu os instrumentos discentes aplicáveis à Avaliação Institucional UNITOP 2026/2, fazendo jus a <strong>3 (três) horas de atividades complementares</strong>.</p><p>O lançamento das horas será realizado manualmente pela coordenação do curso, após conferência da relação de concluintes.</p><p>Palmas/TO, ${esc(date)}.</p><p><strong>Comissão Própria de Avaliação — UNITOP</strong></p><p style="font-size:12px">Identificador da declaração: ${esc(delivery.id)}. Registro eletrônico de participação; não contém respostas individuais.</p></div>`
+        }),{env:n=>Deno.env.get(n),db:admin,fetch,log:entry=>console.log(JSON.stringify(entry))});
+        if(outcome.ok){
+          publicResult.ac_mail="accepted";
+          await admin.rpc("vertice_cpa_unitop_ac_mail_accepted",{p_id:delivery.id});
+        }
+      }catch{ /* A declaração continua registrada, para tratamento pela CPA. */ }
+    }
+    return publicResult;
   }
   if(moduleOf(b.module)==='conecta' && (action==='request'||action==='redeem')){
     const inst=str(b.institution_id,40);if(!UUID.test(inst))throw new Fail(400,'invalid_request');
