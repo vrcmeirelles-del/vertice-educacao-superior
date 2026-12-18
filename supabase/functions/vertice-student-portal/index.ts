@@ -230,6 +230,29 @@ async function handle(action: string, b: Record<string, unknown>, req: Request) 
     }));
     return {ok:true,accepted,pending_review:pending};
   }
+  // Acesso de homologação: código de escopo restrito, não autentica na Vértice.
+  // Apenas metadados e enunciados; não acessa pessoas, respostas, elegibilidade ou e-mail.
+  if (action==="cpa_review") {
+    await throttle("cpa-review-ip:"+clientIp(req),40);
+    const code=str(b.review_code,64);
+    if(new Date()>=new Date("2027-02-01T03:00:00Z") || !/^[A-Za-z0-9_-]{32}$/.test(code) ||
+       await sha256(code)!=="1db3cedce0ca186cbdbf744b588423524dd51bbe212c22722d249c4bee85248c") throw new Fail(403,"review_denied");
+    const ids=[...UNITOP_AC_CAMPAIGNS,"f19325a9-5168-4d01-8eba-89a34ce684b6","69ed7821-0e4f-4427-a101-01a0f7c32e53","8291734d-b958-4dba-bb71-dde807825e31","ddb4fea0-a6b7-4956-922d-5c335d4174f1"];
+    const {data:campaigns,error}=await admin.from("vertice_cpa_campaigns")
+      .select("id,title,target_audience,status,instrument_id").eq("institution_id",UNITOP_INSTITUTION).in("id",ids);
+    if(error||!campaigns||campaigns.length!==ids.length) throw new Fail(503,"unavailable");
+    const {data:questions,error:qe}=await admin.from("vertice_cpa_questions")
+      .select("id,instrument_id,sort_order,question_text,question_type,scale_config,required")
+      .in("instrument_id",campaigns.map(c=>c.instrument_id)).order("sort_order");
+    if(qe||!questions) throw new Fail(503,"unavailable");
+    const instruments=ids.map(id=>{
+      const c=campaigns.find(x=>x.id===id)!;
+      return {id:c.id,title:c.title,audience:c.target_audience,status:c.status,
+        questions:questions.filter(q=>q.instrument_id===c.instrument_id).map(({instrument_id,...q})=>q)};
+    });
+    if(instruments.some(i=>!i.questions.length)) throw new Fail(503,"unavailable");
+    return {ok:true,instruments};
+  }
   // CPA tem um escopo independente: não cria sessão acadêmica, não devolve cadastro do aluno.
   if (action.startsWith("cpa_")) {
     const operation=action.slice(4), campaign=str(b.campaign_id,40);
