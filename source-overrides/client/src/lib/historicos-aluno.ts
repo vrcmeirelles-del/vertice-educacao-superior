@@ -8,7 +8,12 @@ import { normalizeName, type MatrixComponentInput } from '@/lib/matrizes-integra
 
 export type SituationCode = 'AD'|'AF'|'RF'|'RN'|'AC'|'EQ'|'TR'|'DP'|'CU'|'OU';
 export interface TranscriptEntryInput {
-  period: number; semester: string; code: string; name: string;
+  /** Semestre letivo da disciplina (AAAA/1 ou AAAA/2). null quando a fonte
+   * não o declara por disciplina (layout DETALHADO do e-ORBIT): a coluna
+   * vertice_student_transcript_entries.semester aceita NULL e valida o
+   * formato apenas dos valores preenchidos. Nunca inventar o termo a
+   * partir do período ou do ingresso. */
+  period: number; semester: string | null; code: string; name: string;
   hours: number; grade: number | null; situation: SituationCode; rawLine: string;
   /** Sigla original da fonte quando difere da gravada (ex.: layout do e-ORBIT). */
   sourceSituation?: string;
@@ -59,13 +64,13 @@ function normalizeSemester(semester: string): string {
 }
 
 function eorbitEntry(
-  period: string, semester: string, name: string, code: string, hours: string,
+  period: string, semester: string | null, name: string, code: string, hours: string,
   grade: string, situation: string, rawLine: string,
 ): TranscriptEntryInput {
   const source = situation.toUpperCase();
   const mapped = EORBIT_SITUATION_MAP[source] ?? 'OU';
   return {
-    period: Number(period), semester: normalizeSemester(semester), code: code.toUpperCase(),
+    period: Number(period), semester: semester ? normalizeSemester(semester) : null, code: code.toUpperCase(),
     name: name.trim(), hours: Number(hours),
     grade: grade === '-' ? null : Number(grade.replace(',', '.')),
     situation: mapped, rawLine,
@@ -159,7 +164,9 @@ export function parseEorbitTranscript(lines: string[]): EorbitTranscript | null 
  * inclusive os rótulos do cabeçalho ("MA"+"TRÍCULA:") e o rodapé, onde a
  * cursada NÃO é "CARGA HORÁRIA CURSADA:" numa linha só: o rótulo quebra em
  * fragmentos e o valor vem depois ("CAR"+"GA HORÁRIA"+"CURS"+"AD"+"A:"+"900").
- * Não há coluna de ano/semestre neste layout: o semestre das linhas fica ''.
+ * Não há coluna de ano/semestre neste layout: o semestre das linhas fica
+ * null (a fonte não o declara; a gravação aceita NULL — inventar um termo
+ * letivo a partir do período ou do ingresso corromperia o dado).
  * FALTAS é lida na âncora da linha, mas não é persistida (sem campo no
  * registro — exigiria migração, fora deste escopo).
  */
@@ -178,9 +185,9 @@ function detailedEntry(
   period: string, name: string, code: string, hours: string,
   media: string, situation: string, rawLine: string,
 ): TranscriptEntryInput {
-  // Semestre '' (layout sem ano/semestre); o restante reusa o mapeamento de
-  // siglas do e-ORBIT (TR = Trancado → OU, CR → CU etc.).
-  return eorbitEntry(period, '', name, code, hours, media, situation, rawLine);
+  // Semestre null (layout sem ano/semestre por disciplina); o restante reusa
+  // o mapeamento de siglas do e-ORBIT (TR = Trancado → OU, CR → CU etc.).
+  return eorbitEntry(period, null, name, code, hours, media, situation, rawLine);
 }
 
 /** Linhas de disciplina na forma de linha única (texto montado da impressão). */
@@ -585,8 +592,9 @@ export function computeTrajectory(
     const cat=entryCategory(e.situation);
     byCategory[cat]=byCategory[cat]??{count:0,hours:0};
     byCategory[cat].count++; byCategory[cat].hours+=comp.hoursTotal;
-    const s=sem.get(e.semester)??{semester:e.semester,count:0,hours:0};
-    s.count++; s.hours+=comp.hoursTotal; sem.set(e.semester,s);
+    const semKey = e.semester ?? 'não informado';
+    const s=sem.get(semKey)??{semester:semKey,count:0,hours:0};
+    s.count++; s.hours+=comp.hoursTotal; sem.set(semKey,s);
   });
   const matrixTotalHours=components.reduce((s,c)=>s+c.hoursTotal,0);
   const completedHours=Object.values(byCategory).reduce((s,v)=>s+v.hours,0);

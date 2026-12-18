@@ -162,7 +162,7 @@ export default function HistoricosAluno({ institutionId, matrices, canWrite }: {
               <div className="m-scroll"><table>
                 <thead><tr><th>Código</th><th>Disciplina do histórico</th><th>CH</th><th>Evidência</th><th>Vincular a</th><th>Ação</th></tr></thead>
                 <tbody>{detail.entries.filter(e => e.matchStatus === 'pendencia').map(e => (
-                  <tr key={e.id}><td>{e.code}</td><td>{e.name} ({e.semester})</td><td>{e.hours}h</td><td>{e.evidence}</td>
+                  <tr key={e.id}><td>{e.code}</td><td>{e.name} ({e.semester ?? '—'})</td><td>{e.hours}h</td><td>{e.evidence}</td>
                     <td><select aria-label={`Componente para ${e.name}`} value={linkChoice[e.id] ?? ''}
                       onChange={ev => setLinkChoice({ ...linkChoice, [e.id]: ev.target.value })}>
                       <option value="">Selecione…</option>
