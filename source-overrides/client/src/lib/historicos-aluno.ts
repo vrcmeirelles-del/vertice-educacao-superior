@@ -17,12 +17,17 @@ export interface TranscriptEntryInput {
    *    derivado do período + ingresso — semestre de ingresso (da data de
    *    ingresso do cabeçalho) + (período − 1) semestres — só para
    *    disciplinas cursadas NA UNITOP. É uma estimativa nominal de
-   *    progressão, não o termo declarado pela fonte: para transferido que
-   *    ingressa em período avançado, projeta o calendário nominal a partir
-   *    do ingresso dele na UNITOP;
+   *    progressão, não o termo declarado pela fonte, e tem TETO no
+   *    semestre da data de emissão do histórico: disciplina que consta no
+   *    documento foi cursada até a emissão, nunca depois. Quando a fórmula
+   *    projeta além da emissão (ingresso recente com período avançado, ex.:
+   *    transferido), o semestre NÃO é outro termo inventado: fica null e o
+   *    caso é contado em EorbitTranscript.undeterminedSemesterCount, com
+   *    aviso explícito na prévia da importação;
    *  - null: disciplinas de aproveitamento/origem externa (AC/EQ) do hisd —
    *    foram cursadas na instituição de origem, em semestre desconhecido —
-   *    e qualquer disciplina quando a data de ingresso não é legível.
+   *    qualquer disciplina quando a data de ingresso não é legível, e as
+   *    disciplinas cuja derivação projetaria semestre futuro (acima).
    * A coluna vertice_student_transcript_entries.semester aceita NULL e
    * valida o formato apenas dos valores preenchidos. */
   period: number; semester: string | null; code: string; name: string;
@@ -264,6 +269,11 @@ interface EorbitTranscript {
   entrySemester: string;
   /** Semestre da DATA EMISSÃO do documento; '' quando não legível. */
   referenceSemester: string;
+  /** Nº de disciplinas do layout DETALHADO cujo semestre derivado pela
+   * fórmula ingresso + (período − 1) cairia DEPOIS do semestre de emissão
+   * e foi deixado null (semestre não determinável pela fórmula). Sempre 0
+   * no layout simples, que declara o semestre por disciplina. */
+  undeterminedSemesterCount: number;
   declaredTotalHours: number | null; declaredCompletedHours: number | null;
   entries: TranscriptEntryInput[];
 }
@@ -381,6 +391,8 @@ export function parseEorbitTranscript(lines: string[]): EorbitTranscript | null 
     // ANO/SEMESTRE (não muda); ingresso/emissão alimentam só os snapshots.
     entrySemester: eorbitAdmissionSemester(lines),
     referenceSemester: eorbitEmissionSemester(lines),
+    // Layout simples declara o semestre por disciplina: nada é derivado.
+    undeterminedSemesterCount: 0,
     declaredTotalHours: toHours(totalRaw),
     declaredCompletedHours: toHours(completedRaw),
     entries,
@@ -403,8 +415,11 @@ export function parseEorbitTranscript(lines: string[]): EorbitTranscript | null 
  * Não há coluna de ano/semestre neste layout. Por determinação do usuário
  * (2026-12-18), o semestre de cada disciplina cursada NA UNITOP é DERIVADO
  * do período + ingresso: semestre de ingresso (da DATA DE INGRESSO do
- * cabeçalho, "JULHO de 2025" → 2025/2) + (período − 1) semestres. É
- * proveniência distinta do semestre DECLARADO do layout simples (hist):
+ * cabeçalho, "JULHO de 2025" → 2025/2) + (período − 1) semestres, com TETO
+ * no semestre da data de emissão do histórico: se a fórmula projeta além
+ * da emissão (ingresso recente, período avançado), o semestre fica null e
+ * o caso é sinalizado na prévia — projeção futura não é semestre cursado.
+ * É proveniência distinta do semestre DECLARADO do layout simples (hist):
  * aqui é estimativa nominal de progressão, documentada em
  * TranscriptEntryInput.semester. Disciplinas AC/EQ (aproveitamento/origem
  * externa) NÃO recebem semestre derivado — foram cursadas na instituição
@@ -585,15 +600,31 @@ export function parseEorbitDetailedTranscript(lines: string[]): EorbitTranscript
   // legível, todas permanecem null. A situação usada é a GRAVADA (mapeada):
   // AD/AF/RF/RN/CU/OU/DP derivam — inclusive trancado (TR→OU), cancelado
   // (CA→OU) e prova final (PF→OU), que são vínculos com a UNITOP.
-  const derivedEntries = allEntries.map(e => ({
-    ...e,
-    semester: entrySemester && e.situation !== 'AC' && e.situation !== 'EQ'
-      ? addSemesters(entrySemester, e.period - 1)
-      : e.semester,
-  }));
+  // TETO DA DERIVAÇÃO (correção do usuário, 2026-12-18): o semestre derivado
+  // NUNCA é posterior ao semestre da data de emissão do histórico — o que
+  // consta no documento foi cursado até a emissão. Para ingresso recente em
+  // período avançado (transferido), a fórmula projetaria semestres futuros
+  // (2027/1, 2027/2, 2028/1…) como se já cursados: nesses casos NÃO se
+  // inventa outro semestre — a disciplina fica com semester null e o caso é
+  // contado em undeterminedSemesterCount, que a prévia exibe como aviso
+  // explícito (mesmo espírito do PR #355: não inventar semestre). Sem data
+  // de emissão legível não há teto verificável e a fórmula vale como está;
+  // nos históricos reais do e-ORBIT a emissão é sempre legível.
+  const emissionIndex = referenceSemester ? semesterIndex(referenceSemester) : null;
+  let undeterminedSemesterCount = 0;
+  const derivedEntries = allEntries.map(e => {
+    if (!entrySemester || e.situation === 'AC' || e.situation === 'EQ') return e;
+    const derived = addSemesters(entrySemester, e.period - 1);
+    const derivedIndex = semesterIndex(derived);
+    if (emissionIndex !== null && derivedIndex !== null && derivedIndex > emissionIndex) {
+      undeterminedSemesterCount += 1;
+      return { ...e, semester: null };
+    }
+    return { ...e, semester: derived };
+  });
   return {
     studentName, enrollment, courseName, entryMode,
-    entrySemester, referenceSemester,
+    entrySemester, referenceSemester, undeterminedSemesterCount,
     declaredTotalHours: toHours(totalRaw),
     declaredCompletedHours: toHours(completedRaw),
     entries: derivedEntries,
@@ -630,8 +661,10 @@ export function parseTranscriptText(text: string): ParsedTranscript {
   // Layouts do e-ORBIT: células por linha que o parser genérico não reconhece;
   // quando um deles aparece, ele prevalece. O DETALHADO (hisd, código antes do
   // nome) é o mais específico e é tentado primeiro; o simples (hist) segue.
+  let undeterminedSemesterCount = 0;
   const applyEorbit = (parsed: EorbitTranscript) => {
     entries = parsed.entries;
+    undeterminedSemesterCount = parsed.undeterminedSemesterCount;
     studentName = parsed.studentName || studentName;
     enrollment = parsed.enrollment || enrollment;
     courseName = parsed.courseName || courseName;
@@ -657,6 +690,9 @@ export function parseTranscriptText(text: string): ParsedTranscript {
   if (!enrollment) warnings.push('Matrícula não localizada no PDF: informe na confirmação.');
   if (entries.length && !entrySemester && entries.some(e => e.semester === null)) {
     warnings.push('Data de ingresso não legível no histórico: o semestre das disciplinas sem termo declarado ficou em branco e os semestres de vínculo não foram calculados (nada foi inventado).');
+  }
+  if (undeterminedSemesterCount > 0) {
+    warnings.push(`${undeterminedSemesterCount} disciplina(s) ficaram sem semestre: pela fórmula ingresso + período, o semestre cairia depois da emissão do histórico (${referenceSemester}) — projeção futura não é semestre cursado. É o caso de ingresso recente em período avançado (ex.: transferência): o semestre dessas disciplinas não é determinável pela fórmula e ficou em branco (nada foi inventado).`);
   }
   if (entries.length && declaredCompletedHours !== null) {
     const readSum = entries.reduce((sum, e) => sum + e.hours, 0);
