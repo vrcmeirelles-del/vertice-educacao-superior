@@ -218,7 +218,7 @@ describe('histórico DETALHADO do e-ORBIT (hisd)', () => {
     expect(p.declaredCompletedHours).toBe(180);
     expect(p.entries).toHaveLength(3);
     // Parciais 7.4/8.8 e NEF "-" vêm antes: a nota gravada é a MÉDIA (8.1).
-    expect(p.entries[0]).toMatchObject({ period: 1, semester: '', code: 'D01', hours: 60, grade: 8.1, situation: 'AD' });
+    expect(p.entries[0]).toMatchObject({ period: 1, semester: null, code: 'D01', hours: 60, grade: 8.1, situation: 'AD' });
     expect(p.entries[0].name).toBe('CIÊNCIA POLÍTICA E TEORIA GERAL DO ESTADO');
     // AC: sem FALTAS na fonte e com a sigla fatiada ("A"+"C"); média 7.5.
     expect(p.entries[1]).toMatchObject({ code: 'D02', hours: 60, grade: 7.5, situation: 'AC' });
@@ -254,5 +254,38 @@ describe('histórico DETALHADO do e-ORBIT (hisd)', () => {
     const matches = matchEntries(p.entries, components);
     expect(matches.map(m => m.status)).toEqual(['automatico', 'automatico', 'automatico']);
     expect(matches.every(m => m.rule === 'codigo_exato')).toBe(true);
+  });
+
+  it('registro a salvar: hisd grava semester null (sem termo inventado); hist mantém o semestre da fonte', () => {
+    // A regra do banco (migração do semestre opcional) é: semester NULL é
+    // aceito; valor preenchido precisa casar com AAAA/1 ou AAAA/2. Antes da
+    // correção o hisd enviava '' e a confirmação violava a check
+    // vertice_student_transcript_entries_semester_check em produção.
+    const dbAccepts = (semester: string | null) => semester === null || /^\d{4}\/[12]$/.test(semester);
+    const detailed = parseTranscriptText(EORBIT_DETAILED_CELL_LINES.join('\n'));
+    expect(detailed.entries.length).toBeGreaterThan(0);
+    expect(detailed.entries.every(e => e.semester === null)).toBe(true);
+    expect(detailed.entries.every(e => dbAccepts(e.semester))).toBe(true);
+    // O payload da RPC viaja em JSON: null precisa sobreviver à serialização
+    // (a RPC lê e->>'semester', que devolve NULL no banco para JSON null).
+    const payload = JSON.parse(JSON.stringify({ entries: detailed.entries })) as typeof detailed;
+    expect(payload.entries.every(e => e.semester === null)).toBe(true);
+    // Layout simples (hist): o semestre vem da coluna ANO/SEMESTRE do próprio
+    // documento e continua gravado como antes, nunca null.
+    const simple = parseTranscriptText(EORBIT_CELL_LINES.join('\n'));
+    expect(simple.entries.length).toBeGreaterThan(0);
+    expect(simple.entries.every(e => dbAccepts(e.semester))).toBe(true);
+    expect(simple.entries[0].semester).toBe('2026/1');
+    expect(simple.entries[9].semester).toBe('2026/2');
+  });
+
+  it('trajetória com disciplinas sem semestre (hisd): agrupa sem quebrar', () => {
+    const components = [comp('D01', 'Ciência Política e Teoria Geral do Estado', 60),
+      comp('D02', 'Fundamentos da Filosofia', 60), comp('D06', 'Direito Civil I (Parte Geral)', 60, 2)];
+    const p = parseTranscriptText(EORBIT_DETAILED_CELL_LINES.join('\n'));
+    const traj = computeTrajectory(components, p.entries, matchEntries(p.entries, components));
+    // D01 aprovada (60h) + D02 aproveitada (60h); D06 trancada (OU) não conta.
+    expect(traj.completedHours).toBe(120);
+    expect(traj.bySemester).toEqual([{ semester: 'não informado', count: 2, hours: 120 }]);
   });
 });
