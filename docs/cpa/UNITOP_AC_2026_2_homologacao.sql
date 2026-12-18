@@ -100,4 +100,42 @@ language sql stable security definer set search_path='' as $$
 $$;
 revoke all on function public.vertice_cpa_unitop_ac_list() from public,anon;
 grant execute on function public.vertice_cpa_unitop_ac_list() to authenticated;
+-- Relações de encerramento: destino derivado de vínculo ativo + conta confirmada.
+-- Nenhuma lista segue para endereço fornecido no formulário discente.
+create table vertice_private.cpa_unitop_ac_course_delivery (
+ id uuid primary key, course_id uuid not null, user_id uuid not null, state text not null check(state in ('accepted','pending_review')),
+ processed_at timestamptz not null default now()
+);
+alter table vertice_private.cpa_unitop_ac_course_delivery enable row level security;
+revoke all on vertice_private.cpa_unitop_ac_course_delivery from public,anon,authenticated;
+create function public.vertice_cpa_unitop_ac_dispatch_list() returns jsonb
+language sql stable security definer set search_path='' as $
+ select coalesce(jsonb_agg(to_jsonb(x)),'[]'::jsonb) from (
+ select md5('unitop-cpa-2026-2:'||f.course_id::text||':'||f.user_id::text)::uuid id,
+ f.course_id,f.user_id,u.email,c.name course,
+ (select coalesce(jsonb_agg(jsonb_build_object('name',r.full_name,'enrollment',r.enrollment) order by r.full_name,r.enrollment),'[]'::jsonb)
+ from vertice_private.cpa_unitop_ac_roster r where r.course_id=f.course_id and r.declaration_id is not null) students
+ from public.vertice_course_staff_functions f
+ join public.vertice_courses c on c.id=f.course_id and c.institution_id=f.institution_id
+ join public.vertice_memberships m on m.user_id=f.user_id and m.institution_id=f.institution_id
+ join auth.users u on u.id=f.user_id
+ where f.institution_id='1f5fd5b4-93c6-4626-834d-136884915587' and f.active and f.course_role='coordenador'
+ and u.email_confirmed_at is not null and lower(u.email) like '%@unitop.edu.br'
+ and public.vertice_cpa_unitop_ac_ready()
+ and now()>=timestamptz '2026-12-30 00:00:00-03'
+ and not exists(select 1 from public.vertice_cpa_campaigns a where a.id in ('0f075661-4566-4292-88db-9be11fd95972','acae7184-3644-461a-b42a-6f12caada147','c7d3c158-73bc-4b57-ba5f-9b087fb8dc7a') and a.closes_at>now())
+ and exists(select 1 from vertice_private.cpa_unitop_ac_roster r where r.course_id=f.course_id)
+ and not exists(select 1 from vertice_private.cpa_unitop_ac_course_delivery d where d.id=md5('unitop-cpa-2026-2:'||f.course_id::text||':'||f.user_id::text)::uuid)
+ order by f.course_id,f.user_id limit 5
+ ) x
+$;
+revoke all on function public.vertice_cpa_unitop_ac_dispatch_list() from public,anon,authenticated;
+grant execute on function public.vertice_cpa_unitop_ac_dispatch_list() to service_role;
+create function public.vertice_cpa_unitop_ac_dispatch_finish(p_id uuid,p_course uuid,p_user uuid,p_state text) returns void
+language sql security definer set search_path='' as $
+ insert into vertice_private.cpa_unitop_ac_course_delivery(id,course_id,user_id,state)
+ values(p_id,p_course,p_user,p_state) on conflict(id) do nothing
+$;
+revoke all on function public.vertice_cpa_unitop_ac_dispatch_finish(uuid,uuid,uuid,text) from public,anon,authenticated;
+grant execute on function public.vertice_cpa_unitop_ac_dispatch_finish(uuid,uuid,uuid,text) to service_role;
 commit;
