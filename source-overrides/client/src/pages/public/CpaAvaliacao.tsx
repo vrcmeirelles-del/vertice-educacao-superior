@@ -2,6 +2,7 @@
 import { useState, useEffect } from 'react';
 import { supabase } from '@/lib/supabase';
 import CpaUnitopInicio from './CpaUnitopInicio';
+import CpaUnitopHomologacao from './CpaUnitopHomologacao';
 
 const box: React.CSSProperties = { padding: 16, borderRadius: 10, background: '#fff', border: '1px solid #e2e8f0' };
 const btn: React.CSSProperties = { padding: '10px 20px', borderRadius: 8, border: 'none', fontWeight: 700, cursor: 'pointer', fontSize: '.9rem' };
@@ -12,6 +13,7 @@ interface Campaign { id: string; title: string; target_audience: string; status:
 
 export default function CpaAvaliacao() {
   const params = new URLSearchParams(window.location.search);
+  if (params.get('instituicao')?.toLowerCase()==='unitop' && params.get('modo')==='homologacao' && !params.has('campanha')) return <CpaUnitopHomologacao />;
   if (!params.has('campanha') && params.get('instituicao')?.toLowerCase() === 'unitop') return <CpaUnitopInicio />;
   return <CpaQuestionario />;
 }
