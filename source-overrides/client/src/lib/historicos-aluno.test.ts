@@ -426,7 +426,7 @@ describe('semestre DERIVADO do hisd (período + ingresso)', () => {
     expect(payload.entries.filter(e => e.semester !== null)).toHaveLength(3);
   });
 
-  it('transferido com ingresso recente e períodos altos: regulares derivam do ingresso na UNITOP; AC null', () => {
+  it('transferido com ingresso recente e períodos altos: derivação NÃO projeta além da emissão — semestre null e aviso explícito; AC null', () => {
     const lines = [
       'HISTÓRICO ESCOLAR DETALHADO',
       'MATRÍCULA: 00000003 ALUNO: ALUNO TRANSFERIDO EXEMPLO',
@@ -442,14 +442,49 @@ describe('semestre DERIVADO do hisd (período + ingresso)', () => {
     const p = parseTranscriptText(lines.join('\n'));
     expect(p.entryMode).toBe('TRANSFERÊNCIA');
     expect(p.entrySemester).toBe('2026/2');
-    // Ingresso e emissão no mesmo semestre: 1 semestre de vínculo.
+    // Vínculo NÃO muda com o teto: ingresso e emissão no mesmo semestre →
+    // 1 semestre de vínculo (o teto é da derivação por disciplina).
     expect(p.enrollmentSemesters).toBe(1);
     const byCode = Object.fromEntries(p.entries.map(e => [e.code, e]));
     expect(byCode.D02.semester).toBeNull(); // AC de origem: sem derivação
-    // Regra documentada: período 5 → ingresso + 4 semestres (progressão
-    // nominal a partir do ingresso na UNITOP).
-    expect(byCode.D24.semester).toBe('2028/2');
-    expect(p.warnings).toEqual([]);
+    // Correção do usuário (2026-12-18): período 5 com ingresso 2026/2
+    // projetaria 2028/2 — semestre FUTURO em relação à emissão (2026/2).
+    // Projeção não é semestre cursado: fica null, sem inventar outro termo.
+    expect(byCode.D24.semester).toBeNull();
+    expect(p.warnings).toEqual([
+      '1 disciplina(s) ficaram sem semestre: pela fórmula ingresso + período, o semestre cairia depois da emissão do histórico (2026/2) — projeção futura não é semestre cursado. É o caso de ingresso recente em período avançado (ex.: transferência): o semestre dessas disciplinas não é determinável pela fórmula e ficou em branco (nada foi inventado).',
+    ]);
+  });
+
+  it('teto na emissão: disciplinas dentro do teto derivam normalmente; só as projetadas ficam null; EQ não entra na contagem do aviso', () => {
+    const lines = [
+      'HISTÓRICO ESCOLAR DETALHADO',
+      'MATRÍCULA: 00000006 ALUNO: ALUNO MISTO EXEMPLO',
+      'CURSO: DIREITO CARGA HORÁRIA: 3780',
+      'FORMA DE INGRESSO: TRANSFERÊNCIA',
+      'DATA INGRESSO: FEVEREIRO de 2026',
+      'DATA EMISSÃO: 18/12/2026 09:35:08',
+      'PERÍODO CÓDIGO DISCIPLINA TIPO CRÉDITOS C.H. 1º NVA 2º NVA NEF MÉDIA FALTAS SITUAÇÃO',
+      '1º D01 CIÊNCIA POLÍTICA Reg 18 60 8.0 8.0 - 8.0 0 AD',
+      '2º D06 DIREITO CIVIL I Reg 18 60 8.0 8.0 - 8.0 0 AD',
+      '3º D11 DIREITO CIVIL II Reg 18 60 8.0 8.0 - 8.0 0 AD',
+      '7º D40 DIREITO TRIBUTÁRIO Reg 18 60 - - - - EQ',
+      'CARGA HORÁRIA CURSADA: 240',
+    ];
+    const p = parseTranscriptText(lines.join('\n'));
+    // Ingresso 2026/1, emissão 2026/2: vínculo de 2 semestres, intacto.
+    expect(p.entrySemester).toBe('2026/1');
+    expect(p.enrollmentSemesters).toBe(2);
+    const byCode = Object.fromEntries(p.entries.map(e => [e.code, e]));
+    expect(byCode.D01.semester).toBe('2026/1'); // ingresso + 0
+    expect(byCode.D06.semester).toBe('2026/2'); // ingresso + 1 = emissão (no teto, vale)
+    expect(byCode.D11.semester).toBeNull(); // ingresso + 2 = 2027/1 > emissão: projetado
+    expect(byCode.D40.semester).toBeNull(); // EQ: origem externa, null como sempre
+    // O aviso conta SÓ a disciplina projetada (D11); a EQ null não é caso
+    // de teto e não entra na contagem.
+    expect(p.warnings).toHaveLength(1);
+    expect(p.warnings[0]).toContain('1 disciplina(s) ficaram sem semestre');
+    expect(p.warnings[0]).toContain('(2026/2)');
   });
 
   it('sem data de ingresso legível, nada é derivado (tudo null) e não há vínculo', () => {
@@ -546,17 +581,20 @@ describe('hisd de transferência com cabeçalho NEF/NVA (caso 02700552)', () => 
     expect(byCode.D47).toMatchObject({ period: 8, hours: 90, grade: 9.3, absences: 0, situation: 'AD' });
     expect(byCode.D16.name).toBe('DIREITO CIVIL III (CONTRATOS)');
     expect(byCode.D31.name).toContain('DIREITO PROCESSUAL CIVIL III');
-    // Soma lida (390h) = CH cursada declarada: nenhum aviso.
+    // Soma lida (390h) = CH cursada declarada: nenhum aviso de soma.
     expect(p.entries.reduce((s, e) => s + e.hours, 0)).toBe(390);
-    expect(p.warnings).toEqual([]);
     // Média global pela fórmula do snapshot: média aritmética das MÉDIA
     // (8,9 + 8,6 + 7,0 + 8,8 + 8,2 + 9,3) / 6 = 50,8 / 6 ≈ 8,47.
     expect(p.overallAverage).toBe(8.47);
     expect(p.failureCount).toBe(0);
-    // Semestre derivado (ingresso 2026/2 + período − 1), como no PR #363:
-    // transferida em períodos avançados projeta o calendário nominal.
-    expect(byCode.D16.semester).toBe('2028/1');
-    expect(byCode.D47.semester).toBe('2030/1');
+    // Correção do usuário (2026-12-18): com ingresso 2026/2 e emissão
+    // 2026/2, TODAS as 6 disciplinas (períodos 4–8) projetariam semestres
+    // futuros (2028/1…2030/1) pela fórmula do PR #363. Projeção não é
+    // semestre cursado: as 6 ficam null e a prévia avisa com a contagem.
+    expect(p.entries.every(e => e.semester === null)).toBe(true);
+    expect(p.warnings).toHaveLength(1);
+    expect(p.warnings[0]).toContain('6 disciplina(s) ficaram sem semestre');
+    expect(p.warnings[0]).toContain('(2026/2)');
   });
 });
 
