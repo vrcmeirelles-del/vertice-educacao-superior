@@ -7,6 +7,8 @@ on:
       - 'supabase/migrations/*cpa_publicos_participacao.sql'
       - 'source-overrides/client/src/components/area/CpaAutoavaliacao.tsx'
       - 'supabase/tests/cpa_student_access_fixture.sql'
+      - 'supabase/tests/cpa_unitop_ac_fixture.sql'
+      - 'supabase/migrations_nao_aplicadas/*cpa_unitop_declaracao_ac.sql'
       - 'source-overrides/client/src/pages/public/CpaAvaliacao.tsx'
       - 'supabase/functions/vertice-student-portal/**'
       - 'scripts/cpa_prepare_student_roster.py'
@@ -26,5 +28,9 @@ jobs:
           sudo -u postgres createuser --superuser "$(whoami)"
           createdb cpa_synthetic
           psql -d cpa_synthetic -v ON_ERROR_STOP=1 -f "$PWD/supabase/tests/cpa_student_access_fixture.sql"
+      - name: Validar concessão UNITOP em banco descartável
+        run: |
+          createdb cpa_ac_synthetic
+          psql -d cpa_ac_synthetic -v ON_ERROR_STOP=1 -f "$PWD/supabase/tests/cpa_unitop_ac_fixture.sql"
       - name: Validar importador de matrícula e curso
         run: python3 scripts/tests/cpa_roster_course_test.py
