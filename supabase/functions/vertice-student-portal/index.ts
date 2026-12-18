@@ -23,6 +23,13 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const HEX64 = /^[0-9a-f]{64}$/;
 const GENERIC_SENT = { ok: true, message: "Se os dados estiverem corretos, um link de acesso foi enviado ao e-mail informado." };
 
+const UNITOP_INSTITUTION = "1f5fd5b4-93c6-4626-834d-136884915587";
+const UNITOP_AC_CAMPAIGNS = new Set([
+  "0f075661-4566-4292-88db-9be11fd95972", // Curso e Instituição
+  "acae7184-3644-461a-b42a-6f12caada147", // EaD e Semipresencial
+  "c7d3c158-73bc-4b57-ba5f-9b087fb8dc7a", // Docência
+]);
+
 const ORIGINS = new Set([
   "https://www.verticesuperior.com.br", "https://verticesuperior.com.br",
   "https://vertice-portal.onrender.com", "https://vertice-educacao-superior.onrender.com",
