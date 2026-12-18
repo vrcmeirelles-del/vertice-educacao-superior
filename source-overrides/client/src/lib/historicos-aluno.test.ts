@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addSemesters, admissionSemesterFromText, computeJubilamentoControl, computeStudentStats, computeTrajectory, countSemestersInclusive, extractPdfText, matchEntries, parseEorbitDetailedTranscript, parseEorbitTranscript, parseTranscriptText, regularDurationSemesters, semesterFromDateBR } from '@/lib/historicos-aluno';
+import { addSemesters, admissionSemesterFromText, computeJubilamentoControl, computeStudentStats, computeTrajectory, countSemestersInclusive, extractPdfText, extractPdfTextByPosition, matchEntries, parseEorbitDetailedTranscript, parseEorbitTranscript, parseTranscriptText, regularDurationSemesters, semesterFromDateBR } from '@/lib/historicos-aluno';
 import { parseEorbitMatrixText } from '@/lib/eorbit-matriz';
 import type { MatrixComponentInput } from '@/lib/matrizes-integralizacao';
 
@@ -635,5 +635,57 @@ describe('controle de jubilamento (tempo de integralização)', () => {
     expect(ctl.status).toBe('sem_dados');
     expect(ctl.remainingSemesters).toBeNull();
     expect(ctl.maxSemesters).toBe(15);
+  });
+});
+
+describe('leitura de PDF por posição (matriz do e-ORBIT)', () => {
+  it('reconstrói as linhas pela posição quando o stream vem agrupado por coluna', async () => {
+    // Geometria da impressão real (Skia): cada célula é um BT com a origem
+    // absoluta no Tm. Os runs são emitidos FORA da ordem visual — agrupados
+    // por coluna (todos os Nº, depois os códigos, os nomes, os períodos e
+    // as CH), como na matriz de Administração (grade 06) — e o "Per." sai
+    // separado do número por um Td dentro do mesmo bloco. A leitura por
+    // fluxo não monta linha nenhuma; a por posição reconstrói a tabela.
+    // O nome da linha 02 quebra em duas sub-linhas (acima/abaixo do centro
+    // da linha, onde ficam Nº/código/período/CH), como nas células reais.
+    const lit = (s: string) => s.replace(/([()\\])/g, '\\$1');
+    const run = (x: number, y: number, text: string, size = 14) =>
+      `BT /F1 ${size} Tf 1 0 0 -1 ${x} ${y} Tm (${lit(text)}) Tj ET`;
+    const periodSplit = (x: number, y: number, num: string) =>
+      `BT /F1 14 Tf 1 0 0 -1 ${x} ${y} Tm (${num}o Per) Tj 30 0 Td (.) Tj ET`;
+    const content = [
+      run(166, 40, 'GRADE CURRICULAR VERSAO 06 DO CURSO DE DIREITO', 10),
+      run(578, 82, 'Pré-'), run(578, 98, 'requisitos'),
+      run(11, 90, 'Nº'), run(39, 90, 'Código'), run(98, 90, 'Disciplina'),
+      run(472, 90, 'Período'), run(538, 90, 'C.H.'),
+      run(8, 200, '01'), run(8, 237, '02'), run(8, 266, '03'),
+      run(45, 200, '(A101)'), run(45, 237, '(A102)'), run(45, 266, '(A103)'),
+      run(95, 200, 'COMUNICACAO E EXPRESSAO'),
+      run(95, 229, 'TEORIA GERAL DA'), run(95, 245, 'ADMINISTRACAO I'),
+      run(95, 266, 'SOCIOLOGIA E ANTROPOLOGIA'),
+      periodSplit(478, 200, '1'),
+      run(478, 237, '1o Per.'), run(478, 266, '2o Per.'),
+      run(545, 200, '34'), run(545, 237, '68'), run(545, 266, '34'),
+    ].join('\n');
+    const pdf = [
+      '%PDF-1.4',
+      '1 0 obj<</Type /Catalog /Pages 2 0 R>>endobj',
+      '2 0 obj<</Type /Page /Resources <</Font <</F1 3 0 R>>>> /Contents 4 0 R>>endobj',
+      '3 0 obj<</Type /Font /Subtype /Type1 /BaseFont /Helvetica>>endobj',
+      `4 0 obj<</Length ${content.length}>>stream\n${content}\nendstream endobj`,
+      '%%EOF',
+    ].join('\n');
+    // Bytes em latin-1 (um byte por caractere), como o Skia emite os glifos.
+    const bytes = Uint8Array.from(pdf, c => c.charCodeAt(0) & 0xff);
+    const byStream = await extractPdfText(bytes.buffer as ArrayBuffer);
+    expect(parseEorbitMatrixText(byStream)).toBeNull();
+    const byPosition = await extractPdfTextByPosition(bytes.buffer as ArrayBuffer);
+    const grid = parseEorbitMatrixText(byPosition);
+    expect(grid).not.toBeNull();
+    expect(grid!.courseName).toBe('DIREITO');
+    expect(grid!.components).toHaveLength(3);
+    expect(grid!.components.map(c => c.code)).toEqual(['A101', 'A102', 'A103']);
+    expect(grid!.components[1].name).toBe('TEORIA GERAL DA ADMINISTRACAO I');
+    expect(grid!.components.reduce((s, c) => s + c.hoursTotal, 0)).toBe(136);
   });
 });

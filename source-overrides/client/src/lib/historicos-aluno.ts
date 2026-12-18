@@ -885,6 +885,236 @@ export async function extractPdfText(buffer: ArrayBuffer): Promise<string> {
   return text;
 }
 
+export interface PdfTextRun {
+  text: string;
+  /** Stream de conteúdo (página) em que o run foi desenhado, na ordem do arquivo. */
+  page: number;
+  /** Origem do run no espaço de texto vigente (Tm/Td), antes da CTM da página. */
+  x: number;
+  y: number;
+  /** true quando o Tm vigente inverte o eixo (`1 0 0 -1`, impressão do Skia):
+   * y maior = mais abaixo na página. */
+  yDown: boolean;
+  fontSize: number;
+  /** Índice do bloco BT na página: runs do mesmo bloco são fragmentos
+   * contíguos do mesmo texto (ligados por Td) — célula de tabela, título etc. */
+  block: number;
+  /** Ordem de desenho dentro da página (desempate). */
+  seq: number;
+}
+
+const unescapeRun = (s: string) => s.replace(/\\([nrt()\\])/g, (_, c) => ({ n: '\n', r: '', t: ' ', '(': '(', ')': ')', '\\': '\\' } as Record<string, string>)[c])
+  .replace(/\\(\d{1,3})/g, (_, o) => String.fromCharCode(parseInt(o, 8)));
+
+/**
+ * Runs de texto com a posição em que foram desenhados. Nas impressões do
+ * Skia (Chrome/Chromium) cada célula é um bloco BT com a origem absoluta no
+ * Tm e os fragmentos internos ligados por Td — o Tj NÃO avança a posição
+ * (as larguras da fonte subsetada são degeneradas; quem posiciona é Tm/Td).
+ * É a mesma varredura de streams do extractPdfText, acrescida de Tm/Td.
+ */
+async function extractPdfRuns(buffer: ArrayBuffer): Promise<PdfTextRun[]> {
+  const bytes = new Uint8Array(buffer);
+  let latin = ''; for (let i = 0; i < bytes.length; i += 8192) latin += String.fromCharCode(...bytes.subarray(i, i + 8192));
+  if (!latin.startsWith('%PDF')) throw new Error('Arquivo não é um PDF válido.');
+  const cidMaps = await fontCidMaps(latin);
+  const singleCidMap = cidMaps.size === 1 ? [...cidMaps.values()][0] : null;
+  const runs: PdfTextRun[] = [];
+  const streamRe = /stream\r?\n/g;
+  let m: RegExpExecArray | null;
+  let page = -1;
+  while ((m = streamRe.exec(latin)) !== null) {
+    if (latin.slice(m.index - 3, m.index) === 'end') continue; // o "stream" de "endstream" não abre stream
+    const start = m.index + m[0].length;
+    const before = latin.slice(Math.max(0, m.index - 1024), m.index);
+    const prevEnd = before.lastIndexOf('endobj');
+    const best = await bestStreamContent(latin, start, prevEnd >= 0 ? before.slice(prevEnd + 6) : before);
+    if (best === null) break;
+    streamRe.lastIndex = best.end;
+    const content = best.content;
+    if (!/(Tj|TJ|BT)/.test(content)) continue;
+    if (/beginbfchar|beginbfrange/.test(content)) continue; // CMap não é conteúdo
+    page += 1;
+    const tokenRe = /\/([A-Za-z0-9]+)\s+([\d.]+)\s+Tf|(-?\d*\.?\d+)\s+(-?\d*\.?\d+)\s+(-?\d*\.?\d+)\s+(-?\d*\.?\d+)\s+(-?\d*\.?\d+)\s+(-?\d*\.?\d+)\s+Tm|(-?\d*\.?\d+)\s+(-?\d*\.?\d+)\s+(Td|TD)|\((?:\\.|[^\\()])*\)\s*(?:Tj|')|\[(?:[^\]])*\]\s*TJ|<([0-9A-Fa-f\s]+)>\s*(?:Tj|')|\bBT\b|\bET\b/g;
+    let t: RegExpExecArray | null;
+    let font = ''; let fontSize = 0; let block = -1; let seq = 0;
+    let px = 0; let py = 0; let yDown = true;
+    const decodeToken = (tok: string): string => {
+      const parts = [...tok.matchAll(/\((?:\\.|[^\\()])*\)/g)].map(x => unescapeRun(x[0].slice(1, -1)));
+      const hexParts = [...tok.matchAll(/<([0-9A-Fa-f\s]+)>/g)].map(x => {
+        const cmap = cidMaps.get(font) ?? singleCidMap;
+        return cmap ? decodeCidHex(x[1], cmap) : '';
+      });
+      return [...parts, ...hexParts].join('');
+    };
+    while ((t = tokenRe.exec(content)) !== null) {
+      const tok = t[0];
+      if (t[1]) { font = t[1]; fontSize = Number(t[2]); continue; }
+      if (t[3] !== undefined) { // Tm: a b c d e f — origem absoluta do bloco
+        px = Number(t[7]); py = Number(t[8]); yDown = Number(t[6]) < 0; continue;
+      }
+      if (t[11] !== undefined) { px += Number(t[9]); py += Number(t[10]); continue; } // Td/TD
+      if (tok === 'BT') { block += 1; px = 0; py = 0; continue; }
+      if (tok === 'ET') continue;
+      const text = decodeToken(tok);
+      if (text) runs.push({ text, page, x: px, y: py, yDown, fontSize, block, seq: seq++ });
+    }
+  }
+  return runs;
+}
+
+/**
+ * Reconstrói as linhas visuais do PDF pela posição dos runs: página (ordem
+ * dos streams), faixa da tabela (a sub-linha do espinha e as continuações
+ * da célula quebrada) e x. Dentro da linha, runs do mesmo bloco BT são
+ * fragmentos contíguos e se
+ * juntam sem espaço ("A" + "TIVIDADES..." , "1º Per" + "."); blocos
+ * distintos são células vizinhas e se juntam com um espaço.
+ *
+ * Existe porque a ordem bruta do stream não é a ordem visual em toda
+ * impressão do portal: na matriz de Administração (grade 06) os fragmentos
+ * saem agrupados por coluna e o "Per." se separa do ponto, e a leitura por
+ * fluxo não monta linha nenhuma. O extractPdfText (ordem do stream) segue
+ * sendo o caminho dos históricos — esta reconstrução é a leitura usada
+ * pelo importador de matrizes do e-ORBIT.
+ */
+interface PdfSubLine { y: number; runs: PdfTextRun[] }
+
+/** Junta os runs de uma sub-linha visual (mesmo y) em x crescente: fragmentos
+ * do mesmo bloco BT colam sem espaço; blocos distintos ganham um espaço. */
+function joinSubLineRuns(runs: PdfTextRun[]): string {
+  const ordered = [...runs].sort((a, b) => a.x - b.x || a.seq - b.seq);
+  let line = '';
+  ordered.forEach((r, i) => { line += (i > 0 && r.block !== ordered[i - 1].block ? ' ' : '') + r.text; });
+  return line;
+}
+
+/**
+ * Monta uma faixa (linha de tabela) a partir das sub-linhas visuais que a
+ * compõem. Numa linha de tabela do e-ORBIT, as células de texto longo
+ * (nome da disciplina) quebram em duas sub-linhas desenhadas a ±8 do
+ * centro da faixa, onde ficam as demais células (Nº, código, período, CH).
+ * A sub-linha do centro é o "espinha" da faixa — é a que contém o run mais
+ * à esquerda e o mais à direita da faixa. As demais sub-linhas só entram
+ * na faixa se forem estritamente interiores ao vão do espinha (a coluna
+ * do nome, entre o código e o período) ou estiverem além de uma das
+ * pontas: o texto delas é inserido na posição do seu x, na ordem vertical
+ * em caso de empate. Uma célula pode ocupar o próprio centro (a linha do
+ * meio do nome fica na sub-linha do espinha) e ter partes acima e abaixo.
+ * Se alguma sub-linha cruzar as pontas do espinha (conteúdo que não é
+ * linha de tabela, ex.: parágrafo corrido), a faixa é devolvida como as
+ * sub-linhas separadas, sem forçar a montagem.
+ */
+function assembleBand(subLines: PdfSubLine[]): string[] {
+  if (subLines.length === 1) return [joinSubLineRuns(subLines[0].runs)];
+  const minX = (sl: PdfSubLine) => Math.min(...sl.runs.map(r => r.x));
+  const maxX = (sl: PdfSubLine) => Math.max(...sl.runs.map(r => r.x));
+  // Fim estimado de uma sub-linha: origem do último fragmento + largura
+  // aproximada do texto (as larguras /W da fonte subsetada são degeneradas;
+  // 0,58× a fonte por caractere reproduz os avanços medidos do Skia).
+  const endX = (sl: PdfSubLine) => Math.max(...sl.runs.map(r => r.x + r.text.length * (r.fontSize || 10) * 0.58));
+  const bandMinX = Math.min(...subLines.map(minX));
+  const bandMaxX = Math.max(...subLines.map(maxX));
+  const spine = subLines.find(sl => minX(sl) <= bandMinX + 0.01 && maxX(sl) >= bandMaxX - 0.01);
+  if (!spine) return subLines.map(sl => joinSubLineRuns(sl.runs));
+  const spineMin = minX(spine); const spineMax = maxX(spine);
+  const others: PdfSubLine[] = [];
+  for (const sl of subLines) {
+    if (sl === spine) continue;
+    const lo = minX(sl); const hi = maxX(sl);
+    const interior = lo > spineMin + 1 && hi < spineMax - 1;
+    const foraDasPontas = lo >= spineMax - 1 || hi <= spineMin + 1;
+    if (!interior && !foraDasPontas) return subLines.map(s => joinSubLineRuns(s.runs));
+    others.push(sl);
+  }
+  // Colunas quebradas: sub-linhas vizinhas em x formam uma coluna; os
+  // fragmentos do espinha que caem no vão da coluna (a parte do meio de
+  // uma célula de três linhas) entram no bloco da coluna. Dentro do bloco,
+  // a ordem é a vertical (sub-linha de cima, do meio, de baixo).
+  interface Cluster { lo: number; hi: number; subs: PdfSubLine[] }
+  const clusters: Cluster[] = [];
+  for (const sl of [...others].sort((a, b) => minX(a) - minX(b))) {
+    const last = clusters[clusters.length - 1];
+    if (last && minX(sl) <= last.hi + 2) { last.subs.push(sl); last.hi = Math.max(last.hi, endX(sl)); }
+    else clusters.push({ lo: minX(sl), hi: endX(sl), subs: [sl] });
+  }
+  const claimed = new Set<PdfTextRun>();
+  interface Seg { x: number; seq: number; text: string; block: number }
+  const segs: Seg[] = [];
+  clusters.forEach((cl, ci) => {
+    const memberRuns = spine.runs.filter(r => r.x >= cl.lo - 2 && r.x <= cl.hi + 2);
+    memberRuns.forEach(r => claimed.add(r));
+    const groups: { y: number; runs: PdfTextRun[] }[] = cl.subs.map(sl => ({ y: sl.y, runs: sl.runs }));
+    if (memberRuns.length) groups.push({ y: spine.y, runs: memberRuns });
+    groups.sort((a, b) => a.y - b.y);
+    segs.push({
+      x: cl.lo, seq: Math.min(...cl.subs.map(sl => Math.min(...sl.runs.map(r => r.seq)))),
+      text: groups.map(g => joinSubLineRuns(g.runs)).join(' '), block: -1 - ci,
+    });
+  });
+  for (const r of spine.runs) {
+    if (!claimed.has(r)) segs.push({ x: r.x, seq: r.seq, text: r.text, block: r.block });
+  }
+  segs.sort((a, b) => a.x - b.x || a.seq - b.seq);
+  let line = '';
+  segs.forEach((s, i) => { line += (i > 0 && s.block !== segs[i - 1].block ? ' ' : '') + s.text; });
+  return [line];
+}
+
+export async function extractPdfTextByPosition(buffer: ArrayBuffer): Promise<string> {
+  const runs = await extractPdfRuns(buffer);
+  const lines: string[] = [];
+  const byPage = new Map<number, PdfTextRun[]>();
+  for (const r of runs) {
+    const arr = byPage.get(r.page) ?? [];
+    arr.push(r);
+    byPage.set(r.page, arr);
+  }
+  for (const page of [...byPage.keys()].sort((a, b) => a - b)) {
+    const pageRuns = byPage.get(page)!;
+    const yKey = (r: PdfTextRun) => (r.yDown ? r.y : -r.y);
+    const sorted = [...pageRuns].sort((a, b) => yKey(a) - yKey(b) || a.x - b.x || a.seq - b.seq);
+    // 1) Sub-linhas visuais: runs de mesmo y (tolerância mínima).
+    const subLines: PdfSubLine[] = [];
+    for (const r of sorted) {
+      const last = subLines[subLines.length - 1];
+      if (last && Math.abs(yKey(r) - last.y) <= 2) last.runs.push(r);
+      else subLines.push({ y: yKey(r), runs: [r] });
+    }
+    // 2) Faixas de tabela: a sub-linha "espinha" de cada linha da tabela é
+    // a que contém um run na borda esquerda da página (a coluna do Nº).
+    // As sub-linhas sem borda esquerda são as continuações da célula de
+    // texto que quebrou (acima/abaixo do centro, a até ~1,25× a fonte —
+    // a altura da linha da célula) e pertencem ao espinha mais próximo;
+    // o salto até a linha seguinte da tabela é sempre maior que isso.
+    // Sub-linha longe de qualquer espinha (título, rodapé) fica sozinha.
+    const pageMinX = Math.min(...pageRuns.map(r => r.x));
+    const isSpine = (sl: PdfSubLine) => sl.runs.some(r => r.x <= pageMinX + 4);
+    const bands = new Map<PdfSubLine, PdfSubLine[]>();
+    const spines = subLines.filter(isSpine);
+    for (const sl of subLines) if (isSpine(sl)) bands.set(sl, [sl]);
+    for (const sl of subLines) {
+      if (isSpine(sl)) continue;
+      let best: PdfSubLine | null = null; let bestDist = Infinity;
+      for (const sp of spines) {
+        const d = Math.abs(sl.y - sp.y);
+        if (d < bestDist) { bestDist = d; best = sp; }
+      }
+      const tol = 1.25 * (sl.runs[0]?.fontSize || 10);
+      if (best && bestDist <= tol) bands.get(best)!.push(sl);
+      else bands.set(sl, [sl]);
+    }
+    const ordered = [...bands.values()].sort((a, b) =>
+      Math.min(...a.map(s => s.y)) - Math.min(...b.map(s => s.y)));
+    for (const band of ordered) {
+      lines.push(...assembleBand([...band].sort((a, b) => a.y - b.y)));
+    }
+  }
+  const text = lines.map(l => l.trim()).filter(Boolean).join('\n');
+  if (!text.trim()) throw new Error('PDF sem texto nativo extraível (digitalizado?). OCR não é feito nesta etapa.');
+  return text;
+}
+
 export interface MatchResult {
   entryIndex: number; status: 'automatico'|'pendencia';
   componentCode: string | null; rule: 'codigo_exato'|'nome_ch'|'divergente';

@@ -148,3 +148,129 @@ describe('matriz oficial do e-ORBIT', () => {
     expect(grid!.groups).toContainEqual({ kind: 'optativas', minComponents: 2, minHours: 60 });
   });
 });
+
+/**
+ * Fixture anonimizada da matriz oficial do e-ORBIT (Administração, grade
+ * 06): códigos, nomes, períodos e CH conferem com a impressão real
+ * (50 componentes, 2.918h). A fonte repete códigos entre disciplinas
+ * distintas (A126, A131, A132, A133, ADM08) — cada linha é um componente.
+ * A linha 50 não tem período numérico: a célula diz "Optativa".
+ */
+const ADM_ROWS: [number, string, string, number | 'Optativa', number, string?][] = [
+  [1, 'ADM01', 'ATIVIDADES EXTENSIONISTAS I', 1, 34],
+  [2, 'A101', 'COMUNICAÇÃO E EXPRESSÃO', 1, 34],
+  [3, 'ADM02', 'FILOSOFIA E ÉTICA', 1, 34],
+  [4, 'A102', 'METODOLOGIA CIENTÍFICA', 1, 68],
+  [5, 'A105', 'SOCIOLOGIA E ANTROPOLOGIA', 1, 34],
+  [6, 'A104', 'TEORIA E GESTÃO DAS ORGANIZAÇÕES', 1, 68],
+  [7, 'A103', 'TEORIA GERAL DA ADMINISTRAÇÃO I', 1, 68],
+  [8, 'ADM03', 'ATIVIDADES EXTENSIONISTAS II', 2, 34],
+  [9, 'A110', 'CONTABILIDADE BÁSICA', 2, 68],
+  [10, 'A109', 'ECONOMIA E MERCADOS GLOBALIZADOS', 2, 68],
+  [11, 'A111', 'INSTITUIÇÕES DE DIREITO PÚBLICO E PRIVADO', 2, 68],
+  [12, 'A108', 'MATEMÁTICA APLICADA', 2, 34],
+  [13, 'A107', 'TEORIA GERAL DA ADMINISTRAÇÃO II', 2, 68],
+  [14, 'ADM04', 'ATIVIDADES EXTENSIONISTAS III', 3, 34],
+  [15, 'A131', 'CIÊNCIAS POLÍTICA', 3, 68],
+  [16, 'C115', 'ESTATÍSTICA E MÉTODOS QUANTITATIVOS', 3, 34],
+  [17, 'A132', 'GESTÃO DE PESSOAS', 3, 68],
+  [18, 'A133', 'MERCADO E MARKETING', 3, 68],
+  [19, 'A130', 'TECNOLOGIA DA INFORMAÇÃO E DA COMUNICAÇÃO', 3, 68],
+  [20, 'ADM05', 'ATIVIDADES EXTENSIONISTAS IV', 4, 34],
+  [21, 'A117', 'GESTÃO DA PRODUÇÃO', 4, 68],
+  [22, 'A119', 'GESTÃO DE SISTEMAS DE INFORMAÇÃO', 4, 34],
+  [23, 'A121', 'LOGÍSTICA E RECURSOS MATERIAIS', 4, 68],
+  [24, 'A120', 'MATEMÁTICA FINANCEIRA', 4, 68],
+  [25, 'A118', 'PSICOLOGIA ORGANIZACIONAL', 4, 68],
+  [26, 'ADM06', 'ATIVIDADES EXTENSIONISTAS V', 5, 34],
+  [27, 'A123', 'COMPORTAMENTO ORGANIZACIONAL', 5, 68],
+  [28, 'A125', 'ESTÁGIO SUPERVISIONADO I', 5, 136],
+  [29, 'A122', 'GESTÃO FINANCEIRA E ORÇAMENTÁRIA', 5, 34],
+  [30, 'AD100', 'MARKETING DE RELACIONAMENTO', 5, 34],
+  [31, 'A124', 'PLANEJAMENTO ESTRATÉGICO', 5, 68],
+  [32, 'ADM07', 'ATIVIDADES EXTENSIONISTAS VI', 6, 34],
+  [33, 'A126', 'DIREITO TRABALHISTA E PREVIDENCIÁRIO', 6, 34],
+  [34, 'A126', 'EMPREENDEDORISMO', 6, 34],
+  [35, 'A129', 'ESTÁGIO SUPERVISIONADO II', 6, 136, '(A125)'],
+  [36, 'A128', 'GESTÃO DE SERVIÇOS', 6, 68],
+  [37, 'A127', 'ORGANIZAÇÃO, SISTEMAS E MÉTODOS', 6, 68],
+  [38, 'ADM08', 'ATIVIDADES EXTENSIONISTAS VII', 7, 48],
+  [39, 'A133', 'ESTÁGIO SUPERVISIONADO III', 7, 136, '(A129)'],
+  [40, 'A132', 'PESQUISA E ANÁLISE MERCADOLÓGICA', 7, 68],
+  [41, 'A131', 'PESQUISA OPERACIONAL', 7, 68],
+  [42, 'AD101', 'RESPONSABILIDADE SÓCIO-AMBIENTAL', 7, 34],
+  [43, 'A131', 'TEORIA DOS JOGOS', 7, 34],
+  [44, 'ADM08', 'ATIVIDADES EXTENSIONISTAS VIII', 8, 48],
+  [45, 'A136', 'CONTABILIDADE GERENCIAL', 8, 34],
+  [46, 'A138', 'GESTÃO PÚBLICA', 8, 68],
+  [47, 'A137', 'MERCADO DE CAPITAIS', 8, 68],
+  [48, 'A135', 'PLANO DE NEGÓCIOS', 8, 68],
+  [49, 'A139', 'TRABALHO DE CONCLUSÃO DE CURSO – ARTIGO', 8, 68],
+  [50, 'A141', 'LINGUAGEM BRASILEIRA DE SINAIS', 'Optativa', 68],
+];
+
+function admLineText(): string {
+  const lines = ['GRADE CURRICULAR VERSÃO 06 DO CURSO DE ADMINISTRAÇÃO', 'Nº Código Disciplina Período C.H. Pré-requisitos'];
+  for (const [num, code, name, period, ch, pre] of ADM_ROWS) {
+    const periodText = period === 'Optativa' ? 'Optativa' : `${period}º Per.`;
+    lines.push(`${String(num).padStart(2, '0')} (${code}) ${name} ${periodText} ${ch}${pre ? ` ${pre}` : ''}`);
+  }
+  return lines.join('\n');
+}
+
+describe('matriz de Administração do e-ORBIT (grade 06)', () => {
+  it('lê os 50 componentes e soma 2.918h, sem deduplicar códigos repetidos', () => {
+    const grid = parseEorbitMatrixText(admLineText());
+    expect(grid).not.toBeNull();
+    expect(grid!.courseName).toBe('ADMINISTRAÇÃO');
+    expect(grid!.components).toHaveLength(50);
+    expect(matrixHoursSum(grid!.components)).toBe(2918);
+    const countByCode = new Map<string, number>();
+    for (const c of grid!.components) countByCode.set(c.code, (countByCode.get(c.code) ?? 0) + 1);
+    // Códigos repetidos na fonte sobrevivem como componentes distintos.
+    expect(countByCode.get('A126')).toBe(2);
+    expect(countByCode.get('A131')).toBe(3);
+    expect(countByCode.get('A132')).toBe(2);
+    expect(countByCode.get('A133')).toBe(2);
+    expect(countByCode.get('ADM08')).toBe(2);
+    expect(grid!.components.filter(c => c.code === 'A126').map(c => c.name)).toEqual([
+      'DIREITO TRABALHISTA E PREVIDENCIÁRIO', 'EMPREENDEDORISMO',
+    ]);
+    // A validação de rascunho aponta os códigos repetidos como erro de
+    // curadoria ("impede publicar") — 6 ocorrências além da primeira de
+    // cada código. É o comportamento vigente do painel: a importação
+    // mantém as linhas distintas e a decisão sobre os códigos repetidos
+    // da fonte é da curadoria, não do importador.
+    const errors = validateMatrixDraft(grid!.components).filter(i => i.level === 'error');
+    expect(errors).toHaveLength(6);
+    expect(errors.every(i => i.code === 'codigo-repetido')).toBe(true);
+  });
+
+  it('pré-requisitos vêm da coluna da fonte', () => {
+    const grid = parseEorbitMatrixText(admLineText());
+    expect(grid!.components.find(c => c.sortOrder === 35)?.prerequisites[0]?.rawText).toBe('(A125)');
+    expect(grid!.components.find(c => c.sortOrder === 39)?.prerequisites[0]?.rawText).toBe('(A129)');
+  });
+
+  it('linha "Optativa" entra como optativa no último período da grade', () => {
+    const grid = parseEorbitMatrixText(admLineText());
+    const a141 = grid!.components.find(c => c.code === 'A141');
+    expect(a141).toMatchObject({ kind: 'optativa', period: 8, hoursTotal: 68, sortOrder: 50 });
+    expect(grid!.groups).toContainEqual({ kind: 'optativas', minComponents: 1, minHours: 68 });
+  });
+
+  it('aceita a célula "Optativa" e o título colado também no fluxo de fragmentos', () => {
+    const fragments = [
+      'GRADE CURRICULARVERS', 'ÃO 06 DO CURSO DEADMINISTRA', 'ÇÃO',
+      'Nº', 'Código', 'Disciplina', 'Período', 'C.H.', 'Pré-', 'requisitos',
+      '01', '(A101)', 'COMUNICAÇÃO E EXPRESSÃO', '1º Per.', '34',
+      '02', '(A141)', 'LINGUAGEM BRASILEIRA DE SINAIS', 'Optativa', '68',
+    ].join('\n');
+    const grid = parseEorbitMatrixText(fragments);
+    expect(grid).not.toBeNull();
+    expect(grid!.courseName).toBe('ADMINISTRAÇÃO');
+    expect(grid!.components).toHaveLength(2);
+    // Sem nenhum período numérico maior na grade, a optativa cai no único.
+    expect(grid!.components[1]).toMatchObject({ code: 'A141', kind: 'optativa', period: 1, hoursTotal: 68 });
+  });
+});

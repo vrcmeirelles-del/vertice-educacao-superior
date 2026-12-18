@@ -12,7 +12,7 @@ import {
   type ParsedCourseGrid,
   type RequirementGroupInput,
 } from '@/lib/matrizes-integralizacao';
-import { extractPdfText } from '@/lib/historicos-aluno';
+import { extractPdfText, extractPdfTextByPosition } from '@/lib/historicos-aluno';
 import { parseEorbitMatrixText } from '@/lib/eorbit-matriz';
 
 export interface MatrixSummary {
@@ -158,8 +158,20 @@ export async function readEorbitMatrixPdf(file: File): Promise<{ courses: Parsed
     throw new Error('Selecione o PDF da matriz oficial do e-ORBIT.');
   }
   const buffer = await file.arrayBuffer();
-  const text = await extractPdfText(buffer);
-  const grid = parseEorbitMatrixText(text);
+  // Leitura principal: reconstrução das linhas pela posição dos fragmentos
+  // (Tm/Td). Há impressões do portal cuja ordem bruta do stream não é a
+  // ordem visual — os fragmentos saem agrupados por coluna e o "Per." se
+  // separa do ponto (matriz de Administração, grade 06) — e a leitura por
+  // fluxo não monta linha nenhuma. Se a reconstrução não reconhecer a
+  // grade, vale a leitura por fluxo, que atende as demais impressões.
+  const positioned = await extractPdfTextByPosition(buffer);
+  const byPosition = parseEorbitMatrixText(positioned);
+  const byStream = parseEorbitMatrixText(await extractPdfText(buffer));
+  // Vale o reconhecimento mais completo; no empate, o da posição (nomes
+  // com os espaços das quebras de linha da célula, como na página).
+  const grid = byPosition && byStream
+    ? (byStream.components.length > byPosition.components.length ? byStream : byPosition)
+    : (byPosition ?? byStream);
   if (!grid) {
     throw new Error('Nenhuma matriz do e-ORBIT reconhecida no PDF. Confira se é a impressão de Graduação > Relatórios > Matriz Curricular (imprime.php).');
   }
