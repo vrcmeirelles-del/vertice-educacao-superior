@@ -29,7 +29,7 @@ begin
  update public.vertice_cpa_student_eligibility set consumed=true,token_hash=null where campaign_id=p_campaign and token_hash=p_payload->>'token_hash' and not consumed;
  return jsonb_build_object('ok',found);
 end $$;
-\ir ../migrations_nao_aplicadas/20261218132000_cpa_unitop_declaracao_ac.sql
+\ir ../migrations/20261218133705_cpa_unitop_declaracao_ac.sql
 
 do $test$
 declare inst uuid:='1f5fd5b4-93c6-4626-834d-136884915587'; a uuid:='0f075661-4566-4292-88db-9be11fd95972'; e uuid:='acae7184-3644-461a-b42a-6f12caada147'; t uuid:='c7d3c158-73bc-4b57-ba5f-9b087fb8dc7a';

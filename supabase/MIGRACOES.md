@@ -34,3 +34,6 @@ contêm o SQL original, e várias migrações antigas foram aplicadas em partes 
 ## CPA — 16/12/2026
 - `20261216221903_cpa_escalas_e_resultados_agregados.sql`: aplicada pela integração após teste em banco sintético.
 - `20261216221911_cpa_acesso_discente_matricula_curso.sql`: aplicada pela integração após teste de elegibilidade, Vault, ACL, agregação, importação e participação. Versões e objetos confirmados em produção; os dois arquivos foram movidos da pasta de pendências sem alteração de conteúdo.
+
+## CPA — 18/12/2026
+- `20261218133705_cpa_unitop_declaracao_ac.sql`: DDL aplicada com aprovação explícita e registrada pela integração Supabase. Conferência pós-migração: duas tabelas com RLS, oito funções, nenhuma exposta a anon, uma função de listagem concedida a authenticated (escopo curso + MFA). Base nominal ainda vazia; concessão desabilitada. SQL idêntico ao homologado na PR #356.
