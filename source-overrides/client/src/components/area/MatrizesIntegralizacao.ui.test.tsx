@@ -11,6 +11,7 @@ vi.mock('@/lib/matrizes-integralizacao-api', () => ({
   publishMatrix: api.publish,
   newMatrixVersion: vi.fn(),
   archiveMatrix: api.archive,
+  readEorbitMatrixPdf: vi.fn(),
   readGradesDocx: vi.fn(),
   saveMatrixDraft: vi.fn(),
 }));

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { computeTrajectory, extractPdfText, matchEntries, parseTranscriptText } from '@/lib/historicos-aluno';
+import { computeTrajectory, extractPdfText, matchEntries, parseEorbitTranscript, parseTranscriptText } from '@/lib/historicos-aluno';
+import { parseEorbitMatrixText } from '@/lib/eorbit-matriz';
 import type { MatrixComponentInput } from '@/lib/matrizes-integralizacao';
 
 const comp = (code: string, name: string, hoursTotal: number, period = 1): MatrixComponentInput => ({
@@ -40,6 +41,31 @@ describe('histórico do aluno', () => {
     expect(matches.map(m => m.status)).toEqual(['automatico', 'automatico', 'pendencia', 'automatico']);
     expect(matches[1].rule).toBe('nome_ch');
   });
+  it('extrai texto de PDF Type0/CID (hex + ToUnicode, impressão do navegador)', async () => {
+    const cmap = [
+      '/CIDInit /ProcSet findresource begin', '12 dict begin', 'begincmap',
+      '1 begincodespacerange', '<0000> <FFFF>', 'endcodespacerange',
+      '3 beginbfchar', '<0001> <0041>', '<0002> <0042>', '<0003> <0020>', 'endbfchar',
+      '1 beginbfrange', '<0010> <0012> <0030>', 'endbfrange', 'endcmap',
+    ].join('\n');
+    const content = 'BT /F1 12 Tf <00010002> Tj ET\nBT /F1 12 Tf [<00100011> 120 <0012>] TJ ET';
+    const enc = new TextEncoder();
+    const pdf = [
+      '%PDF-1.4',
+      '1 0 obj<</Type /Catalog /Pages 2 0 R>>endobj',
+      '2 0 obj<</Type /Page /Resources <</Font <</F1 3 0 R>>>> /Contents 6 0 R>>endobj',
+      '3 0 obj<</Type /Font /Subtype /Type0 /BaseFont /Teste /Encoding /Identity-H /DescendantFonts [4 0 R] /ToUnicode 5 0 R>>endobj',
+      '4 0 obj<</Type /Font /Subtype /CIDFontType2 /BaseFont /Teste>>endobj',
+      `5 0 obj<</Length ${enc.encode(cmap).length}>>stream\n${cmap}\nendstream endobj`,
+      `6 0 obj<</Length ${enc.encode(content).length}>>stream\n${content}\nendstream endobj`,
+      '%%EOF',
+    ].join('\n');
+    const bytes = enc.encode(pdf);
+    const text = await extractPdfText(bytes.buffer as ArrayBuffer);
+    expect(text).toContain('AB');
+    expect(text).toContain('012');
+    expect(parseTranscriptText(text).entries).toHaveLength(0);
+  });
   it('trajetória: integralizada, percentual e o que falta', () => {
     const components = [comp('D01', 'Introdução ao Direito', 60), comp('CMP-002', 'Direito Civil I', 60),
       comp('D03', 'Direito Penal I', 60, 2), comp('D04', 'Direito Processual I', 60, 2)];
@@ -51,5 +77,98 @@ describe('histórico do aluno', () => {
     expect(traj.missing.map(m => m.code)).toEqual(['D03', 'D04']);
     expect(traj.pendingCount).toBe(1);
     expect(traj.byCategory.equivalente.hours).toBe(60);
+  });
+});
+
+/**
+ * Fixture anonimizada do Histórico Escolar do e-ORBIT: uma célula por linha,
+ * como a extração de texto nativo entrega. Nome e matrícula são fictícios;
+ * disciplinas, códigos, CH e médias reproduzem o layout real do documento.
+ */
+const EORBIT_CELL_LINES = [
+  'Histórico Escolar',
+  'Estabelecimento:', 'CENTRO UNIVERSITÁRIO ITOP - UNITOP',
+  'MATRÍCULA:', '00000000',
+  'ALUNO:', 'ALUNO EXEMPLO DA SILVA',
+  'DATA NASCIMENTO:', '01/01/2000',
+  'CURSO:', 'DIREITO',
+  'HABILITAÇÃO:', 'HABILITAÇÃO EM DIREITO',
+  'TIPO:', 'BACHARELADO',
+  'MODALIDADE:', 'PRESENCIAL',
+  'CARGA HORÁRIA:', '3780',
+  'DATA DE INGRESSO:', 'DEZEMBRO de 2025',
+  'FORMA DE INGRESSO:', 'VESTIBULAR',
+  'PERÍODO', 'ANO/SEMESTRE', 'DISCIPLINA', 'CÓDIGO', 'CH', 'MÉDIA', 'SITUAÇÃO',
+  '1º', '2026/01', 'CIÊNCIA POLÍTICA E TEORIA GERAL DO ESTADO', 'D01', '60', '7.8', 'AD',
+  '1º', '2026/01', 'FUNDAMENTOS DA FILOSOFIA, SOCIOLOGIA E ANTROPOLOGIA JURÍDICA', 'D02', '60', '8.8', 'AD',
+  '1º', '2026/01', 'INTRODUÇÃO AO ESTUDO DO DIREITO', 'D03', '60', '8.3', 'AD',
+  '1º', '2026/01', 'LINGUAGEM JURÍDICA E ASPECTOS METODOLÓGICOS DA PESQUISA CIENTÍFICA', 'D04', '60', '9.5', 'AD',
+  '1º', '2026/01', 'PROJETO INTEGRADOR I (CE)', 'D05', '60', '10.0', 'AD',
+  '2º', '2026/02', 'DIREITO CIVIL I (PARTE GERAL)', 'D06', '60', '7.0', 'AD',
+  '2º', '2026/02', 'DIREITO CONSTITUCIONAL I', 'D07', '60', '9.1', 'AD',
+  '2º', '2026/02', 'DIREITO DIGITAL E TECONOLOGIAS EMERGENTES', 'D08', '60', '7.0', 'AD',
+  '2º', '2026/02', 'DIREITO PENAL I (TEORIA DO CRIME)', 'D09', '60', '7.9', 'AD',
+  '2º', '2026/02', 'PROJETO INTEGRADOR II (CE)', 'D10', '60', '10.0', 'AD',
+  'CARGA HORÁRIA CURSADA:', '600',
+  'SITUAÇÃO DO ACADÊMICO(A):', 'MATRICULADO',
+  'Legenda:', 'CR - Cursando; AD - Aprovado direto; AF - Aprovado após prova final; TR - Trancado; AC - Dispensado - Aproveitamento de créditos; EQ - Equivalência.',
+];
+
+describe('histórico do e-ORBIT', () => {
+  it('lê cabeçalho por rótulos e as 10 disciplinas (célula por linha)', () => {
+    const p = parseTranscriptText(EORBIT_CELL_LINES.join('\n'));
+    expect(p.studentName).toBe('ALUNO EXEMPLO DA SILVA');
+    expect(p.enrollment).toBe('00000000');
+    expect(p.courseName).toBe('DIREITO');
+    expect(p.entryMode).toBe('VESTIBULAR');
+    expect(p.declaredTotalHours).toBe(3780);
+    expect(p.declaredCompletedHours).toBe(600);
+    expect(p.entries).toHaveLength(10);
+    expect(p.entries.map(e => e.code)).toEqual(['D01', 'D02', 'D03', 'D04', 'D05', 'D06', 'D07', 'D08', 'D09', 'D10']);
+    expect(p.entries[0]).toMatchObject({ period: 1, semester: '2026/1', hours: 60, grade: 7.8, situation: 'AD' });
+    expect(p.entries[9]).toMatchObject({ period: 2, semester: '2026/2', grade: 10 });
+    expect(p.warnings).toEqual([]);
+  });
+
+  it('lê a forma de linha única da mesma impressão', () => {
+    const lines = [
+      'MATRÍCULA: 00000000 ALUNO: ALUNO EXEMPLO DA SILVA',
+      'CURSO: DIREITO CARGA HORÁRIA: 3780',
+      '1º 2026/01 CIÊNCIA POLÍTICA E TEORIA GERAL DO ESTADO D01 60 7.8 AD',
+      '2º 2026/02 DIREITO CIVIL I (PARTE GERAL) D06 60 7,0 AD',
+      'CARGA HORÁRIA CURSADA: 120',
+    ];
+    const p = parseTranscriptText(lines.join('\n'));
+    expect(p.entries).toHaveLength(2);
+    expect(p.entries[0]).toMatchObject({ code: 'D01', semester: '2026/1', grade: 7.8 });
+    expect(p.entries[1]).toMatchObject({ code: 'D06', semester: '2026/2', grade: 7 });
+    expect(p.declaredTotalHours).toBe(3780);
+    expect(p.declaredCompletedHours).toBe(120);
+  });
+
+  it('mapeia siglas da legenda do e-ORBIT sem inventar aproveitamento', () => {
+    const lines = [...EORBIT_CELL_LINES.slice(0, 27),
+      '3º', '2026/03'.replace('03', '01'), 'DISCIPLINA EM CURSO', 'D11', '60', '-', 'CR',
+      '3º', '2026/01', 'DISCIPLINA TRANCADA', 'D12', '60', '-', 'TR'];
+    const parsed = parseEorbitTranscript(lines);
+    expect(parsed?.entries).toHaveLength(2);
+    expect(parsed?.entries[0]).toMatchObject({ situation: 'CU', sourceSituation: 'CR', grade: null });
+    // TR no e-ORBIT é Trancado: não vira "transferência" aproveitada.
+    expect(parsed?.entries[1]).toMatchObject({ situation: 'OU', sourceSituation: 'TR' });
+  });
+
+  it('casa com a matriz oficial do e-ORBIT por código exato; total divergente fica visível', () => {
+    const grid = parseEorbitMatrixText([
+      'GRADE CURRICULAR VERSÃO 02 DO CURSO DE DIREITO',
+      '01 (D01) CIÊNCIA POLÍTICA E TEORIA GERAL DO ESTADO 1º Per. 60',
+      '02 (D02) FUNDAMENTOS DA FILOSOFIA, SOCIOLOGIA E ANTROPOLOGIA JURÍDICA 1º Per. 60',
+    ].join('\n'));
+    const p = parseTranscriptText(EORBIT_CELL_LINES.join('\n'));
+    const matches = matchEntries(p.entries, grid!.components);
+    expect(matches[0]).toMatchObject({ status: 'automatico', rule: 'codigo_exato', componentCode: 'D01' });
+    expect(matches[1]).toMatchObject({ status: 'automatico', rule: 'codigo_exato', componentCode: 'D02' });
+    // 3.780h declaradas no histórico × 3.690h da matriz oficial: a divergência
+    // é exibida na pré-visualização (componente), nunca corrigida no parser.
+    expect(p.declaredTotalHours).toBe(3780);
   });
 });

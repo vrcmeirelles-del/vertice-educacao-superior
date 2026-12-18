@@ -12,6 +12,8 @@ import {
   type ParsedCourseGrid,
   type RequirementGroupInput,
 } from '@/lib/matrizes-integralizacao';
+import { extractPdfText } from '@/lib/historicos-aluno';
+import { parseEorbitMatrixText } from '@/lib/eorbit-matriz';
 
 export interface MatrixSummary {
   id: string;
@@ -144,4 +146,24 @@ export async function readGradesDocx(file: File): Promise<{ courses: ParsedCours
   const digest = await crypto.subtle.digest('SHA-256', buffer);
   const sha256 = Array.from(new Uint8Array(digest)).map(b => b.toString(16).padStart(2, '0')).join('');
   return { courses, sha256 };
+}
+
+/**
+ * Lê o PDF da matriz oficial do e-ORBIT (impressão de Graduação > Relatórios
+ * > Matriz Curricular) no próprio navegador: mesma pré-visualização e mesmo
+ * salvamento em rascunho do Word, mas com os códigos reais das disciplinas.
+ */
+export async function readEorbitMatrixPdf(file: File): Promise<{ courses: ParsedCourseGrid[]; sha256: string }> {
+  if (!/\.pdf$/i.test(file.name)) {
+    throw new Error('Selecione o PDF da matriz oficial do e-ORBIT.');
+  }
+  const buffer = await file.arrayBuffer();
+  const text = await extractPdfText(buffer);
+  const grid = parseEorbitMatrixText(text);
+  if (!grid) {
+    throw new Error('Nenhuma matriz do e-ORBIT reconhecida no PDF. Confira se é a impressão de Graduação > Relatórios > Matriz Curricular (imprime.php).');
+  }
+  const digest = await crypto.subtle.digest('SHA-256', buffer);
+  const sha256 = Array.from(new Uint8Array(digest)).map(b => b.toString(16).padStart(2, '0')).join('');
+  return { courses: [grid], sha256 };
 }
