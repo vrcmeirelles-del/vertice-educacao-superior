@@ -194,6 +194,33 @@ async function handle(action: string, b: Record<string, unknown>, req: Request) 
     const {data,error}=await admin.rpc('vertice_conecta_rate_limit',{p_key:await sha256(bucket),p_limit:limit,p_seconds:900});
     if(error)throw new Fail(503,'unavailable');if(!data)throw new Fail(429,'too_many');
   };
+  if (action==="cpa_ac_dispatch"){
+    // Apenas agendamento de servidor. Nunca aceitar destinatários vindos do cliente.
+    const secret=Deno.env.get("CPA_UNITOP_DISPATCH_SECRET")||"";
+    const supplied=req.headers.get("x-cpa-dispatch-secret")||"";
+    if(secret.length<32 || await sha256(supplied)!==await sha256(secret))throw new Fail(403,"forbidden");
+    const {data:batch,error}=await admin.rpc("vertice_cpa_unitop_ac_dispatch_list");
+    if(error||!Array.isArray(batch))throw new Fail(503,"unavailable");
+    let accepted=0, pending=0;
+    await Promise.all(batch.map(async(item)=>{
+      let ok=false;
+      try{
+        const rows=Array.isArray(item.students)?item.students:[];
+        const table=rows.map((r:{name:string;enrollment:string})=>`<tr><td>${esc(r.name)}</td><td>${esc(r.enrollment)}</td><td>3h</td></tr>`).join("");
+        const result=await sendPortalEmail({
+          module:"cpa-autoavaliacao",institutionId:UNITOP_INSTITUTION,courseId:item.course_id,
+          actorId:null,recipient:item.email,requestId:item.id,fingerprint:"cpa-unitop-concluintes:"+item.id,
+        },async()=>({
+          subject:"UNITOP | CPA 2026/2 — Relação de concluintes para atividades complementares",
+          html:`<div style="font-family:Arial,sans-serif;color:#183629"><h2>CPA UNITOP 2026/2</h2><h3>${esc(item.course)}</h3><p>${rows.length} estudante(s) concluíram os instrumentos discentes aplicáveis. Lançar manualmente 3 horas por estudante, uma única vez. Esta relação é de uso restrito da coordenação.</p><table border="1" cellpadding="6" style="border-collapse:collapse"><thead><tr><th>Nome</th><th>Matrícula</th><th>Horas</th></tr></thead><tbody>${table}</tbody></table><p>A exportação também está disponível no BI da CPA, mediante acesso institucional e MFA.</p></div>`
+        }),{env:n=>Deno.env.get(n),db:admin,fetch,log:entry=>console.log(JSON.stringify(entry))});
+        ok=result.ok;
+      }catch{ /* Não expor relação ou destinatário em logs. */ }
+      const finish=await admin.rpc("vertice_cpa_unitop_ac_dispatch_finish",{p_id:item.id,p_course:item.course_id,p_user:item.user_id,p_state:ok?"accepted":"pending_review"});
+      if(ok&&!finish.error)accepted++;else pending++;
+    }));
+    return {ok:true,accepted,pending_review:pending};
+  }
   // CPA tem um escopo independente: não cria sessão acadêmica, não devolve cadastro do aluno.
   if (action.startsWith("cpa_")) {
     const operation=action.slice(4), campaign=str(b.campaign_id,40);
