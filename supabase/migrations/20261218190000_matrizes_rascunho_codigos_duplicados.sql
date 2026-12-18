@@ -48,6 +48,15 @@
 -- supabase/MIGRACOES.md). NÃO aplicada por este PR.
 -- Idempotente: o drop localiza a constraint pelo catálogo e a função
 -- é create or replace.
+-- Correção (2026-12-18): na localização da constraint e do índice
+-- único, os nomes das colunas são comparados com cast explícito
+-- (attname::text). Sem o cast, a comparação name[] = text[] não tem
+-- operador e a aplicação falha com o erro 42883 — foi o que ocorreu
+-- na primeira tentativa de aplicação deste arquivo. Como o script
+-- inteiro roda dentro de begin/commit e o erro ocorreu na primeira
+-- consulta do bloco de drop (antes de qualquer alteração), nada foi
+-- aplicado naquela tentativa; reaplicar este arquivo corrigido do
+-- zero é seguro.
 --
 -- Pré-checagem (esperado: 1 constraint unique em (matrix_id, code)):
 --   select conname from pg_constraint c
@@ -91,7 +100,7 @@ begin
   where n.nspname = 'vertice_private'
     and t.relname = 'vertice_curricular_components'
     and c.contype = 'u'
-    and (select array_agg(a.attname order by a.attname)
+    and (select array_agg(a.attname::text order by a.attname::text)
            from unnest(c.conkey) k
            join pg_attribute a on a.attrelid = c.conrelid and a.attnum = k)
         = array['code','matrix_id'];
@@ -108,7 +117,7 @@ begin
     and t.relname = 'vertice_curricular_components'
     and x.indisunique
     and not exists (select 1 from pg_constraint c where c.conindid = x.indexrelid)
-    and (select array_agg(a.attname order by a.attname)
+    and (select array_agg(a.attname::text order by a.attname::text)
            from unnest(x.indkey) k
            join pg_attribute a on a.attrelid = x.indrelid and a.attnum = k)
         = array['code','matrix_id'];
