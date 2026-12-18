@@ -4,16 +4,19 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import MatrizesIntegralizacao from './MatrizesIntegralizacao';
 
-const api = vi.hoisted(() => ({ list: vi.fn(), get: vi.fn(), publish: vi.fn(), archive: vi.fn() }));
+const api = vi.hoisted(() => ({
+  list: vi.fn(), get: vi.fn(), publish: vi.fn(), archive: vi.fn(),
+  save: vi.fn(), readEorbit: vi.fn(),
+}));
 vi.mock('@/lib/matrizes-integralizacao-api', () => ({
   listMatrices: api.list,
   getMatrix: api.get,
   publishMatrix: api.publish,
   newMatrixVersion: vi.fn(),
   archiveMatrix: api.archive,
-  readEorbitMatrixPdf: vi.fn(),
+  readEorbitMatrixPdf: api.readEorbit,
   readGradesDocx: vi.fn(),
-  saveMatrixDraft: vi.fn(),
+  saveMatrixDraft: api.save,
 }));
 vi.mock('@/lib/area', () => ({ isFullAccess: () => false }));
 vi.mock('@/components/area/EquivalenciasMatrizes', () => ({ default: () => <p>Equivalências</p> }));
@@ -38,6 +41,7 @@ beforeEach(() => {
     ],
   });
   api.get.mockReset(); api.publish.mockReset(); api.archive.mockReset();
+  api.save.mockReset(); api.readEorbit.mockReset();
   host = document.createElement('div');
   document.body.append(host);
   root = createRoot(host);
@@ -156,5 +160,87 @@ describe('Matrizes e Integralização — publicação em modal próprio', () =>
       .filter(b => b.textContent === 'Arquivar').at(-1)!;
     await act(async () => confirmBtn.click());
     expect(api.archive).toHaveBeenCalledWith('i1', 'm2');
+  });
+});
+
+describe('Matrizes e Integralização — salvar rascunho da matriz do e-ORBIT', () => {
+  // Miniatura fiel da Administração grade 06: código repetido na fonte
+  // (A131 em disciplinas distintas) preservado como linhas distintas.
+  const compIn = (code: string, name: string, period: number, hoursTotal: number, i: number) => ({
+    code, name, period, kind: 'obrigatoria' as const, hoursTotal,
+    repeatable: false, sortOrder: i, prerequisites: [],
+  });
+  const gridAdm = {
+    courseName: 'ADMINISTRAÇÃO',
+    totalHoursDeclared: 272,
+    periodTotalsDeclared: {},
+    groups: [],
+    components: [
+      compIn('A131', 'CIÊNCIAS POLÍTICA', 3, 68, 1),
+      compIn('A131', 'PESQUISA OPERACIONAL', 7, 68, 2),
+      compIn('A126', 'DIREITO TRABALHISTA E PREVIDENCIÁRIO', 6, 34, 3),
+      compIn('A126', 'EMPREENDEDORISMO', 6, 34, 4),
+      compIn('A101', 'COMUNICAÇÃO E EXPRESSÃO', 1, 68, 5),
+    ],
+  };
+
+  async function renderPreview() {
+    api.readEorbit.mockResolvedValue({ courses: [gridAdm], sha256: 'abc' });
+    await render();
+    const input = host.querySelector<HTMLInputElement>(
+      'input[aria-label="Arquivo PDF da matriz oficial do e-ORBIT"]')!;
+    const file = new File(['%PDF-1.4'], 'administracao-grade-06.pdf', { type: 'application/pdf' });
+    Object.defineProperty(input, 'files', { value: [file], configurable: true });
+    await act(async () => {
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    const panel = host.querySelector('.m-panel')!;
+    expect(panel.textContent).toContain('Salvar como rascunho (5 componentes · 272h)');
+    // Rótulo é obrigatório para habilitar o botão.
+    const labelInput = [...panel.querySelectorAll('label')]
+      .find(l => l.textContent?.startsWith('Rótulo'))!.querySelector('input')!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!
+        .call(labelInput, 'Matriz oficial e-ORBIT — grade 06 (nativa)');
+      labelInput.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    return panel;
+  }
+
+  it('salva o rascunho com códigos repetidos, sem deduplicar — e a publicação segue apontada como bloqueada', async () => {
+    api.save.mockResolvedValue({ matrixId: 'm9', status: 'draft', version: 1 });
+    const panel = await renderPreview();
+    // A prévia classifica o repetido como "Impede publicar", não como
+    // impedimento para salvar o rascunho.
+    expect(panel.textContent).toContain('Impede publicar (corrija na curadoria)');
+    expect(panel.textContent).toContain('Código de componente repetido: A131.');
+    const saveBtn = [...panel.querySelectorAll('button')]
+      .find(b => b.textContent?.startsWith('Salvar como rascunho')) as HTMLButtonElement;
+    expect(saveBtn.disabled).toBe(false);
+    await act(async () => saveBtn.click());
+    expect(api.save).toHaveBeenCalledTimes(1);
+    const payload = api.save.mock.calls[0][1];
+    // As 5 linhas vão distintas, com os códigos exatamente como na fonte.
+    expect(payload.components.map((c: { code: string }) => c.code))
+      .toEqual(['A131', 'A131', 'A126', 'A126', 'A101']);
+    expect(host.textContent).toContain('Rascunho salvo: ADMINISTRAÇÃO');
+  });
+
+  it('falha de salvamento aparece como alerta junto ao botão, nunca silenciosa', async () => {
+    api.save.mockRejectedValue(new Error('Códigos de componente repetidos na matriz.'));
+    const panel = await renderPreview();
+    const saveBtn = [...panel.querySelectorAll('button')]
+      .find(b => b.textContent?.startsWith('Salvar como rascunho')) as HTMLButtonElement;
+    await act(async () => saveBtn.click());
+    expect(api.save).toHaveBeenCalledTimes(1);
+    // Há outro role="alert" na prévia (o bloco "Impede publicar"); o do
+    // salvamento é o que traz a mensagem da falha, junto ao botão.
+    const alert = [...panel.querySelectorAll('[role="alert"]')]
+      .find(a => a.textContent?.includes('Não foi possível salvar o rascunho'))!;
+    expect(alert).toBeTruthy();
+    expect(alert.textContent).toContain('Códigos de componente repetidos na matriz.');
+    // O alerta fica no painel da prévia, ao lado da ação — e dá para tentar de novo.
+    expect(saveBtn.disabled).toBe(false);
+    expect(host.textContent).not.toContain('Rascunho salvo');
   });
 });

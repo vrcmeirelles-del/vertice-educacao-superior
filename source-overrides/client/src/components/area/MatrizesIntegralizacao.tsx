@@ -459,7 +459,16 @@ export default function MatrizesIntegralizacao({
           courses={courses}
           busy={busy}
           onSave={async (grid, meta) => {
-            await run(async () => {
+            // Sem o `run` genérico: a falha precisa PROPAGAR para a prévia
+            // exibir o erro junto ao botão de salvar (o `run` só escrevia
+            // no alerta do topo do módulo, longe do clique — na prática,
+            // falha silenciosa, como no caso dos códigos repetidos da
+            // matriz de Administração grade 06). O erro também fica no
+            // alerta principal; nunca some sem rastro.
+            setBusy(true);
+            setNotice('');
+            setLoadError('');
+            try {
               const r = await saveMatrixDraft(institutionId, {
                 courseId: meta.courseId,
                 label: meta.label,
@@ -473,8 +482,14 @@ export default function MatrizesIntegralizacao({
                 components: meta.components,
                 groups: grid.groups,
               });
-              return `Rascunho salvo: ${grid.courseName} — ${meta.label} v${r.version}. Publique curso a curso após conferir.`;
-            });
+              setNotice(`Rascunho salvo: ${grid.courseName} — ${meta.label} v${r.version}. Publique curso a curso após conferir.`);
+              await reload();
+            } catch (e) {
+              setLoadError(e instanceof Error ? e.message : 'Não foi possível salvar o rascunho.');
+              throw e;
+            } finally {
+              setBusy(false);
+            }
           }}
         />
       )}
@@ -759,11 +774,24 @@ function ImportPreview({
   const [modality, setModality] = useState('Presencial');
   const [validFrom, setValidFrom] = useState('');
   const [validTo, setValidTo] = useState('');
+  // Erro do salvamento exibido JUNTO ao botão (role="alert" + foco):
+  // antes ele só aparecia no topo do módulo e o clique parecia sem
+  // efeito — falha silenciosa no caso dos códigos repetidos.
+  const [saveError, setSaveError] = useState('');
+  const saveErrorRef = useRef<HTMLParagraphElement>(null);
+
+  useEffect(() => {
+    if (saveError) {
+      saveErrorRef.current?.scrollIntoView({ block: 'nearest' });
+      saveErrorRef.current?.focus();
+    }
+  }, [saveError]);
 
   function selectGrid(index: number) {
     setSelected(index);
     setComponents(imported.grids[index].components);
     setCourseId(matchCourse(imported.grids[index].courseName, courses));
+    setSaveError('');
   }
 
   const issues = useMemo(
@@ -774,6 +802,7 @@ function ImportPreview({
   const warnings = issues.filter(i => i.level === 'warning');
 
   function patchComponent(index: number, patch: Partial<MatrixComponentInput>) {
+    setSaveError('');
     setComponents(prev => prev.map((c, i) => (i === index ? { ...c, ...patch } : c)));
   }
 
@@ -881,6 +910,12 @@ function ImportPreview({
         </table>
       </div>
 
+      {saveError && (
+        <p role="alert" className="m-error" ref={saveErrorRef} tabIndex={-1} style={{ marginTop: 12 }}>
+          Não foi possível salvar o rascunho: {saveError}
+        </p>
+      )}
+
       <div style={{ display: 'flex', gap: 10, marginTop: 12, flexWrap: 'wrap' }}>
         <button type="button" className="m-btn" disabled={busy} onClick={() => setComponents(prev => [...prev, {
           code: `CMP-${String(prev.length + 1).padStart(3, '0')}`,
@@ -893,10 +928,17 @@ function ImportPreview({
           type="button"
           className="m-btn primary"
           disabled={busy || !courseId || !label.trim()}
-          onClick={() => void onSave(grid, {
-            courseId, label: label.trim(), shift: shift.trim(), modality: modality.trim(),
-            validFromSemester: validFrom.trim(), validToSemester: validTo.trim(), components,
-          })}
+          onClick={async () => {
+            setSaveError('');
+            try {
+              await onSave(grid, {
+                courseId, label: label.trim(), shift: shift.trim(), modality: modality.trim(),
+                validFromSemester: validFrom.trim(), validToSemester: validTo.trim(), components,
+              });
+            } catch (e) {
+              setSaveError(e instanceof Error ? e.message : 'Operação recusada pelo servidor.');
+            }
+          }}
         >
           Salvar como rascunho ({components.length} componentes · {matrixHoursSum(components)}h)
         </button>
