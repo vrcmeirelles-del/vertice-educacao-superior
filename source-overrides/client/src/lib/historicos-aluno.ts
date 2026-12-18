@@ -8,11 +8,23 @@ import { normalizeName, type MatrixComponentInput } from '@/lib/matrizes-integra
 
 export type SituationCode = 'AD'|'AF'|'RF'|'RN'|'AC'|'EQ'|'TR'|'DP'|'CU'|'OU';
 export interface TranscriptEntryInput {
-  /** Semestre letivo da disciplina (AAAA/1 ou AAAA/2). null quando a fonte
-   * não o declara por disciplina (layout DETALHADO do e-ORBIT): a coluna
-   * vertice_student_transcript_entries.semester aceita NULL e valida o
-   * formato apenas dos valores preenchidos. Nunca inventar o termo a
-   * partir do período ou do ingresso. */
+  /** Semestre letivo da disciplina (AAAA/1 ou AAAA/2), com três proveniências
+   * possíveis, nesta ordem de confiança:
+   *  - DECLARADO: o layout simples do e-ORBIT (hist) traz a coluna
+   *    ANO/SEMESTRE por disciplina e o valor é o do documento;
+   *  - DERIVADO: o layout DETALHADO (hisd) não traz ano/semestre por
+   *    disciplina; por determinação do usuário (2026-12-18), o semestre é
+   *    derivado do período + ingresso — semestre de ingresso (da data de
+   *    ingresso do cabeçalho) + (período − 1) semestres — só para
+   *    disciplinas cursadas NA UNITOP. É uma estimativa nominal de
+   *    progressão, não o termo declarado pela fonte: para transferido que
+   *    ingressa em período avançado, projeta o calendário nominal a partir
+   *    do ingresso dele na UNITOP;
+   *  - null: disciplinas de aproveitamento/origem externa (AC/EQ) do hisd —
+   *    foram cursadas na instituição de origem, em semestre desconhecido —
+   *    e qualquer disciplina quando a data de ingresso não é legível.
+   * A coluna vertice_student_transcript_entries.semester aceita NULL e
+   * valida o formato apenas dos valores preenchidos. */
   period: number; semester: string | null; code: string; name: string;
   hours: number; grade: number | null; situation: SituationCode; rawLine: string;
   /** Faltas da disciplina (coluna FALTAS do layout DETALHADO do e-ORBIT).
@@ -26,6 +38,17 @@ export interface TranscriptEntryInput {
 export interface ParsedTranscript {
   studentName: string; enrollment: string; courseName: string;
   entrySemester: string; entryMode: string; declaredCompletedHours: number | null;
+  /** Semestre da data de emissão do histórico (AAAA/[12]): é a referência
+   * para contar os semestres de vínculo. '' quando a fonte não declara a
+   * emissão de forma legível. */
+  referenceSemester: string;
+  /** Semestres de vínculo decorridos do ingresso até a referência, contando
+   * o ingresso como 1º semestre (snapshot gravado no registro do histórico,
+   * insumo do controle de jubilamento). null sem ingresso ou sem referência
+   * legíveis. Tempo CORRIDO: NÃO desconta trancamentos — o hisd mostra só a
+   * situação atual do aluno, não o histórico de vínculos por semestre;
+   * descontar exigiria essa outra fonte. */
+  enrollmentSemesters: number | null;
   /** CH total do curso declarada na fonte (ex.: "CARGA HORÁRIA: 3780" do e-ORBIT). */
   declaredTotalHours: number | null;
   /** Snapshot de desempenho calculado das disciplinas lidas (ver
@@ -75,6 +98,108 @@ export function entryCategory(s: string): 'aprovada'|'aproveitada'|'equivalente'
   if (s==='EQ') return 'equivalente';
   if (APPROVED_SITUATIONS.includes(s as SituationCode)) return 'aprovada';
   return 'nao_cumprida';
+}
+
+/** Semestre letivo de um ano/mês: jan–jun → AAAA/1; jul–dez → AAAA/2. */
+export function semesterFromYearMonth(year: number, month: number): string {
+  return `${year}/${month <= 6 ? 1 : 2}`;
+}
+
+const semesterIndex = (semester: string): number | null => {
+  const m = semester.match(/^(\d{4})\/([12])$/);
+  return m ? Number(m[1]) * 2 + (Number(m[2]) - 1) : null;
+};
+
+/** Soma n semestres a um termo AAAA/[12] (ex.: 2025/2 + 1 = 2026/1). */
+export function addSemesters(semester: string, n: number): string {
+  const idx = semesterIndex(semester);
+  if (idx === null) return semester;
+  const next = idx + n;
+  return `${Math.floor(next / 2)}/${(next % 2) + 1}`;
+}
+
+/**
+ * Nº de semestres de `from` até `to` contando os dois extremos — é a contagem
+ * de vínculo: o semestre de ingresso é o 1º semestre de vínculo do aluno.
+ * null quando algum termo é inválido ou `to` é anterior a `from`.
+ */
+export function countSemestersInclusive(from: string, to: string): number | null {
+  const a = semesterIndex(from); const b = semesterIndex(to);
+  if (a === null || b === null || b < a) return null;
+  return b - a + 1;
+}
+
+const PT_MONTH_INDEX: Record<string, number> = {
+  JANEIRO: 1, FEVEREIRO: 2, MARCO: 3, ABRIL: 4, MAIO: 5, JUNHO: 6,
+  JULHO: 7, AGOSTO: 8, SETEMBRO: 9, OUTUBRO: 10, NOVEMBRO: 11, DEZEMBRO: 12,
+};
+
+/**
+ * Data de ingresso por extenso do e-ORBIT ("JULHO de 2025") → semestre de
+ * ingresso (2025/2). null quando o texto não é um mês/ano reconhecível —
+ * sem data legível, nada é derivado.
+ */
+export function admissionSemesterFromText(value: string): string | null {
+  const clean = value.replace(/\s+/g, ' ').trim().toUpperCase()
+    .normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const m = clean.match(/^([A-Z]+)\s*DE\s*(\d{4})$/);
+  if (!m) return null;
+  const month = PT_MONTH_INDEX[m[1]];
+  return month ? semesterFromYearMonth(Number(m[2]), month) : null;
+}
+
+/** Data brasileira "18/12/2026 09:35:08" → semestre da data (2026/2). */
+export function semesterFromDateBR(value: string): string | null {
+  const m = value.match(/(\d{2})\/(\d{2})\/(\d{4})/);
+  if (!m) return null;
+  const month = Number(m[2]);
+  return month >= 1 && month <= 12 ? semesterFromYearMonth(Number(m[3]), month) : null;
+}
+
+/**
+ * Limite máximo de integralização (jubilamento) — PARÂMETRO A CONFIRMAR
+ * pelo usuário/regimento, NÃO é fato institucional confirmado: duração
+ * regular do curso + 50% (Direito: 10 períodos → 15 semestres), com o
+ * acréscimo arredondado para cima. É a regra usual adotada como parâmetro
+ * único e configurável neste ponto até o prazo oficial ser cadastrado;
+ * mudar aqui muda todo o controle de jubilamento.
+ */
+export const MAX_INTEGRALIZATION_FACTOR = 1.5;
+
+export type JubilamentoStatus = 'sem_dados' | 'regular' | 'ultimo_ano' | 'excedido';
+export interface JubilamentoControl {
+  enrollmentSemesters: number | null;
+  /** Duração regular do curso em semestres (nº de períodos da matriz). */
+  regularSemesters: number;
+  maxSemesters: number;
+  remainingSemesters: number | null;
+  status: JubilamentoStatus;
+}
+
+/** Duração regular do curso em semestres = maior período da matriz vinculada. */
+export function regularDurationSemesters(components: { period: number }[]): number {
+  return components.reduce((max, c) => Math.max(max, c.period), 0);
+}
+
+/**
+ * Controle de tempo de integralização/jubilamento do aluno: compara os
+ * semestres de vínculo (tempo corrido desde o ingresso, SEM descontar
+ * trancamentos — limitação da fonte, ver ParsedTranscript.enrollmentSemesters)
+ * com o limite máximo derivado da duração regular da matriz vinculada.
+ * Alerta: 'ultimo_ano' quando restam até 2 semestres (o último ano do
+ * limite); 'excedido' quando o vínculo já passou do limite.
+ */
+export function computeJubilamentoControl(
+  enrollmentSemesters: number | null, regularSemesters: number,
+): JubilamentoControl {
+  const maxSemesters = Math.ceil(regularSemesters * MAX_INTEGRALIZATION_FACTOR);
+  if (enrollmentSemesters === null || regularSemesters <= 0) {
+    return { enrollmentSemesters, regularSemesters, maxSemesters, remainingSemesters: null, status: 'sem_dados' };
+  }
+  const remainingSemesters = maxSemesters - enrollmentSemesters;
+  const status: JubilamentoStatus = remainingSemesters < 0 ? 'excedido'
+    : remainingSemesters <= 2 ? 'ultimo_ano' : 'regular';
+  return { enrollmentSemesters, regularSemesters, maxSemesters, remainingSemesters, status };
 }
 
 /** Linha típica: "1 2023/1 D01 Introdução ao Direito 60 8,5 AD" (ordens toleradas). */
@@ -134,8 +259,75 @@ function labelValue(lines: string[], label: RegExp): string {
 
 interface EorbitTranscript {
   studentName: string; enrollment: string; courseName: string; entryMode: string;
+  /** Semestre de ingresso derivado da DATA DE INGRESSO do cabeçalho
+   * ("JULHO de 2025" → 2025/2); '' quando a data não é legível. */
+  entrySemester: string;
+  /** Semestre da DATA EMISSÃO do documento; '' quando não legível. */
+  referenceSemester: string;
   declaredTotalHours: number | null; declaredCompletedHours: number | null;
   entries: TranscriptEntryInput[];
+}
+
+/**
+ * Como labelEndIndex, mas com janela maior de fragmentos: os rótulos de
+ * data do cabeçalho quebram em até 7 pedaços na extração nativa
+ * ("D"+"A"+"T"+"A"+"EMISS"+"Ã"+"O:"), além dos 5 que labelEndIndex cobre.
+ */
+function labelEndIndexWide(lines: string[], target: string, maxParts = 8): number {
+  const t = compactLabel(target);
+  for (let i = 0; i < lines.length; i += 1) {
+    let acc = '';
+    for (let j = i; j < Math.min(i + maxParts, lines.length); j += 1) {
+      acc += compactLabel(lines[j]);
+      if (acc === t) return j + 1;
+      if (!t.startsWith(acc)) break;
+    }
+  }
+  return -1;
+}
+
+/**
+ * Semestre de ingresso a partir da data de ingresso do cabeçalho do e-ORBIT.
+ * O rótulo vem fatiado na extração nativa ("D"+"A"+"T"+"A"+"INGRESSO:") e o
+ * valor pode vir fatiado também ("JULH"+"O de 2025"): tenta o rótulo
+ * recomposto com junções crescentes do valor, e a forma de linha única
+ * ("DATA [DE] INGRESSO: JULHO de 2025"). '' se nada legível.
+ */
+function eorbitAdmissionSemester(lines: string[]): string {
+  for (const target of ['DATAINGRESSO:', 'DATADEINGRESSO:']) {
+    const end = labelEndIndexWide(lines, target);
+    if (end < 0) continue;
+    for (let parts = 1; parts <= 4; parts += 1) {
+      const sem = admissionSemesterFromText(lines.slice(end, end + parts).join(''));
+      if (sem) return sem;
+    }
+  }
+  for (let i = 0; i < lines.length; i += 1) {
+    const m = lines[i].match(/data(?:\s+de)?\s+ingresso\s*:\s*(.*)$/i);
+    if (!m) continue;
+    const sem = admissionSemesterFromText(m[1] || (lines[i + 1] ?? ''));
+    if (sem) return sem;
+  }
+  return '';
+}
+
+/**
+ * Semestre de referência = semestre da data de emissão do histórico
+ * ("DATA EMISSÃO: 18/12/2026 09:35:08" → 2026/2), a fonte escolhida para
+ * fechar a contagem de semestres de vínculo na importação. '' se ilegível.
+ */
+function eorbitEmissionSemester(lines: string[]): string {
+  for (const target of ['DATAEMISSÃO:', 'DATAEMISSAO:']) {
+    const end = labelEndIndexWide(lines, target);
+    if (end < 0) continue;
+    const sem = semesterFromDateBR(lines[end] ?? '');
+    if (sem) return sem;
+  }
+  for (const line of lines) {
+    const m = line.match(/data\s+emiss[ãa]o\s*:\s*(\d{2}\/\d{2}\/\d{4})/i);
+    if (m) { const sem = semesterFromDateBR(m[1]); if (sem) return sem; }
+  }
+  return '';
 }
 
 /** Reconhece o histórico do e-ORBIT (célula por linha ou linha única). */
@@ -185,6 +377,10 @@ export function parseEorbitTranscript(lines: string[]): EorbitTranscript | null 
     enrollment: labelValue(lines, /^matr[íi]cula\s*:\s*([A-Za-z0-9.-]+)?/i),
     courseName: labelValue(lines, /^curso\s*:\s*(.*)$/i),
     entryMode: labelValue(lines, /^forma de ingresso\s*:\s*(.*)$/i),
+    // O semestre de cada disciplina deste layout é o DECLARADO na coluna
+    // ANO/SEMESTRE (não muda); ingresso/emissão alimentam só os snapshots.
+    entrySemester: eorbitAdmissionSemester(lines),
+    referenceSemester: eorbitEmissionSemester(lines),
     declaredTotalHours: toHours(totalRaw),
     declaredCompletedHours: toHours(completedRaw),
     entries,
@@ -204,9 +400,16 @@ export function parseEorbitTranscript(lines: string[]): EorbitTranscript | null 
  * inclusive os rótulos do cabeçalho ("MA"+"TRÍCULA:") e o rodapé, onde a
  * cursada NÃO é "CARGA HORÁRIA CURSADA:" numa linha só: o rótulo quebra em
  * fragmentos e o valor vem depois ("CAR"+"GA HORÁRIA"+"CURS"+"AD"+"A:"+"900").
- * Não há coluna de ano/semestre neste layout: o semestre das linhas fica
- * null (a fonte não o declara; a gravação aceita NULL — inventar um termo
- * letivo a partir do período ou do ingresso corromperia o dado).
+ * Não há coluna de ano/semestre neste layout. Por determinação do usuário
+ * (2026-12-18), o semestre de cada disciplina cursada NA UNITOP é DERIVADO
+ * do período + ingresso: semestre de ingresso (da DATA DE INGRESSO do
+ * cabeçalho, "JULHO de 2025" → 2025/2) + (período − 1) semestres. É
+ * proveniência distinta do semestre DECLARADO do layout simples (hist):
+ * aqui é estimativa nominal de progressão, documentada em
+ * TranscriptEntryInput.semester. Disciplinas AC/EQ (aproveitamento/origem
+ * externa) NÃO recebem semestre derivado — foram cursadas na instituição
+ * de origem, em semestre desconhecido — e ficam null; sem data de ingresso
+ * legível, todas ficam null (nada é chutado).
  * FALTAS é lida na âncora da linha e persistida (coluna absences das
  * disciplinas do histórico): insumo de frequência para o Raio X. Nas
  * linhas AC a coluna vem vazia na fonte e as faltas ficam null.
@@ -226,8 +429,10 @@ function detailedEntry(
   period: string, name: string, code: string, hours: string,
   media: string, situation: string, rawLine: string, absences: number | null,
 ): TranscriptEntryInput {
-  // Semestre null (layout sem ano/semestre por disciplina); o restante reusa
-  // o mapeamento de siglas do e-ORBIT (TR = Trancado → OU, CR → CU etc.).
+  // Nasce com semestre null (o layout não declara ano/semestre por
+  // disciplina); a derivação período + ingresso é aplicada ao final de
+  // parseEorbitDetailedTranscript, quando o ingresso já foi lido. O restante
+  // reusa o mapeamento de siglas do e-ORBIT (TR = Trancado → OU, CR → CU etc.).
   return eorbitEntry(period, null, name, code, hours, media, situation, rawLine, absences);
 }
 
@@ -372,11 +577,26 @@ export function parseEorbitDetailedTranscript(lines: string[]): EorbitTranscript
       }
     }
   }
+  const entrySemester = eorbitAdmissionSemester(lines);
+  const referenceSemester = eorbitEmissionSemester(lines);
+  // Derivação do semestre (determinação do usuário, 2026-12-18): disciplina
+  // de período p cursada NA UNITOP → ingresso + (p − 1) semestres. AC/EQ são
+  // origem externa (semestre desconhecido) e permanecem null; sem ingresso
+  // legível, todas permanecem null. A situação usada é a GRAVADA (mapeada):
+  // AD/AF/RF/RN/CU/OU/DP derivam — inclusive trancado (TR→OU), cancelado
+  // (CA→OU) e prova final (PF→OU), que são vínculos com a UNITOP.
+  const derivedEntries = allEntries.map(e => ({
+    ...e,
+    semester: entrySemester && e.situation !== 'AC' && e.situation !== 'EQ'
+      ? addSemesters(entrySemester, e.period - 1)
+      : e.semester,
+  }));
   return {
     studentName, enrollment, courseName, entryMode,
+    entrySemester, referenceSemester,
     declaredTotalHours: toHours(totalRaw),
     declaredCompletedHours: toHours(completedRaw),
-    entries: allEntries,
+    entries: derivedEntries,
   };
 }
 
@@ -392,7 +612,8 @@ export function parseTranscriptText(text: string): ParsedTranscript {
   let studentName = grab(/(?:aluno|acad[êe]mico|nome)\s*:\s*(.+)/i);
   let enrollment = grab(/(?:matr[íi]cula|registro acad[êe]mico|ra)\s*:\s*([A-Za-z0-9.-]+)/i);
   let courseName = grab(/curso\s*:\s*(.+)/i);
-  const entrySemester = grab(/ingresso\s*:\s*(\d{4}\/[12])/i);
+  let entrySemester = grab(/ingresso\s*:\s*(\d{4}\/[12])/i);
+  let referenceSemester = '';
   let entryMode = grab(/(?:forma|modo) de ingresso\s*:\s*(.+)/i);
   const declaredRaw = grab(/(?:ch|carga hor[áa]ria) (?:cursada|integralizada|conclu[íi]da)\s*:\s*([\d.]+)/i);
   let declaredCompletedHours: number | null = declaredRaw ? Number(declaredRaw.replace(/\./g,'')) : null;
@@ -415,6 +636,10 @@ export function parseTranscriptText(text: string): ParsedTranscript {
     enrollment = parsed.enrollment || enrollment;
     courseName = parsed.courseName || courseName;
     entryMode = parsed.entryMode || entryMode;
+    // Ingresso/emissão do e-ORBIT vêm da data por extenso do cabeçalho e da
+    // data de emissão do documento (não do termo AAAA/S genérico acima).
+    if (parsed.entrySemester) entrySemester = parsed.entrySemester;
+    if (parsed.referenceSemester) referenceSemester = parsed.referenceSemester;
     declaredTotalHours = parsed.declaredTotalHours ?? declaredTotalHours;
     declaredCompletedHours = parsed.declaredCompletedHours ?? declaredCompletedHours;
   };
@@ -430,6 +655,9 @@ export function parseTranscriptText(text: string): ParsedTranscript {
   if (!entries.length) warnings.push('Nenhuma disciplina reconhecida: confira se o PDF tem texto nativo no formato esperado.');
   if (!studentName) warnings.push('Nome do aluno não localizado no PDF: informe na confirmação.');
   if (!enrollment) warnings.push('Matrícula não localizada no PDF: informe na confirmação.');
+  if (entries.length && !entrySemester && entries.some(e => e.semester === null)) {
+    warnings.push('Data de ingresso não legível no histórico: o semestre das disciplinas sem termo declarado ficou em branco e os semestres de vínculo não foram calculados (nada foi inventado).');
+  }
   if (entries.length && declaredCompletedHours !== null) {
     const readSum = entries.reduce((sum, e) => sum + e.hours, 0);
     if (readSum !== declaredCompletedHours) {
@@ -437,7 +665,13 @@ export function parseTranscriptText(text: string): ParsedTranscript {
     }
   }
   const stats = computeStudentStats(entries);
+  // Semestres de vínculo: do ingresso até a referência (data de emissão do
+  // histórico), contando o ingresso como 1º. Tempo corrido, sem desconto de
+  // trancamentos (a fonte não traz o histórico de vínculos por semestre).
+  const enrollmentSemesters = entrySemester && referenceSemester
+    ? countSemestersInclusive(entrySemester, referenceSemester) : null;
   return { studentName, enrollment, courseName, entrySemester, entryMode,
+    referenceSemester, enrollmentSemesters,
     declaredCompletedHours, declaredTotalHours, entries, warnings,
     overallAverage: stats.overallAverage, failureCount: stats.failureCount };
 }
