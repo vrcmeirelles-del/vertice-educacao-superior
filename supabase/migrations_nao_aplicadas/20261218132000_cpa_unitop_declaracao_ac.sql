@@ -138,4 +138,19 @@ language sql security definer set search_path='' as $$
 $$;
 revoke all on function public.vertice_cpa_unitop_ac_dispatch_finish(uuid,uuid,uuid,text) from public,anon,authenticated;
 grant execute on function public.vertice_cpa_unitop_ac_dispatch_finish(uuid,uuid,uuid,text) to service_role;
+-- Reconciliação retroativa sem inventar endereço ou data da resposta: completed_at é o instante de reconhecimento do direito.
+create function public.vertice_cpa_unitop_ac_reconcile() returns integer
+language plpgsql security definer set search_path='' as $$
+declare n integer;
+begin
+ if not public.vertice_cpa_unitop_ac_ready() then return 0; end if;
+ update vertice_private.cpa_unitop_ac_roster r set declaration_id=gen_random_uuid(),completed_at=now()
+ where r.declaration_id is null
+ and exists(select 1 from public.vertice_cpa_student_eligibility e where e.campaign_id='0f075661-4566-4292-88db-9be11fd95972' and e.participant_id=r.primary_participant and e.consumed)
+ and (r.ead_participant is null or exists(select 1 from public.vertice_cpa_student_eligibility e where e.campaign_id='acae7184-3644-461a-b42a-6f12caada147' and e.participant_id=r.ead_participant and e.consumed))
+ and (r.teaching_participant is null or exists(select 1 from public.vertice_cpa_student_eligibility e where e.campaign_id='c7d3c158-73bc-4b57-ba5f-9b087fb8dc7a' and e.participant_id=r.teaching_participant and e.consumed));
+ get diagnostics n=row_count; return n;
+end $$;
+revoke all on function public.vertice_cpa_unitop_ac_reconcile() from public,anon,authenticated;
+grant execute on function public.vertice_cpa_unitop_ac_reconcile() to service_role;
 commit;
