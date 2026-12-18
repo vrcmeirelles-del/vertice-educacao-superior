@@ -485,6 +485,135 @@ describe('aritmética de semestres letivos', () => {
   });
 });
 
+/**
+ * Fixture anonimizada do hisd que falhou em produção (matrícula real
+ * 02700552, a única das 166 do Direito 2026/2 com "0 disciplina(s)
+ * lidas"): aluna de TRANSFERÊNCIA com 6 disciplinas AD e o cabeçalho da
+ * tabela na variante com as colunas NEF e NVA sobre as notas. Nome,
+ * matrícula e CPF são fictícios; códigos, períodos, CH, notas e faltas
+ * reproduzem o documento real, célula por linha e com os fragmentos da
+ * extração nativa. A causa da falha NÃO era o layout: era a extração
+ * (ver o teste de stream logo abaixo) — sem os valores, nem o cabeçalho
+ * era localizado. Este teste trava o comportamento do parser sobre as
+ * linhas que a extração corrigida entrega.
+ */
+const EORBIT_DETAILED_TRANSFER_LINES = [
+  'HIS', 'T', 'ÓRICO ESCOLAR',
+  'MA', 'TRÍCULA:', '00000005',
+  'ALUNO:', 'ALUNA EXEMPLO DOS S', 'ANT', 'OS',
+  'CPF:', '000.000.000-00',
+  'FORMA', 'INGRESSO:', 'TRANSFERêNCIA',
+  'D', 'A', 'T', 'A', 'INGRESSO:', 'SETEMBR', 'O de 2026',
+  'CURSO:', 'DIREIT', 'O',
+  'TIPO', 'CURSO:', 'B', 'A', 'CHARELADO',
+  'MOD', 'ALID', 'ADE:', 'PRESENCIAL',
+  'CAR', 'GA HORÁRIA:', '3780',
+  'PERÍODO', 'CÓDIGO', 'DISCIPLINA', 'TIPO', 'CRÉDIT', 'OS', 'C.H.',
+  '1º', 'NV', 'A', '2º', 'NV', 'A', 'NEF', 'MÉDIA', 'F', 'AL', 'T', 'AS', 'SITU', 'AÇÃ', 'O',
+  '4º', 'D16', 'DIREIT', 'O CIVIL III (CONTRA', 'T', 'OS)', 'Reg', '18', '60', '8.7', '9.0', '-', '8.9', '0', 'AD',
+  '5º', 'D24', 'DIREIT', 'O D', 'A INTEGRA', 'çãO', 'Reg', '18', '60', '8.6', '8.5', '-', '8.6', '3', 'AD',
+  '6º', 'D31', 'DIREIT', 'O PR', 'OCESSU', 'AL CIVIL III (MEIOS DE IMPUGNA', 'çãO D', 'AS DECISõES JUDICIAIS E', 'PR', 'OCEDIMENT', 'OS ESPECIAIS)', 'Reg', '18', '60', '6.5', '7.5', '-', '7.0', '0', 'AD',
+  '6º', 'D35', 'PRáTICA JURíDICA - SIMULAD', 'A I (CíVEL)', 'Reg', '18', '60', '7.7', '10.0', '-', '8.8', '3', 'AD',
+  '8º', 'D45', 'DIREIT', 'O TRIBUT', 'áRIO I', 'Reg', '18', '60', '7.8', '8.5', '-', '8.2', '0', 'AD',
+  '8º', 'D47', 'PRáTICA JURíDICA – REAL I', 'Reg', '27', '90', '8.5', '10.0', '-', '9.3', '0', 'AD',
+  'CAR', 'GA HORÁRIA', 'CURS', 'AD', 'A:', '390',
+  'D', 'A', 'T', 'A', 'EMISS', 'Ã', 'O:', '18/12/2026 10:11:31',
+  'SITU', 'AÇÃ', 'O DO', 'A', 'CADÊMICO:', 'MA', 'TRICULADO',
+];
+
+describe('hisd de transferência com cabeçalho NEF/NVA (caso 02700552)', () => {
+  it('lê cabeçalho e as 6 disciplinas com a MÉDIA da 4ª coluna de notas', () => {
+    const p = parseTranscriptText(EORBIT_DETAILED_TRANSFER_LINES.join('\n'));
+    expect(p.studentName).toBe('ALUNA EXEMPLO DOS SANTOS');
+    expect(p.enrollment).toBe('00000005');
+    expect(p.courseName).toBe('DIREITO');
+    expect(p.entryMode).toBe('TRANSFERêNCIA');
+    expect(p.declaredTotalHours).toBe(3780);
+    expect(p.declaredCompletedHours).toBe(390);
+    // Ingresso SETEMBRO de 2026 → 2026/2; emissão 18/12/2026 → 2026/2:
+    // 1 semestre de vínculo.
+    expect(p.entrySemester).toBe('2026/2');
+    expect(p.enrollmentSemesters).toBe(1);
+    expect(p.entries).toHaveLength(6);
+    const byCode = Object.fromEntries(p.entries.map(e => [e.code, e]));
+    // código: [período, CH, MÉDIA, faltas] — as parciais (1º/2º NVA) e o
+    // NEF ("-") vêm antes da MÉDIA e não são a nota gravada.
+    expect(byCode.D16).toMatchObject({ period: 4, hours: 60, grade: 8.9, absences: 0, situation: 'AD' });
+    expect(byCode.D24).toMatchObject({ period: 5, hours: 60, grade: 8.6, absences: 3, situation: 'AD' });
+    expect(byCode.D31).toMatchObject({ period: 6, hours: 60, grade: 7, absences: 0, situation: 'AD' });
+    expect(byCode.D35).toMatchObject({ period: 6, hours: 60, grade: 8.8, absences: 3, situation: 'AD' });
+    expect(byCode.D45).toMatchObject({ period: 8, hours: 60, grade: 8.2, absences: 0, situation: 'AD' });
+    expect(byCode.D47).toMatchObject({ period: 8, hours: 90, grade: 9.3, absences: 0, situation: 'AD' });
+    expect(byCode.D16.name).toBe('DIREITO CIVIL III (CONTRATOS)');
+    expect(byCode.D31.name).toContain('DIREITO PROCESSUAL CIVIL III');
+    // Soma lida (390h) = CH cursada declarada: nenhum aviso.
+    expect(p.entries.reduce((s, e) => s + e.hours, 0)).toBe(390);
+    expect(p.warnings).toEqual([]);
+    // Média global pela fórmula do snapshot: média aritmética das MÉDIA
+    // (8,9 + 8,6 + 7,0 + 8,8 + 8,2 + 9,3) / 6 = 50,8 / 6 ≈ 8,47.
+    expect(p.overallAverage).toBe(8.47);
+    expect(p.failureCount).toBe(0);
+    // Semestre derivado (ingresso 2026/2 + período − 1), como no PR #363:
+    // transferida em períodos avançados projeta o calendário nominal.
+    expect(byCode.D16.semester).toBe('2028/1');
+    expect(byCode.D47.semester).toBe('2030/1');
+  });
+});
+
+describe('extração de PDF: stream fatiado pelo /Length', () => {
+  it('stream comprimido terminado em 0x0D não perde o byte final (CMap e conteúdo decodificam)', async () => {
+    // Reproduz o hist-02700552: o dado comprimido do stream do CMap
+    // /ToUnicode da fonte dos valores terminava no byte "\r" (0x0D). A
+    // busca do fim do stream por "\nendstream" casava esse "\r" com o
+    // separador e capturava o stream SEM o último byte; a descompressão
+    // falhava em silêncio, o CMap vinha vazio e TODOS os valores do
+    // documento decodificavam para "" — a extração só entregava os
+    // rótulos (outra fonte) e o parser lia 0 disciplinas, sem nome nem
+    // matrícula. A fatia correta é o /Length declarado no dicionário.
+    const enc = new TextEncoder();
+    const deflate = async (text: string) => {
+      const stream = new Blob([text]).stream().pipeThrough(new CompressionStream('deflate'));
+      return new Uint8Array(await new Response(stream).arrayBuffer());
+    };
+    // Comprime variando um comentário até o dado terminar em 0x0D, como
+    // no arquivo real (o byte final do deflate é o checksum Adler-32).
+    const deflateEndingCR = async (base: string) => {
+      for (let pad = 0; pad < 1000; pad += 1) {
+        const bytes = await deflate(base + '%'.repeat(pad));
+        if (bytes[bytes.length - 1] === 0x0d) return bytes;
+      }
+      throw new Error('fixture: nenhum padding terminou em 0x0D');
+    };
+    const cmap = [
+      '/CIDInit /ProcSet findresource begin', '12 dict begin', 'begincmap',
+      '1 begincodespacerange', '<0000> <FFFF>', 'endcodespacerange',
+      '1 beginbfrange', '<0010> <0019> <0030>', 'endbfrange', 'endcmap',
+    ].join('\n');
+    // "02700552" em CIDs: 0→0010, 2→0012, 7→0017, 5→0015.
+    const content = 'BT /F1 12 Tf <00100012001700100010001500150012> Tj ET';
+    const cmapBytes = await deflateEndingCR(cmap);
+    const contentBytes = await deflateEndingCR(content);
+    const parts: Uint8Array[] = [];
+    const pushText = (s: string) => parts.push(enc.encode(s));
+    pushText('%PDF-1.4\n');
+    pushText('1 0 obj<</Type /Catalog /Pages 2 0 R>>endobj\n');
+    pushText('2 0 obj<</Type /Page /Resources <</Font <</F1 3 0 R>>>> /Contents 6 0 R>>endobj\n');
+    pushText('3 0 obj<</Type /Font /Subtype /Type0 /BaseFont /Teste /Encoding /Identity-H /DescendantFonts [4 0 R] /ToUnicode 5 0 R>>endobj\n');
+    pushText('4 0 obj<</Type /Font /Subtype /CIDFontType2 /BaseFont /Teste>>endobj\n');
+    pushText(`5 0 obj<</Length ${cmapBytes.length}/Filter/FlateDecode>>stream\n`);
+    parts.push(cmapBytes);
+    pushText('\nendstream endobj\n');
+    pushText(`6 0 obj<</Length ${contentBytes.length}/Filter/FlateDecode>>stream\n`);
+    parts.push(contentBytes);
+    pushText('\nendstream endobj\n%%EOF');
+    const pdf = new Uint8Array(parts.reduce((s, p) => s + p.length, 0));
+    let off = 0;
+    for (const p of parts) { pdf.set(p, off); off += p.length; }
+    const text = await extractPdfText(pdf.buffer as ArrayBuffer);
+    expect(text).toContain('02700552');
+  });
+});
+
 describe('controle de jubilamento (tempo de integralização)', () => {
   it('duração regular é o maior período da matriz; limite = regular + 50%', () => {
     expect(regularDurationSemesters([{ period: 1 }, { period: 10 }, { period: 5 }])).toBe(10);

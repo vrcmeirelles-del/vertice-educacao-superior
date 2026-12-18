@@ -676,7 +676,7 @@ export function parseTranscriptText(text: string): ParsedTranscript {
     overallAverage: stats.overallAverage, failureCount: stats.failureCount };
 }
 
-async function inflateLatin(raw: string): Promise<string> {
+async function tryInflateLatin(raw: string): Promise<string | null> {
   try {
     const data = Uint8Array.from(raw, c => c.charCodeAt(0) & 0xff);
     const ds = new DecompressionStream('deflate');
@@ -685,7 +685,12 @@ async function inflateLatin(raw: string): Promise<string> {
     let content = '';
     for (let i = 0; i < ob.length; i += 8192) content += String.fromCharCode(...ob.subarray(i, i + 8192));
     return content;
-  } catch { return raw; /* stream sem compressão */ }
+  } catch { return null; }
+}
+
+async function inflateLatin(raw: string): Promise<string> {
+  /* stream sem compressão: devolve o dado cru */
+  return (await tryInflateLatin(raw)) ?? raw;
 }
 
 function hexToUtf16(hex: string): string {
@@ -695,6 +700,49 @@ function hexToUtf16(hex: string): string {
     out += String.fromCharCode(parseInt(clean.slice(i, i + 4), 16));
   }
   return out;
+}
+
+/**
+ * Candidatas a fatia de um stream a partir do seu primeiro byte, na ordem
+ * de confiança: (1) o /Length declarado no dicionário do objeto; (2) a
+ * busca pelo delimitador "\nendstream". A ordem importa porque o
+ * delimitador rouba o último byte quando o dado comprimido termina em
+ * "\r" — o "\r" do dado + o "\n" separador casam com o delimitador, o
+ * stream perde o byte final e a descompressão falha. Foi o que truncou o
+ * CMap /ToUnicode da fonte dos valores (F8) do hist-02700552: sem o mapa,
+ * TODOS os valores do documento (matrícula, nome, datas e a tabela
+ * inteira de disciplinas) decodificavam para vazio e a extração só
+ * entregava os rótulos, em outra fonte — 0 disciplinas e cabeçalho não
+ * localizado, em cascata. A fatia pelo /Length vem primeiro, mas não é
+ * cega: há geradores que declaram /Length errado, então quem chama usa a
+ * primeira candidata que descompacta (bestStreamContent); se nenhuma
+ * descompacta, vale a última (stream sem compressão, dado cru).
+ */
+function streamCandidates(latin: string, start: number, dictText: string): { raw: string; end: number }[] {
+  const out: { raw: string; end: number }[] = [];
+  const len = Number(dictText.match(/\/Length\s+(\d+)/)?.[1]);
+  if (Number.isFinite(len) && len > 0) out.push({ raw: latin.slice(start, start + len), end: start + len });
+  const endMark = latin.indexOf('\nendstream', start);
+  if (endMark >= 0 && (out.length === 0 || endMark !== out[0].end)) {
+    out.push({ raw: latin.slice(start, endMark), end: endMark });
+  }
+  return out;
+}
+
+/** Conteúdo do stream: a primeira fatia candidata que descompacta; se
+ * nenhuma descompacta, o dado cru da última candidata (stream sem
+ * compressão). null quando não há candidata (stream não localizado). */
+async function bestStreamContent(
+  latin: string, start: number, dictText: string,
+): Promise<{ content: string; end: number } | null> {
+  const candidates = streamCandidates(latin, start, dictText);
+  if (!candidates.length) return null;
+  for (const c of candidates) {
+    const inflated = await tryInflateLatin(c.raw);
+    if (inflated !== null) return { content: inflated, end: c.end };
+  }
+  const last = candidates[candidates.length - 1];
+  return { content: last.raw, end: last.end };
 }
 
 /** Mapa CID → Unicode de um CMap /ToUnicode (bfchar e bfrange). */
@@ -736,9 +784,11 @@ async function fontCidMaps(latin: string): Promise<Map<string, Map<number, strin
   const result = new Map<string, Map<number, string>>();
   const cmapByObj = new Map<number, Map<number, string>>();
   const streamOf = async (objNum: number): Promise<string | null> => {
-    const re = new RegExp(`\\b${objNum}\\s+0\\s+obj\\b[\\s\\S]*?stream\\r?\\n([\\s\\S]*?)\\r?\\nendstream`);
-    const m = latin.match(re);
-    return m ? inflateLatin(m[1]) : null;
+    const re = new RegExp(`\\b${objNum}\\s+0\\s+obj\\b[\\s\\S]*?stream\\r?\\n`);
+    const head = re.exec(latin);
+    if (!head) return null;
+    const best = await bestStreamContent(latin, head.index + head[0].length, head[0]);
+    return best?.content ?? null;
   };
   const fontToUnicode = new Map<number, number>();
   const dictRe = /(\d+)\s+0\s+obj\s*<<([\s\S]{0,800}?)>>/g;
@@ -785,12 +835,21 @@ export async function extractPdfText(buffer: ArrayBuffer): Promise<string> {
   const cidMaps = await fontCidMaps(latin);
   const singleCidMap = cidMaps.size === 1 ? [...cidMaps.values()][0] : null;
   const chunks: string[] = [];
-  const streamRe = /stream\r?\n([\s\S]*?)\r?\nendstream/g;
+  const streamRe = /stream\r?\n/g;
   let m: RegExpExecArray | null;
   const unescape = (s:string)=>s.replace(/\\([nrt()\\])/g,(_,c)=>({n:'\n',r:'',t:' ', '(': '(',')':')','\\':'\\'} as Record<string,string>)[c])
     .replace(/\\(\d{1,3})/g,(_,o)=>String.fromCharCode(parseInt(o,8)));
   while ((m = streamRe.exec(latin)) !== null) {
-    const content = await inflateLatin(m[1]);
+    if (latin.slice(m.index - 3, m.index) === 'end') continue; // o "stream" de "endstream" não abre stream
+    const start = m.index + m[0].length;
+    // O dicionário deste objeto é o trecho desde o "endobj" anterior até a
+    // palavra "stream": é dele que sai o /Length que fatia o stream.
+    const before = latin.slice(Math.max(0, m.index - 1024), m.index);
+    const prevEnd = before.lastIndexOf('endobj');
+    const best = await bestStreamContent(latin, start, prevEnd >= 0 ? before.slice(prevEnd + 6) : before);
+    if (best === null) break;
+    streamRe.lastIndex = best.end;
+    const content = best.content;
     if (!/(Tj|TJ|BT)/.test(content)) continue;
     if (/beginbfchar|beginbfrange/.test(content)) continue; // CMap não é conteúdo
     const textRe = /\/([A-Za-z0-9]+)\s+[\d.]+\s+Tf|\((?:\\.|[^\\()])*\)\s*(?:Tj|TJ|')|\[(?:[^\]])*\]\s*TJ|<([0-9A-Fa-f\s]+)>\s*(?:Tj|')|BT|ET|T\*|Td|TD/g;
