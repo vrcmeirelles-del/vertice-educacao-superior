@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { computeTrajectory, extractPdfText, matchEntries, parseEorbitTranscript, parseTranscriptText } from '@/lib/historicos-aluno';
+import { computeTrajectory, extractPdfText, matchEntries, parseEorbitDetailedTranscript, parseEorbitTranscript, parseTranscriptText } from '@/lib/historicos-aluno';
 import { parseEorbitMatrixText } from '@/lib/eorbit-matriz';
 import type { MatrixComponentInput } from '@/lib/matrizes-integralizacao';
 
@@ -157,6 +157,10 @@ describe('histórico do e-ORBIT', () => {
     expect(parsed?.entries[1]).toMatchObject({ situation: 'OU', sourceSituation: 'TR' });
   });
 
+  it('o layout simples (hist) não é capturado pelo parser detalhado (hisd)', () => {
+    expect(parseEorbitDetailedTranscript(EORBIT_CELL_LINES)).toBeNull();
+  });
+
   it('casa com a matriz oficial do e-ORBIT por código exato; total divergente fica visível', () => {
     const grid = parseEorbitMatrixText([
       'GRADE CURRICULAR VERSÃO 02 DO CURSO DE DIREITO',
@@ -170,5 +174,85 @@ describe('histórico do e-ORBIT', () => {
     // 3.780h declaradas no histórico × 3.690h da matriz oficial: a divergência
     // é exibida na pré-visualização (componente), nunca corrigida no parser.
     expect(p.declaredTotalHours).toBe(3780);
+  });
+});
+
+/**
+ * Fixture anonimizada do Histórico Escolar DETALHADO do e-ORBIT (hisd):
+ * uma célula por linha, com rótulos e nomes fatiados em fragmentos que se
+ * completam sem espaço, como a extração nativa da impressão entrega.
+ * Nome e matrícula são fictícios; códigos, CH e notas reproduzem o layout
+ * real (código antes do nome, MÉDIA como 4ª coluna de notas, AC sem FALTAS
+ * e com a sigla fatiada em "A"+"C", rodapé "CARGA HORÁRIA"+"CURSADA:" em
+ * fragmentos com o valor depois).
+ */
+const EORBIT_DETAILED_CELL_LINES = [
+  'HIS', 'T', 'ÓRICO ESCOLAR',
+  'MA', 'TRÍCULA:', '00000001',
+  'ALUNO:', 'ALUNO EXEMPLO DA SIL', 'V', 'A',
+  'CPF:', '000.000.000-00',
+  'FORMA', 'INGRESSO:', 'VES', 'TIBULAR',
+  'CURSO:', 'DIREIT', 'O',
+  'TIPO', 'CURSO:', 'BACHARELADO',
+  'MODALIDADE:', 'PRESENCIAL',
+  'CAR', 'GA HORÁRIA:', '3780',
+  'PERÍODO', 'CÓDIGO', 'DISCIPLINA', 'TIPO', 'CRÉDIT', 'OS', 'C.H.',
+  '1º', 'NV', 'A', '2º', 'NV', 'A', 'NEF', 'MÉDIA', 'F', 'AL', 'T', 'AS', 'SITU', 'AÇÃ', 'O',
+  '1º', 'D01', 'CIÊNCIA POLÍTICA E TEORIA GERAL DO ES', 'T', 'ADO', 'Reg', '18', '60', '7.4', '8.8', '-', '8.1', '6', 'AD',
+  '1º', 'D02', 'FUND', 'AMENT', 'OS DA FILOSOFIA', 'Reg', '18', '60', '-', '-', '-', '7.5', 'A', 'C',
+  '2º', 'D06', 'DIREITO CIVIL I (PARTE GERAL)', 'Reg', '18', '60', '-', '-', '-', '-', '0', 'TR',
+  'CAR', 'GA HORÁRIA', 'CURS', 'AD', 'A:', '180',
+  'SITU', 'AÇÃ', 'O DO', 'ACADÊMICO:', 'MATRICULADO',
+  'LEGENDA:', 'CR - Cursando; AD - Aprovado direto; AC - Dispensado - Aproveitamento de créditos; TR - Trancado.',
+];
+
+describe('histórico DETALHADO do e-ORBIT (hisd)', () => {
+  it('lê cabeçalho fatiado e as disciplinas (código antes do nome, MÉDIA é a 4ª nota)', () => {
+    const p = parseTranscriptText(EORBIT_DETAILED_CELL_LINES.join('\n'));
+    expect(p.studentName).toBe('ALUNO EXEMPLO DA SILVA');
+    expect(p.enrollment).toBe('00000001');
+    expect(p.courseName).toBe('DIREITO');
+    expect(p.entryMode).toBe('VESTIBULAR');
+    expect(p.declaredTotalHours).toBe(3780);
+    // Rodapé fatiado: "CARGA HORÁRIA" + "CURSADA:" em fragmentos, valor depois.
+    expect(p.declaredCompletedHours).toBe(180);
+    expect(p.entries).toHaveLength(3);
+    // Parciais 7.4/8.8 e NEF "-" vêm antes: a nota gravada é a MÉDIA (8.1).
+    expect(p.entries[0]).toMatchObject({ period: 1, semester: '', code: 'D01', hours: 60, grade: 8.1, situation: 'AD' });
+    expect(p.entries[0].name).toBe('CIÊNCIA POLÍTICA E TEORIA GERAL DO ESTADO');
+    // AC: sem FALTAS na fonte e com a sigla fatiada ("A"+"C"); média 7.5.
+    expect(p.entries[1]).toMatchObject({ code: 'D02', hours: 60, grade: 7.5, situation: 'AC' });
+    // TR do e-ORBIT é Trancado: vira OU com a sigla original preservada.
+    expect(p.entries[2]).toMatchObject({ code: 'D06', grade: null, situation: 'OU', sourceSituation: 'TR' });
+    expect(p.warnings).toEqual([]);
+  });
+
+  it('lê a forma de linha única do mesmo relatório detalhado', () => {
+    const lines = [
+      'HISTÓRICO ESCOLAR DETALHADO',
+      'MATRÍCULA: 00000002 ALUNO: ALUNA EXEMPLO DE SOUZA',
+      'CURSO: DIREITO CARGA HORÁRIA: 3780',
+      'PERÍODO CÓDIGO DISCIPLINA TIPO CRÉDITOS C.H. 1º NVA 2º NVA NEF MÉDIA FALTAS SITUAÇÃO',
+      '1º D01 CIÊNCIA POLÍTICA E TEORIA GERAL DO ESTADO Reg 18 60 7.4 8.8 - 8.1 6 AD',
+      '1º DIR08 HISTÓRIA DO DIREITO Reg 9 30 - - - 7.0 AC',
+      'CARGA HORÁRIA CURSADA: 90',
+    ];
+    const p = parseTranscriptText(lines.join('\n'));
+    expect(p.enrollment).toBe('00000002');
+    expect(p.courseName).toBe('DIREITO');
+    expect(p.declaredTotalHours).toBe(3780);
+    expect(p.declaredCompletedHours).toBe(90);
+    expect(p.entries).toHaveLength(2);
+    expect(p.entries[0]).toMatchObject({ code: 'D01', hours: 60, grade: 8.1, situation: 'AD' });
+    expect(p.entries[1]).toMatchObject({ code: 'DIR08', hours: 30, grade: 7, situation: 'AC' });
+  });
+
+  it('casa as disciplinas do hisd com a matriz por código exato', () => {
+    const components = [comp('D01', 'Ciência Política e Teoria Geral do Estado', 60),
+      comp('D02', 'Fundamentos da Filosofia', 60), comp('D06', 'Direito Civil I (Parte Geral)', 60, 2)];
+    const p = parseTranscriptText(EORBIT_DETAILED_CELL_LINES.join('\n'));
+    const matches = matchEntries(p.entries, components);
+    expect(matches.map(m => m.status)).toEqual(['automatico', 'automatico', 'automatico']);
+    expect(matches.every(m => m.rule === 'codigo_exato')).toBe(true);
   });
 });

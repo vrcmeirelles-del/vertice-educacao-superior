@@ -146,6 +146,190 @@ export function parseEorbitTranscript(lines: string[]): EorbitTranscript | null 
   };
 }
 
+/**
+ * Layout DETALHADO do e-ORBIT (hisd — Histórico Escolar Detalhado, o relatório
+ * gerado em lote por matrícula): a tabela é outra — PERÍODO | CÓDIGO |
+ * DISCIPLINA | TIPO | CRÉDITOS | C.H. | 1º NVA | 2º NVA | NEF | MÉDIA |
+ * FALTAS | SITUAÇÃO. O código vem ANTES do nome, a CH é a coluna "C.H." e a
+ * nota que vale é a coluna MÉDIA (a 4ª coluna de notas; as parciais 1º/2º NVA
+ * e o NEF vêm antes e podem ser "-"). Em linhas AC (aproveitamento) a coluna
+ * FALTAS vem vazia — e a MÉDIA também pode ser "-".
+ * Na extração nativa (impressão Skia) cada célula é uma linha e os textos
+ * longos quebram em fragmentos que se completam sem espaço ("DIREIT"+"O"),
+ * inclusive os rótulos do cabeçalho ("MA"+"TRÍCULA:") e o rodapé, onde a
+ * cursada NÃO é "CARGA HORÁRIA CURSADA:" numa linha só: o rótulo quebra em
+ * fragmentos e o valor vem depois ("CAR"+"GA HORÁRIA"+"CURS"+"AD"+"A:"+"900").
+ * Não há coluna de ano/semestre neste layout: o semestre das linhas fica ''.
+ * FALTAS é lida na âncora da linha, mas não é persistida (sem campo no
+ * registro — exigiria migração, fora deste escopo).
+ */
+const DETAILED_PERIOD_RE = /^(\d{1,2})\s*[ºo°]$/;
+const DETAILED_CODE_RE = /^([A-Za-z]{1,4}\d{1,4}[A-Za-z]?)$/;
+const DETAILED_INT_RE = /^\d{1,4}$/;
+const DETAILED_GRADE_RE = /^(\d{1,2}(?:[.,]\d{1,2})?|-)$/;
+const DETAILED_SITUATION_RE = new RegExp(`^(${EORBIT_SITUATIONS})$`, 'i');
+const DETAILED_TYPE_RE = /^[A-Za-zÀ-Ú]{2,6}$/;
+const DETAILED_LINE_RE = new RegExp(
+  `^(\\d{1,2})\\s*[ºo°]\\s+([A-Za-z]{1,4}\\d{1,4}[A-Za-z]?)\\s+(.+?)\\s+([A-Za-z]{2,6})\\s+(\\d{1,3})\\s+(\\d{1,4})\\s+` +
+  `(\\d{1,2}(?:[.,]\\d{1,2})?|-)\\s+(\\d{1,2}(?:[.,]\\d{1,2})?|-)\\s+(\\d{1,2}(?:[.,]\\d{1,2})?|-)\\s+(\\d{1,2}(?:[.,]\\d{1,2})?|-)\\s+` +
+  `(?:(\\d{1,3})\\s+)?(${EORBIT_SITUATIONS})\\s*$`, 'i');
+
+function detailedEntry(
+  period: string, name: string, code: string, hours: string,
+  media: string, situation: string, rawLine: string,
+): TranscriptEntryInput {
+  // Semestre '' (layout sem ano/semestre); o restante reusa o mapeamento de
+  // siglas do e-ORBIT (TR = Trancado → OU, CR → CU etc.).
+  return eorbitEntry(period, '', name, code, hours, media, situation, rawLine);
+}
+
+/** Linhas de disciplina na forma de linha única (texto montado da impressão). */
+function detailedEntriesFromLines(lines: string[]): TranscriptEntryInput[] {
+  const entries: TranscriptEntryInput[] = [];
+  for (const line of lines) {
+    const m = line.match(DETAILED_LINE_RE);
+    if (!m) continue;
+    // Grupos: 1 período, 2 código, 3 nome, 4 tipo, 5 créditos, 6 CH,
+    // 7–10 notas (a 10ª é a MÉDIA), 11 faltas (opcional), 12 situação.
+    entries.push(detailedEntry(m[1], m[3], m[2], m[6], m[10], m[12], line));
+  }
+  return entries;
+}
+
+/**
+ * Forma célula-por-linha: período, código, fragmentos do nome e a âncora da
+ * cauda — tipo, créditos, C.H., 4 notas, faltas (opcional) e situação. A
+ * âncora completa é específica o bastante para não casar com texto comum.
+ */
+function detailedEntriesFromFragments(lines: string[]): TranscriptEntryInput[] {
+  const entries: TranscriptEntryInput[] = [];
+  let i = 0;
+  while (i < lines.length) {
+    const p = lines[i].match(DETAILED_PERIOD_RE);
+    const c = p ? (lines[i + 1] ?? '').match(DETAILED_CODE_RE) : null;
+    if (!p || !c) { i += 1; continue; }
+    let end = -1; let media = ''; let situation = ''; let hours = ''; let nameEnd = -1;
+    for (let k = i + 3; k <= i + 16 && k + 6 < lines.length; k += 1) {
+      const tipo = lines[k];
+      if (!DETAILED_TYPE_RE.test(tipo) || DETAILED_SITUATION_RE.test(tipo)) continue;
+      if (!DETAILED_INT_RE.test(lines[k + 1] ?? '') || !DETAILED_INT_RE.test(lines[k + 2] ?? '')) continue;
+      if (![3, 4, 5, 6].every(off => DETAILED_GRADE_RE.test(lines[k + off] ?? ''))) continue;
+      const after = lines[k + 7] ?? '';
+      // A sigla da situação pode vir fatiada em duas letras ("A"+"C").
+      const splitSit = (a: string, b: string) => (/^[A-Za-z]$/.test(a) && /^[A-Za-z]$/.test(b) && DETAILED_SITUATION_RE.test(a + b) ? a + b : '');
+      if (DETAILED_SITUATION_RE.test(after)) { // AC: FALTAS vazia na fonte.
+        situation = after; end = k + 8;
+      } else if (DETAILED_INT_RE.test(after) && DETAILED_SITUATION_RE.test(lines[k + 8] ?? '')) {
+        situation = lines[k + 8]; end = k + 9;
+      } else if (splitSit(after, lines[k + 8] ?? '')) {
+        situation = splitSit(after, lines[k + 8] ?? ''); end = k + 9;
+      } else if (DETAILED_INT_RE.test(after) && splitSit(lines[k + 8] ?? '', lines[k + 9] ?? '')) {
+        situation = splitSit(lines[k + 8] ?? '', lines[k + 9] ?? ''); end = k + 10;
+      } else continue;
+      hours = lines[k + 2]; media = lines[k + 6]; nameEnd = k;
+      break;
+    }
+    if (end < 0 || nameEnd < 0) { i += 1; continue; }
+    const name = lines.slice(i + 2, nameEnd).join('').replace(/\s+/g, ' ').trim();
+    if (!name) { i += 1; continue; }
+    entries.push(detailedEntry(p[1], name, c[1], hours, media, situation, lines.slice(i, end).join(' ')));
+    i = end;
+  }
+  return entries;
+}
+
+const compactLabel = (s: string) => s.replace(/\s+/g, '').toUpperCase();
+
+/** Índice logo após um rótulo que pode vir fatiado em fragmentos ("MA"+"TRÍCULA:"). */
+function labelEndIndex(lines: string[], target: string, from = 0): number {
+  const t = compactLabel(target);
+  for (let i = from; i < lines.length; i += 1) {
+    let acc = '';
+    for (let j = i; j < Math.min(i + 5, lines.length); j += 1) {
+      acc += compactLabel(lines[j]);
+      if (acc === t) return j + 1;
+      if (!t.startsWith(acc)) break;
+    }
+  }
+  return -1;
+}
+
+const DETAILED_LABEL_LIKE_RE = /[:：]\s*$|^(data|cpf|sexo|rg|curso:|tipo|modalidade|habilita|enade|forma|ingresso:|situa)/i;
+
+/** Valor de um rótulo fatiado: fragmentos seguintes até o próximo rótulo. */
+function collectFragmentValue(lines: string[], start: number, maxParts = 8, stopRe?: RegExp): string {
+  const parts: string[] = [];
+  for (let i = start; i < lines.length && parts.length < maxParts; i += 1) {
+    if (parts.length && (DETAILED_LABEL_LIKE_RE.test(lines[i]) || (stopRe?.test(lines[i]) ?? false))) break;
+    parts.push(lines[i]);
+  }
+  return parts.join('').replace(/\s+/g, ' ').trim();
+}
+
+const DETAILED_ENTRY_MODES = ['VESTIBULAR', 'TRANSFERÊNCIA', 'TRANSFERENCIA', 'REINGRESSO', 'ENEM', 'PORTADOR DE DIPLOMA', 'MOBILIDADE ACADÊMICA'];
+
+/** Reconhece o Histórico Escolar DETALHADO do e-ORBIT (hisd). */
+export function parseEorbitDetailedTranscript(lines: string[]): EorbitTranscript | null {
+  const entries = detailedEntriesFromFragments(lines);
+  const allEntries = entries.length ? entries : detailedEntriesFromLines(lines);
+  if (!allEntries.length) return null;
+  const grabNum = (re: RegExp) => { for (const l of lines) { const m = l.match(re); if (m) return m[1]; } return ''; };
+  const toHours = (v: string) => { const n = Number(v.replace(/\./g, '')); return v && Number.isFinite(n) ? n : null; };
+  const numericAt = (idx: number) => (idx >= 0 && idx < lines.length && /^[\d.]+$/.test(lines[idx]) ? lines[idx] : '');
+
+  let enrollment = '';
+  const enrollEnd = labelEndIndex(lines, 'MATRÍCULA:');
+  if (enrollEnd >= 0 && /^[A-Za-z0-9][A-Za-z0-9.-]{2,}$/.test(lines[enrollEnd] ?? '')) enrollment = lines[enrollEnd];
+  if (!enrollment) enrollment = grabNum(/matr[íi]cula\s*:\s*([A-Za-z0-9.-]+)/i);
+
+  let studentName = '';
+  const alunoEnd = labelEndIndex(lines, 'ALUNO:');
+  if (alunoEnd >= 0) studentName = collectFragmentValue(lines, alunoEnd);
+  if (!studentName) studentName = labelValue(lines, /^aluno\s*:\s*(.*)$/i);
+
+  let courseName = '';
+  const cursoEnd = labelEndIndex(lines, 'CURSO:');
+  if (cursoEnd >= 0) courseName = collectFragmentValue(lines, cursoEnd, 4, /^car/i);
+  if (!courseName) courseName = labelValue(lines, /^curso\s*:\s*(.*)$/i);
+
+  // "FORMA" + "INGRESSO:" (o "DE" some na renderização): o rótulo é o
+  // INGRESSO: precedido de FORMA; o valor fatiado para no modo conhecido.
+  let entryMode = '';
+  for (let i = 1; i < lines.length; i += 1) {
+    if (!/^ingresso\s*:$/i.test(lines[i]) || !/forma/i.test(lines[i - 1])) continue;
+    const parts: string[] = [];
+    for (let j = i + 1; j < lines.length && parts.length < 6; j += 1) {
+      if (parts.length && DETAILED_LABEL_LIKE_RE.test(lines[j])) break;
+      parts.push(lines[j]);
+      if (DETAILED_ENTRY_MODES.includes(parts.join('').replace(/\s+/g, ' ').trim().toUpperCase())) break;
+    }
+    entryMode = parts.join('').replace(/\s+/g, ' ').trim();
+    break;
+  }
+  if (!entryMode) entryMode = labelValue(lines, /^forma de ingresso\s*:\s*(.*)$/i);
+
+  const totalRaw = grabNum(/carga hor[áa]ria\s*:\s*([\d.]+)/i)
+    || numericAt(labelEndIndex(lines, 'CARGA HORÁRIA:'));
+  let completedRaw = grabNum(/carga hor[áa]ria cursada\s*:\s*([\d.]+)/i)
+    || numericAt(labelEndIndex(lines, 'CARGA HORÁRIA CURSADA:'));
+  if (!completedRaw) {
+    // Forma montada (layout): "CURSADA:" numa linha e o valor solto nas linhas acima.
+    for (let i = 0; i < lines.length && !completedRaw; i += 1) {
+      if (!/cursada\s*:/i.test(lines[i])) continue;
+      for (let j = i - 1; j >= Math.max(0, i - 2) && !completedRaw; j -= 1) {
+        const tok = (lines[j] ?? '').split(/\s+/).find(t => /^\d{2,5}$/.test(t));
+        if (tok) completedRaw = tok;
+      }
+    }
+  }
+  return {
+    studentName, enrollment, courseName, entryMode,
+    declaredTotalHours: toHours(totalRaw),
+    declaredCompletedHours: toHours(completedRaw),
+    entries: allEntries,
+  };
+}
+
 /** Corta rótulos seguintes colados na mesma linha ("FULANO DATA NASCIMENTO: ..."). */
 function cutTrailingLabels(value: string, labels: RegExp): string {
   return value.replace(labels, '').trim();
@@ -172,17 +356,24 @@ export function parseTranscriptText(text: string): ParsedTranscript {
       hours:Number(m[5]), grade:m[6]==='-'?null:Number(m[6].replace(',','.')),
       situation:m[7].toUpperCase() as SituationCode, rawLine:line });
   }
-  // Layout do e-ORBIT: células por linha e código depois do nome — o parser
-  // genérico não o reconhece; quando ele aparece, ele prevalece.
-  const eorbit = parseEorbitTranscript(lines);
-  if (eorbit && eorbit.entries.length) {
-    entries = eorbit.entries;
-    studentName = eorbit.studentName || studentName;
-    enrollment = eorbit.enrollment || enrollment;
-    courseName = eorbit.courseName || courseName;
-    entryMode = eorbit.entryMode || entryMode;
-    declaredTotalHours = eorbit.declaredTotalHours ?? declaredTotalHours;
-    declaredCompletedHours = eorbit.declaredCompletedHours ?? declaredCompletedHours;
+  // Layouts do e-ORBIT: células por linha que o parser genérico não reconhece;
+  // quando um deles aparece, ele prevalece. O DETALHADO (hisd, código antes do
+  // nome) é o mais específico e é tentado primeiro; o simples (hist) segue.
+  const applyEorbit = (parsed: EorbitTranscript) => {
+    entries = parsed.entries;
+    studentName = parsed.studentName || studentName;
+    enrollment = parsed.enrollment || enrollment;
+    courseName = parsed.courseName || courseName;
+    entryMode = parsed.entryMode || entryMode;
+    declaredTotalHours = parsed.declaredTotalHours ?? declaredTotalHours;
+    declaredCompletedHours = parsed.declaredCompletedHours ?? declaredCompletedHours;
+  };
+  const detailed = parseEorbitDetailedTranscript(lines);
+  if (detailed && detailed.entries.length) {
+    applyEorbit(detailed);
+  } else {
+    const eorbit = parseEorbitTranscript(lines);
+    if (eorbit && eorbit.entries.length) applyEorbit(eorbit);
   }
   studentName = cutTrailingLabels(studentName, /\s+(data nascimento|cpf|sexo|carteira de identidade)\b.*$/i);
   courseName = cutTrailingLabels(courseName, /\s+(habilita[çc][ãa]o|tipo|modalidade|carga hor[áa]ria)\b.*$/i);
