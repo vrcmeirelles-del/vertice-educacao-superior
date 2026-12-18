@@ -10,10 +10,14 @@ export type SituationCode = 'AD'|'AF'|'RF'|'RN'|'AC'|'EQ'|'TR'|'DP'|'CU'|'OU';
 export interface TranscriptEntryInput {
   period: number; semester: string; code: string; name: string;
   hours: number; grade: number | null; situation: SituationCode; rawLine: string;
+  /** Sigla original da fonte quando difere da gravada (ex.: layout do e-ORBIT). */
+  sourceSituation?: string;
 }
 export interface ParsedTranscript {
   studentName: string; enrollment: string; courseName: string;
   entrySemester: string; entryMode: string; declaredCompletedHours: number | null;
+  /** CH total do curso declarada na fonte (ex.: "CARGA HORÁRIA: 3780" do e-ORBIT). */
+  declaredTotalHours: number | null;
   entries: TranscriptEntryInput[]; warnings: string[];
 }
 export const APPROVED_SITUATIONS: SituationCode[] = ['AD','AF','AC','EQ','TR'];
@@ -31,17 +35,136 @@ export function entryCategory(s: string): 'aprovada'|'aproveitada'|'equivalente'
 /** Linha típica: "1 2023/1 D01 Introdução ao Direito 60 8,5 AD" (ordens toleradas). */
 const ENTRY_RE = /^(\d{1,2})\s+(\d{4}\/[12])\s+([A-Za-z]{1,4}\d{1,4}[A-Za-z]?)\s+(.+?)\s+(\d{1,4})\s+(\d{1,2}(?:[.,]\d{1,2})?|-)\s+(AD|AF|RF|RN|AC|EQ|TR|DP|CU)\b/i;
 
+/**
+ * Layout do e-ORBIT (Histórico Escolar): a extração de texto nativo entrega
+ * uma célula por linha — rótulo e valor separados, e cada disciplina em 7
+ * linhas (período, ano/semestre, nome, código, CH, média, situação). A linha
+ * única equivalente (texto colado da impressão) também é aceita.
+ * Siglas da legenda do e-ORBIT que não existem no vocabulário gravado são
+ * mapeadas de forma conservadora, sem inventar aproveitamento: CR (Cursando)
+ * vira CU; RA (Reprovado após prova final) vira RN; TR no e-ORBIT é
+ * Trancado — não transferência — e DE/PF/TF/TI/CA viram OU (não cumprida).
+ * A sigla original fica em sourceSituation e na linha-fonte.
+ */
+const EORBIT_SITUATION_MAP: Record<string, SituationCode> = {
+  AD: 'AD', AF: 'AF', RF: 'RF', RN: 'RN', AC: 'AC', EQ: 'EQ', DP: 'DP', CU: 'CU',
+  CR: 'CU', RA: 'RN', TR: 'OU', DE: 'OU', PF: 'OU', TF: 'OU', TI: 'OU', CA: 'OU',
+};
+const EORBIT_SITUATIONS = Object.keys(EORBIT_SITUATION_MAP).join('|');
+const EORBIT_ENTRY_LINE_RE = new RegExp(
+  `^(\\d{1,2})\\s*[ºo°]\\s+(\\d{4}\\/(?:0?[12]))\\s+(.+?)\\s+([A-Za-z]{1,4}\\d{1,4}[A-Za-z]?)\\s+(\\d{1,4})\\s+(\\d{1,2}(?:[.,]\\d{1,2})?|-)\\s+(${EORBIT_SITUATIONS})\\b`, 'i');
+
+function normalizeSemester(semester: string): string {
+  return semester.replace(/\/(0)(\d)$/, '/$2');
+}
+
+function eorbitEntry(
+  period: string, semester: string, name: string, code: string, hours: string,
+  grade: string, situation: string, rawLine: string,
+): TranscriptEntryInput {
+  const source = situation.toUpperCase();
+  const mapped = EORBIT_SITUATION_MAP[source] ?? 'OU';
+  return {
+    period: Number(period), semester: normalizeSemester(semester), code: code.toUpperCase(),
+    name: name.trim(), hours: Number(hours),
+    grade: grade === '-' ? null : Number(grade.replace(',', '.')),
+    situation: mapped, rawLine,
+    ...(mapped !== source ? { sourceSituation: source } : {}),
+  };
+}
+
+/** Valor de um rótulo do e-ORBIT: depois dos dois-pontos ou na linha seguinte. */
+function labelValue(lines: string[], label: RegExp): string {
+  for (let i = 0; i < lines.length; i += 1) {
+    const m = lines[i].match(label);
+    if (!m) continue;
+    const inline = (m[1] ?? '').trim();
+    if (inline) return inline;
+    const next = (lines[i + 1] ?? '').trim();
+    if (next && !/:$/.test(next)) return next;
+    return '';
+  }
+  return '';
+}
+
+interface EorbitTranscript {
+  studentName: string; enrollment: string; courseName: string; entryMode: string;
+  declaredTotalHours: number | null; declaredCompletedHours: number | null;
+  entries: TranscriptEntryInput[];
+}
+
+/** Reconhece o histórico do e-ORBIT (célula por linha ou linha única). */
+export function parseEorbitTranscript(lines: string[]): EorbitTranscript | null {
+  const isLabel = (re: RegExp) => lines.some(l => re.test(l));
+  const looksEorbit =
+    isLabel(/^matr[íi]cula\s*:/i) && (isLabel(/^carga hor[áa]ria\s*:/i) || isLabel(/^hist[óo]rico escolar$/i));
+  const entries: TranscriptEntryInput[] = [];
+  // Forma de linha única (texto da impressão já montado).
+  for (const line of lines) {
+    const m = line.match(EORBIT_ENTRY_LINE_RE);
+    if (m) entries.push(eorbitEntry(m[1], m[2], m[3], m[4], m[5], m[6], m[7], line));
+  }
+  // Forma célula por linha: 7 linhas consecutivas por disciplina.
+  if (!entries.length) {
+    const periodRe = /^(\d{1,2})\s*[ºo°]$/;
+    const semesterRe = /^(\d{4}\/(?:0?[12]))$/;
+    const codeRe = /^([A-Za-z]{1,4}\d{1,4}[A-Za-z]?)$/;
+    const hoursRe = /^\d{1,4}$/;
+    const gradeRe = /^(\d{1,2}(?:[.,]\d{1,2})?|-)$/;
+    const situationRe = new RegExp(`^(${EORBIT_SITUATIONS})$`, 'i');
+    for (let i = 0; i + 6 < lines.length; i += 1) {
+      const p = lines[i].match(periodRe); const s = lines[i + 1].match(semesterRe);
+      if (!p || !s) continue;
+      const name = lines[i + 2];
+      const c = lines[i + 3].match(codeRe);
+      const h = lines[i + 4].match(hoursRe);
+      const g = lines[i + 5].match(gradeRe);
+      const sit = lines[i + 6].match(situationRe);
+      if (!c || !h || !g || !sit || !name || codeRe.test(name) || periodRe.test(name)) continue;
+      const rawLine = lines.slice(i, i + 7).join(' ');
+      entries.push(eorbitEntry(p[1], s[1], name, c[1], lines[i + 4], g[1], sit[1], rawLine));
+      i += 6;
+    }
+  }
+  if (!looksEorbit && !entries.length) return null;
+  const grabNum = (re: RegExp) => { for (const l of lines) { const m = l.match(re); if (m) return m[1]; } return ''; };
+  // "CARGA HORÁRIA: 3780" pode vir no meio da linha do curso ou como rótulo
+  // com o valor na linha seguinte; "CURSADA" não casa com o total (exige ':').
+  const totalRaw = grabNum(/carga hor[áa]ria\s*:\s*([\d.]+)/i)
+    || labelValue(lines, /^carga hor[áa]ria\s*:\s*([\d.]+)?/i);
+  const completedRaw = grabNum(/carga hor[áa]ria cursada\s*:\s*([\d.]+)/i)
+    || labelValue(lines, /^carga hor[áa]ria cursada\s*:\s*([\d.]+)?/i);
+  const toHours = (v: string) => { const n = Number(v.replace(/\./g, '')); return v && Number.isFinite(n) ? n : null; };
+  return {
+    studentName: labelValue(lines, /^aluno\s*:\s*(.*)$/i),
+    enrollment: labelValue(lines, /^matr[íi]cula\s*:\s*([A-Za-z0-9.-]+)?/i),
+    courseName: labelValue(lines, /^curso\s*:\s*(.*)$/i),
+    entryMode: labelValue(lines, /^forma de ingresso\s*:\s*(.*)$/i),
+    declaredTotalHours: toHours(totalRaw),
+    declaredCompletedHours: toHours(completedRaw),
+    entries,
+  };
+}
+
+/** Corta rótulos seguintes colados na mesma linha ("FULANO DATA NASCIMENTO: ..."). */
+function cutTrailingLabels(value: string, labels: RegExp): string {
+  return value.replace(labels, '').trim();
+}
+
 export function parseTranscriptText(text: string): ParsedTranscript {
   const lines = text.split(/\r?\n/).map(l=>l.replace(/\s+/g,' ').trim()).filter(Boolean);
   const warnings: string[] = [];
   const grab = (re: RegExp) => { for (const l of lines) { const m=l.match(re); if(m) return m[1].trim(); } return ''; };
-  const studentName = grab(/(?:aluno|acad[êe]mico|nome)\s*:\s*(.+)/i);
-  const enrollment = grab(/(?:matr[íi]cula|registro acad[êe]mico|ra)\s*:\s*([A-Za-z0-9.-]+)/i);
-  const courseName = grab(/curso\s*:\s*(.+)/i);
+  let studentName = grab(/(?:aluno|acad[êe]mico|nome)\s*:\s*(.+)/i);
+  let enrollment = grab(/(?:matr[íi]cula|registro acad[êe]mico|ra)\s*:\s*([A-Za-z0-9.-]+)/i);
+  let courseName = grab(/curso\s*:\s*(.+)/i);
   const entrySemester = grab(/ingresso\s*:\s*(\d{4}\/[12])/i);
-  const entryMode = grab(/(?:forma|modo) de ingresso\s*:\s*(.+)/i);
+  let entryMode = grab(/(?:forma|modo) de ingresso\s*:\s*(.+)/i);
   const declaredRaw = grab(/(?:ch|carga hor[áa]ria) (?:cursada|integralizada|conclu[íi]da)\s*:\s*([\d.]+)/i);
-  const entries: TranscriptEntryInput[] = [];
+  let declaredCompletedHours: number | null = declaredRaw ? Number(declaredRaw.replace(/\./g,'')) : null;
+  const totalRaw = grab(/carga hor[áa]ria total\s*:\s*([\d.]+)/i) || grab(/^carga hor[áa]ria\s*:\s*([\d.]+)/i);
+  let declaredTotalHours: number | null = totalRaw ? Number(totalRaw.replace(/\./g,'')) : null;
+  let entries: TranscriptEntryInput[] = [];
   for (const line of lines) {
     const m = line.match(ENTRY_RE);
     if (!m) continue;
@@ -49,42 +172,177 @@ export function parseTranscriptText(text: string): ParsedTranscript {
       hours:Number(m[5]), grade:m[6]==='-'?null:Number(m[6].replace(',','.')),
       situation:m[7].toUpperCase() as SituationCode, rawLine:line });
   }
+  // Layout do e-ORBIT: células por linha e código depois do nome — o parser
+  // genérico não o reconhece; quando ele aparece, ele prevalece.
+  const eorbit = parseEorbitTranscript(lines);
+  if (eorbit && eorbit.entries.length) {
+    entries = eorbit.entries;
+    studentName = eorbit.studentName || studentName;
+    enrollment = eorbit.enrollment || enrollment;
+    courseName = eorbit.courseName || courseName;
+    entryMode = eorbit.entryMode || entryMode;
+    declaredTotalHours = eorbit.declaredTotalHours ?? declaredTotalHours;
+    declaredCompletedHours = eorbit.declaredCompletedHours ?? declaredCompletedHours;
+  }
+  studentName = cutTrailingLabels(studentName, /\s+(data nascimento|cpf|sexo|carteira de identidade)\b.*$/i);
+  courseName = cutTrailingLabels(courseName, /\s+(habilita[çc][ãa]o|tipo|modalidade|carga hor[áa]ria)\b.*$/i);
   if (!entries.length) warnings.push('Nenhuma disciplina reconhecida: confira se o PDF tem texto nativo no formato esperado.');
   if (!studentName) warnings.push('Nome do aluno não localizado no PDF: informe na confirmação.');
   if (!enrollment) warnings.push('Matrícula não localizada no PDF: informe na confirmação.');
+  if (entries.length && declaredCompletedHours !== null) {
+    const readSum = entries.reduce((sum, e) => sum + e.hours, 0);
+    if (readSum !== declaredCompletedHours) {
+      warnings.push(`Soma das disciplinas lidas (${readSum}h) difere da CH cursada declarada (${declaredCompletedHours}h): confira a leitura antes de confirmar.`);
+    }
+  }
   return { studentName, enrollment, courseName, entrySemester, entryMode,
-    declaredCompletedHours: declaredRaw?Number(declaredRaw.replace(/\./g,'')):null, entries, warnings };
+    declaredCompletedHours, declaredTotalHours, entries, warnings };
 }
 
-/** Extrai texto de PDF com texto nativo: streams FlateDecode + Tj/TJ. Sem OCR. */
+async function inflateLatin(raw: string): Promise<string> {
+  try {
+    const data = Uint8Array.from(raw, c => c.charCodeAt(0) & 0xff);
+    const ds = new DecompressionStream('deflate');
+    const out = await new Response(new Blob([data]).stream().pipeThrough(ds)).arrayBuffer();
+    const ob = new Uint8Array(out);
+    let content = '';
+    for (let i = 0; i < ob.length; i += 8192) content += String.fromCharCode(...ob.subarray(i, i + 8192));
+    return content;
+  } catch { return raw; /* stream sem compressão */ }
+}
+
+function hexToUtf16(hex: string): string {
+  const clean = hex.replace(/\s+/g, '');
+  let out = '';
+  for (let i = 0; i + 4 <= clean.length; i += 4) {
+    out += String.fromCharCode(parseInt(clean.slice(i, i + 4), 16));
+  }
+  return out;
+}
+
+/** Mapa CID → Unicode de um CMap /ToUnicode (bfchar e bfrange). */
+export function parseToUnicodeCMap(cmapText: string): Map<number, string> {
+  const map = new Map<number, string>();
+  const charRe = /<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>/g;
+  const bfchar = cmapText.match(/beginbfchar[\s\S]*?endbfchar/g) ?? [];
+  for (const block of bfchar) {
+    let m: RegExpExecArray | null;
+    while ((m = charRe.exec(block)) !== null) map.set(parseInt(m[1], 16), hexToUtf16(m[2]));
+  }
+  const rangeRe = /<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>\s*(<([0-9A-Fa-f]+)>|\[((?:\s*<[^>]+>)+)\s*\])/g;
+  const bfrange = cmapText.match(/beginbfrange[\s\S]*?endbfrange/g) ?? [];
+  for (const block of bfrange) {
+    let m: RegExpExecArray | null;
+    while ((m = rangeRe.exec(block)) !== null) {
+      const from = parseInt(m[1], 16); const to = parseInt(m[2], 16);
+      if (m[4]) {
+        const base = hexToUtf16(m[4]);
+        const code = base.charCodeAt(base.length - 1);
+        for (let cid = from; cid <= to && cid - from < 4096; cid += 1) {
+          map.set(cid, base.slice(0, -1) + String.fromCharCode(code + (cid - from)));
+        }
+      } else if (m[5]) {
+        const targets = [...m[5].matchAll(/<([0-9A-Fa-f]+)>/g)].map(x => hexToUtf16(x[1]));
+        targets.forEach((txt, idx) => map.set(from + idx, txt));
+      }
+    }
+  }
+  return map;
+}
+
+/**
+ * Fontes Type0/CID (impressões do Chrome/Skia, como as do e-ORBIT): o texto
+ * vem em hex de CIDs e só o /ToUnicode de cada fonte o traduz. Resolve
+ * nome da fonte → CMap a partir dos objetos do PDF.
+ */
+async function fontCidMaps(latin: string): Promise<Map<string, Map<number, string>>> {
+  const result = new Map<string, Map<number, string>>();
+  const cmapByObj = new Map<number, Map<number, string>>();
+  const streamOf = async (objNum: number): Promise<string | null> => {
+    const re = new RegExp(`\\b${objNum}\\s+0\\s+obj\\b[\\s\\S]*?stream\\r?\\n([\\s\\S]*?)\\r?\\nendstream`);
+    const m = latin.match(re);
+    return m ? inflateLatin(m[1]) : null;
+  };
+  const fontToUnicode = new Map<number, number>();
+  const dictRe = /(\d+)\s+0\s+obj\s*<<([\s\S]{0,800}?)>>/g;
+  let d: RegExpExecArray | null;
+  while ((d = dictRe.exec(latin)) !== null) {
+    const tu = d[2].match(/\/ToUnicode\s+(\d+)\s+0\s+R/);
+    if (tu) fontToUnicode.set(Number(d[1]), Number(tu[1]));
+  }
+  const resourcesRe = /\/Font\s*<<([^>]*)>>/g;
+  let r: RegExpExecArray | null;
+  while ((r = resourcesRe.exec(latin)) !== null) {
+    const entryRe = /\/([A-Za-z0-9]+)\s+(\d+)\s+0\s+R/g;
+    let e: RegExpExecArray | null;
+    while ((e = entryRe.exec(r[1])) !== null) {
+      const tuObj = fontToUnicode.get(Number(e[2]));
+      if (tuObj === undefined) continue;
+      if (!cmapByObj.has(tuObj)) {
+        const cmapText = await streamOf(tuObj);
+        if (cmapText) cmapByObj.set(tuObj, parseToUnicodeCMap(cmapText));
+      }
+      const cmap = cmapByObj.get(tuObj);
+      if (cmap) result.set(e[1], cmap);
+    }
+  }
+  return result;
+}
+
+function decodeCidHex(hex: string, cmap: Map<number, string>): string {
+  const clean = hex.replace(/\s+/g, '');
+  let out = '';
+  for (let i = 0; i + 4 <= clean.length; i += 4) {
+    const cid = parseInt(clean.slice(i, i + 4), 16);
+    out += cmap.get(cid) ?? '';
+  }
+  return out;
+}
+
+/** Extrai texto de PDF com texto nativo: streams FlateDecode + Tj/TJ literais
+ * e hex CID com /ToUnicode (Type0). Sem OCR. */
 export async function extractPdfText(buffer: ArrayBuffer): Promise<string> {
   const bytes = new Uint8Array(buffer);
   let latin=''; for(let i=0;i<bytes.length;i+=8192) latin+=String.fromCharCode(...bytes.subarray(i,i+8192));
   if (!latin.startsWith('%PDF')) throw new Error('Arquivo não é um PDF válido.');
+  const cidMaps = await fontCidMaps(latin);
+  const singleCidMap = cidMaps.size === 1 ? [...cidMaps.values()][0] : null;
   const chunks: string[] = [];
   const streamRe = /stream\r?\n([\s\S]*?)\r?\nendstream/g;
   let m: RegExpExecArray | null;
+  const unescape = (s:string)=>s.replace(/\\([nrt()\\])/g,(_,c)=>({n:'\n',r:'',t:' ', '(': '(',')':')','\\':'\\'} as Record<string,string>)[c])
+    .replace(/\\(\d{1,3})/g,(_,o)=>String.fromCharCode(parseInt(o,8)));
   while ((m = streamRe.exec(latin)) !== null) {
-    const raw = m[1];
-    let content = raw;
-    try {
-      const data = Uint8Array.from(raw, c=>c.charCodeAt(0)&0xff);
-      const ds = new DecompressionStream('deflate');
-      const out = await new Response(new Blob([data]).stream().pipeThrough(ds)).arrayBuffer();
-      const ob=new Uint8Array(out); content=''; for(let i=0;i<ob.length;i+=8192) content+=String.fromCharCode(...ob.subarray(i,i+8192));
-    } catch { /* stream sem compressão */ }
+    const content = await inflateLatin(m[1]);
     if (!/(Tj|TJ|BT)/.test(content)) continue;
-    const textRe = /\((?:\\.|[^\\()])*\)\s*Tj|\[(?:[^\]])*\]\s*TJ|T\*|Td|TD/g;
-    let t: RegExpExecArray | null; let line='';
-    const unescape = (s:string)=>s.replace(/\\([nrt()\\])/g,(_,c)=>({n:'\n',r:'',t:' ', '(': '(',')':')','\\':'\\'} as Record<string,string>)[c])
-      .replace(/\\(\d{1,3})/g,(_,o)=>String.fromCharCode(parseInt(o,8)));
+    if (/beginbfchar|beginbfrange/.test(content)) continue; // CMap não é conteúdo
+    const textRe = /\/([A-Za-z0-9]+)\s+[\d.]+\s+Tf|\((?:\\.|[^\\()])*\)\s*(?:Tj|TJ|')|\[(?:[^\]])*\]\s*TJ|<([0-9A-Fa-f\s]+)>\s*(?:Tj|')|BT|ET|T\*|Td|TD/g;
+    let t: RegExpExecArray | null; let line=''; let font = '';
+    const flush = () => {
+      if (line.trim()) chunks.push(line.trim());
+      // Run só de espaço (quebra de palavra do Skia): vira espaço ao fim do
+      // fragmento anterior, para a junção dos fragmentos não colar palavras.
+      else if (line && chunks.length) chunks[chunks.length - 1] += ' ';
+      line='';
+    };
+    const append = (part: string) => { if (part) line += (line && !line.endsWith(' ') && !part.startsWith(' ') ? ' ' : '') + part; };
     while ((t=textRe.exec(content))!==null) {
       const tok=t[0];
-      if (/^(T\*|Td|TD)$/.test(tok)) { if(line.trim()) chunks.push(line.trim()); line=''; continue; }
+      if (t[1]) { font = t[1]; continue; }
+      if (/^(BT|ET|T\*|Td|TD)$/.test(tok)) { flush(); continue; }
+      if (t[2]) { // hex CID
+        const cmap = cidMaps.get(font) ?? singleCidMap;
+        if (cmap) append(decodeCidHex(t[2], cmap));
+        continue;
+      }
       const parts=[...tok.matchAll(/\((?:\\.|[^\\()])*\)/g)].map(x=>unescape(x[0].slice(1,-1)));
-      line += (line && !line.endsWith(' ') ? ' ' : '') + parts.join('');
+      const hexParts=[...tok.matchAll(/<([0-9A-Fa-f\s]+)>/g)].map(x=>{
+        const cmap = cidMaps.get(font) ?? singleCidMap;
+        return cmap ? decodeCidHex(x[1], cmap) : '';
+      });
+      append([...parts, ...hexParts].join(''));
     }
-    if (line.trim()) chunks.push(line.trim());
+    flush();
   }
   const text = chunks.join('\n');
   if (!text.trim()) throw new Error('PDF sem texto nativo extraível (digitalizado?). OCR não é feito nesta etapa.');

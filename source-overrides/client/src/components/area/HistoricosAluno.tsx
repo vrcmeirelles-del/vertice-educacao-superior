@@ -82,12 +82,26 @@ export default function HistoricosAluno({ institutionId, matrices, canWrite }: {
           <h4>Pré-visualização — {preview.filename}</h4>
           {preview.parsed.warnings.map(w => <p key={w} className="m-warnbox">{w}</p>)}
           <p className="m-soft">Ingresso {preview.parsed.entrySemester || '—'} {preview.parsed.entryMode} ·
-            CH cursada declarada {preview.parsed.declaredCompletedHours ?? '—'}h</p>
+            CH cursada declarada {preview.parsed.declaredCompletedHours ?? '—'}h
+            {preview.parsed.declaredTotalHours !== null && <> · CH total do curso declarada no histórico {preview.parsed.declaredTotalHours}h</>}</p>
+          {(() => {
+            const selected = published.find(m => m.id === matrixId);
+            const matrixTotal = selected ? (selected.totalHoursDeclared ?? selected.hoursSum) : null;
+            if (!selected || matrixTotal === null || preview.parsed.declaredTotalHours === null
+              || preview.parsed.declaredTotalHours === matrixTotal) return null;
+            return (
+              <p className="m-warnbox">Divergência de CH: o histórico declara {preview.parsed.declaredTotalHours}h
+                para o curso e a matriz vinculada soma {matrixTotal}h. Nada é corrigido automaticamente:
+                a divergência fica como pendência de conferência da coordenação.</p>
+            );
+          })()}
           <div className="m-scroll"><table>
             <thead><tr><th>Per.</th><th>Semestre</th><th>Código</th><th>Disciplina</th><th>CH</th><th>Média</th><th>Situação</th></tr></thead>
             <tbody>{preview.parsed.entries.map((e, i) => (
               <tr key={i}><td>{e.period}º</td><td>{e.semester}</td><td>{e.code}</td><td>{e.name}</td>
-                <td>{e.hours}h</td><td>{e.grade ?? '—'}</td><td>{e.situation} · {situationLabel(e.situation)}</td></tr>))}
+                <td>{e.hours}h</td><td>{e.grade ?? '—'}</td><td>{e.sourceSituation && e.sourceSituation !== e.situation
+                  ? `${e.sourceSituation} → ${e.situation} · ${situationLabel(e.situation)}`
+                  : `${e.situation} · ${situationLabel(e.situation)}`}</td></tr>))}
             </tbody></table></div>
           <div className="m-actions" style={{ marginTop: 12 }}>
             <button type="button" className="m-btn primary" disabled={busy || !matrixId || !studentName.trim() || !enrollment.trim()}

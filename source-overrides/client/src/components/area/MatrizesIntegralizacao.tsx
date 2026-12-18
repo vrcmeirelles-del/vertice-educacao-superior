@@ -15,6 +15,7 @@ import {
   listMatrices,
   newMatrixVersion,
   publishMatrix,
+  readEorbitMatrixPdf,
   readGradesDocx,
   saveMatrixDraft,
   type MatrixDetail,
@@ -221,6 +222,24 @@ export default function MatrizesIntegralizacao({
     }
   }
 
+  async function onImportEorbitFile(file: File | undefined) {
+    if (!file) return;
+    setImportError('');
+    setNotice('');
+    setBusy(true);
+    try {
+      const { courses: grids, sha256 } = await readEorbitMatrixPdf(file);
+      setImported({ filename: file.name, sha256, grids });
+      const grid = grids[0];
+      setNotice(`Pré-visualização pronta: matriz oficial do e-ORBIT de ${grid.courseName} — ${grid.components.length} componentes com código, ${matrixHoursSum(grid.components)}h somadas. Nada foi salvo ainda.`);
+    } catch (e) {
+      setImported(null);
+      setImportError(e instanceof Error ? e.message : 'Não foi possível ler o PDF da matriz do e-ORBIT.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function run(action: () => Promise<string>) {
     setBusy(true);
     setNotice('');
@@ -253,8 +272,9 @@ export default function MatrizesIntegralizacao({
       <header>
         <h2>🧭 Matrizes e Integralização 360°</h2>
         <p className="m-soft">
-          Hospedagem das matrizes curriculares oficiais por curso, com importação das grades em Word,
-          curadoria antes de publicar e versão imutável após a publicação.
+          Hospedagem das matrizes curriculares oficiais por curso, com importação da matriz oficial
+          do e-ORBIT em PDF e das grades em Word, curadoria antes de publicar e versão imutável
+          após a publicação.
         </p>
       </header>
 
@@ -389,14 +409,38 @@ export default function MatrizesIntegralizacao({
         <MatrixDetailView detail={detail} onClose={() => setDetail(null)} />
       )}
 
+      <h3>Importar matriz oficial do e-ORBIT (.pdf)</h3>
+      {!canWriteRole ? (
+        <p style={{ color: 'var(--m-soft)' }}>Seu perfil pode consultar as matrizes; importação e publicação são da gestão, coordenação ou NDE.</p>
+      ) : (
+        <>
+          <p style={{ color: 'var(--m-soft)' }}>
+            Fonte oficial: no e-ORBIT, Graduação &gt; Relatórios &gt; Matriz Curricular, imprima a grade
+            do curso em PDF e envie o arquivo aqui. Os códigos reais das disciplinas entram como código
+            do componente — é esta matriz que conversa com os históricos. A leitura acontece no seu
+            navegador e gera pré-visualização com a soma de CH conferida; salvar continua sendo
+            decisão de curadoria, sempre como rascunho.
+          </p>
+          <input
+            type="file"
+            accept=".pdf,application/pdf"
+            disabled={busy}
+            aria-label="Arquivo PDF da matriz oficial do e-ORBIT"
+            onChange={e => void onImportEorbitFile(e.target.files?.[0])}
+          />
+        </>
+      )}
+
       <h3>Importar grades em Word (.docx)</h3>
       {!canWriteRole ? (
         <p style={{ color: 'var(--m-soft)' }}>Seu perfil pode consultar as matrizes; importação e publicação são da gestão, coordenação ou NDE.</p>
       ) : (
         <>
           <p style={{ color: 'var(--m-soft)' }}>
-            A leitura acontece no seu navegador e gera pré-visualização por curso com validações.
-            Rótulo, turno, modalidade e vigência são informados por você — nunca inferidos do arquivo.
+            Grades do site em Word: leitura no navegador, pré-visualização por curso com validações.
+            Sem códigos de disciplina na fonte — para cruzamento com históricos, prefira a matriz
+            oficial do e-ORBIT acima. Rótulo, turno, modalidade e vigência são informados por você —
+            nunca inferidos do arquivo.
           </p>
           <input
             type="file"
@@ -405,34 +449,34 @@ export default function MatrizesIntegralizacao({
             aria-label="Arquivo de grades em Word"
             onChange={e => void onImportFile(e.target.files?.[0])}
           />
-          {busy && <p role="status">Lendo o arquivo…</p>}
-          {importError && <p role="alert" className="m-error">{importError}</p>}
-          {imported && (
-            <ImportPreview
-              imported={imported}
-              courses={courses}
-              busy={busy}
-              onSave={async (grid, meta) => {
-                await run(async () => {
-                  const r = await saveMatrixDraft(institutionId, {
-                    courseId: meta.courseId,
-                    label: meta.label,
-                    shift: meta.shift,
-                    modality: meta.modality,
-                    validFromSemester: meta.validFromSemester || undefined,
-                    validToSemester: meta.validToSemester || undefined,
-                    totalHoursDeclared: grid.totalHoursDeclared,
-                    sourceFilename: imported.filename,
-                    sourceSha256: imported.sha256,
-                    components: meta.components,
-                    groups: grid.groups,
-                  });
-                  return `Rascunho salvo: ${grid.courseName} — ${meta.label} v${r.version}. Publique curso a curso após conferir.`;
-                });
-              }}
-            />
-          )}
         </>
+      )}
+      {busy && <p role="status">Lendo o arquivo…</p>}
+      {importError && <p role="alert" className="m-error">{importError}</p>}
+      {imported && (
+        <ImportPreview
+          imported={imported}
+          courses={courses}
+          busy={busy}
+          onSave={async (grid, meta) => {
+            await run(async () => {
+              const r = await saveMatrixDraft(institutionId, {
+                courseId: meta.courseId,
+                label: meta.label,
+                shift: meta.shift,
+                modality: meta.modality,
+                validFromSemester: meta.validFromSemester || undefined,
+                validToSemester: meta.validToSemester || undefined,
+                totalHoursDeclared: grid.totalHoursDeclared,
+                sourceFilename: imported.filename,
+                sourceSha256: imported.sha256,
+                components: meta.components,
+                groups: grid.groups,
+              });
+              return `Rascunho salvo: ${grid.courseName} — ${meta.label} v${r.version}. Publique curso a curso após conferir.`;
+            });
+          }}
+        />
       )}
       </>
       )}
@@ -788,7 +832,7 @@ function ImportPreview({
       <div className="m-scroll" style={{ maxHeight: 460 }}>
         <table>
           <thead>
-            <tr><th>Per.</th><th>Componente</th><th>Tipo</th><th>Classe</th><th>CH</th><th>Repetível</th><th>Pré-requisito (fonte)</th><th /></tr>
+            <tr><th>Per.</th><th>Código</th><th>Componente</th><th>Tipo</th><th>Classe</th><th>CH</th><th>Repetível</th><th>Pré-requisito (fonte)</th><th /></tr>
           </thead>
           <tbody>
             {components.map((c, i) => (
@@ -798,6 +842,7 @@ function ImportPreview({
                     aria-label={`Período de ${c.name}`}
                     onChange={e => patchComponent(i, { period: Number(e.target.value) })} />
                 </td>
+                <td>{c.code}</td>
                 <td>
                   <input value={c.name} style={{ minWidth: 260 }} aria-label="Nome do componente"
                     onChange={e => patchComponent(i, { name: e.target.value })} />

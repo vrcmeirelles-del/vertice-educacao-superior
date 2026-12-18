@@ -568,7 +568,7 @@
       "status": "Em revisão",
       "acceptance": "Sem aceite registrado nesta central",
       "level": "Evidência pendente",
-      "summary": "Etapa 1: hospedagem versionada de matrizes por curso, importação de grades em Word com pré-visualização e curadoria, publicação imutável. Etapa 3a: ajuste de matrizes por equivalências entre matrizes hospedadas, com casamento lógico automático auditado, divergências como pendência de validação e conjunto versionado. Confronto com históricos em PDF é a etapa 2.",
+      "summary": "Etapa 1: hospedagem versionada de matrizes por curso, importação de grades em Word com pré-visualização e curadoria, publicação imutável. Etapa 3a: ajuste de matrizes por equivalências entre matrizes hospedadas, com casamento lógico automático auditado, divergências como pendência de validação e conjunto versionado. Etapa 2: históricos em PDF com trajetória e confronto. Importador nativo do e-ORBIT: matriz oficial em PDF com códigos reais das disciplinas e histórico no layout do e-ORBIT (rótulos e siglas da legenda), com divergência de CH como pendência de conferência.",
       "version": "A confirmar",
       "sha": "",
       "release": "Sem publicação registrada nesta central.",
@@ -584,7 +584,7 @@
         ],
         [
           "Históricos em PDF",
-          "Etapa 2: leitura assistida, trajetória e confronto, ainda não implementado"
+          "Etapa 2: leitura assistida, trajetória e confronto; layout do e-ORBIT reconhecido (célula por linha, código após o nome, CH total declarada)"
         ],
         [
           "Equivalências entre matrizes",
@@ -617,7 +617,7 @@
         "Definir rótulo e vigência de cada matriz publicada.",
         "Designar responsável institucional pelo aceite."
       ],
-      "next": "Importar o Word das grades, curar e publicar a matriz do Direito; confrontar matrizes em rascunho para validar candidatos de equivalência.",
+      "next": "Importar a matriz oficial do e-ORBIT do Direito (PDF), curar e publicar; importar o histórico-modelo e conferir o cruzamento por código e a divergência de CH declarada.",
       "flows": [
         [
           "Coordenação",
