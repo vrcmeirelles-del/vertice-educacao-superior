@@ -199,6 +199,8 @@ async function handle(action: string, b: Record<string, unknown>, req: Request) 
     const secret=Deno.env.get("CPA_UNITOP_DISPATCH_SECRET")||"";
     const supplied=req.headers.get("x-cpa-dispatch-secret")||"";
     if(secret.length<32 || await sha256(supplied)!==await sha256(secret))throw new Fail(403,"forbidden");
+    const reconcile=await admin.rpc("vertice_cpa_unitop_ac_reconcile");
+    if(reconcile.error)throw new Fail(503,"unavailable");
     const {data:batch,error}=await admin.rpc("vertice_cpa_unitop_ac_dispatch_list");
     if(error||!Array.isArray(batch))throw new Fail(503,"unavailable");
     let accepted=0, pending=0;
