@@ -1,10 +1,10 @@
 -- Banco descartável. Sem dados pessoais reais; testa o contrato de conclusão separado.
 \set ON_ERROR_STOP on
-do $ begin
+do $$ begin
  if not exists(select 1 from pg_roles where rolname='anon') then create role anon; end if;
  if not exists(select 1 from pg_roles where rolname='authenticated') then create role authenticated; end if;
  if not exists(select 1 from pg_roles where rolname='service_role') then create role service_role; end if;
-end $;
+end $$;
 create schema extensions;
 create extension pgcrypto with schema extensions;
 create schema auth;
