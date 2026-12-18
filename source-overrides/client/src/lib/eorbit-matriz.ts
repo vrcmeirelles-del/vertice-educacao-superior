@@ -15,7 +15,17 @@
  * visual da tabela a partir das coordenadas dos fragmentos.
  * Nada é inferido: pré-requisito só entra quando a coluna vem preenchida, e
  * a CH total é a soma conferida dos componentes — divergência é da
- * curadoria, nunca correção silenciosa. Única convenção: a disciplina cuja
+ * curadoria, nunca correção silenciosa.
+ *
+ * Há grade cuja impressão sai com o cabeçalho EM BRANCO — "GRADE
+ * CURRICULAR VERSÃO DO CURSO DE" sem o número da versão e sem o nome do
+ * curso (Direito, grade 01: o portal imprime assim). A matriz continua
+ * reconhecível pela frase do cabeçalho e pelos componentes (código,
+ * período, CH): o parse devolve courseName vazio com
+ * courseNameFromFile=false, e o curso da matriz passa a ser o selecionado
+ * pelo usuário no diálogo de importação — a prévia avisa. Sem a frase do
+ * cabeçalho ou sem nenhuma linha de componente, não é matriz do e-ORBIT
+ * e o parse devolve null. Única convenção: a disciplina cuja
  * célula de período diz "Optativa" (a fonte não declara período numérico)
  * entra como optativa no último período da grade, só como posição de
  * exibição — a curadoria do rascunho pode mover.
@@ -28,11 +38,15 @@ import {
   type RequirementGroupInput,
 } from '@/lib/matrizes-integralizacao';
 
-const HEADER_RE = /GRADE CURRICULAR VERS[ÃA]O\s+(\d+)\s+DO CURSO DE\s+(.+)/i;
+/** Cabeçalho da impressão. Versão e nome do curso são opcionais: há
+ * grade que o portal imprime com os dois em branco ("GRADE CURRICULAR
+ * VERSÃO DO CURSO DE" e nada depois) — quem reconhece a matriz é a frase
+ * do cabeçalho somada às linhas de componentes, não o nome do curso. */
+const HEADER_RE = /GRADE CURRICULAR VERS[ÃA]O(?:\s+(\d+))?\s+DO CURSO DE\s*(.*)/i;
 /** Título com as palavras coladas ("CURRICULARVERSÃO", "DEADMINISTRAÇÃO"):
  * acontece quando o espaço entre fragmentos é só o avanço do Td e a
  * reconstrução por posição junta os fragmentos sem espaço. */
-const HEADER_GLUE_RE = /GRADE\s*CURRICULAR\s*VERS[ÃA]O\s*(\d+)\s*DO\s*CURSO\s*DE\s*(.+)/i;
+const HEADER_GLUE_RE = /GRADE\s*CURRICULAR\s*VERS[ÃA]O\s*(\d+)?\s*DO\s*CURSO\s*DE\s*(.*)/i;
 const CODE_TOKEN_RE = /^\(([A-Za-z]{1,4}\d{1,4}[A-Za-z]?)\)$/;
 const NUMBER_TOKEN_RE = /^\d{1,3}$/;
 const PERIOD_TOKEN_RE = /^(\d{1,2})\s*[ºo°]\s*Per\.?$/i;
@@ -47,7 +61,8 @@ const PAGE_NOISE_RE = /^(centr|universit|ário|ario|itop|unitop|página|pagina|u
 export function isEorbitMatrixText(text: string): boolean {
   if (HEADER_RE.test(text.replace(/\s+/g, ' '))) return true;
   // Fragmentos da impressão quebram até dentro de "VERSÃO": sem espaços, casa.
-  return /GRADECURRICULARVERS[ÃA]O\d+DOCURSODE/i.test(text.replace(/\s+/g, ''));
+  // A versão pode faltar (cabeçalho em branco): \d* em vez de \d+.
+  return /GRADECURRICULARVERS[ÃA]O\d*DOCURSODE/i.test(text.replace(/\s+/g, ''));
 }
 
 interface RawRow {
@@ -143,7 +158,10 @@ export function parseEorbitMatrixText(text: string): ParsedCourseGrid | null {
   const header = headerJoined.match(HEADER_RE) ?? text.replace(/\s+/g, ' ').match(HEADER_RE)
     ?? headerJoined.match(HEADER_GLUE_RE) ?? text.replace(/\s+/g, '').match(HEADER_GLUE_RE);
   if (!header) return null;
-  const courseName = header[2].replace(/\s*(Nº|N\.º|Código|Disciplina|Período|C\.H\.|Pré-).*$/i, '').trim();
+  // Nome do curso lido do cabeçalho; na impressão de cabeçalho em branco
+  // ele vem vazio e NÃO é inventado: courseNameFromFile=false registra
+  // que o curso vale pela seleção do usuário na importação.
+  const courseName = (header[2] ?? '').replace(/\s*(Nº|N\.º|Código|Disciplina|Período|C\.H\.|Pré-).*$/i, '').trim();
   const lineRows = rowsFromLines(tokens);
   const fragmentRows = rowsFromFragments(lines);
   const rawRows = lineRows.length >= fragmentRows.length ? lineRows : fragmentRows;
@@ -188,5 +206,9 @@ export function parseEorbitMatrixText(text: string): ParsedCourseGrid | null {
   if (ac.length) {
     groups.push({ kind: 'atividades_complementares', minHours: ac.reduce((sum, c) => sum + c.hoursTotal, 0) });
   }
-  return { courseName, components, periodTotalsDeclared: {}, groups };
+  return {
+    courseName,
+    courseNameFromFile: courseName !== '',
+    components, periodTotalsDeclared: {}, groups,
+  };
 }
