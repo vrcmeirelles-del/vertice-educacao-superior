@@ -15,6 +15,12 @@ export interface TranscriptSummary {
    * média global das médias finais com nota e nº de reprovações (RF/RN).
    * null em registros anteriores a esta etapa. */
   overallAverage: number | null; failureCount: number | null;
+  /** Snapshot de semestres de vínculo gravado na importação: do semestre de
+   * ingresso até o semestre da data de emissão do histórico, contando o
+   * ingresso como 1º. Tempo CORRIDO, sem desconto de trancamentos (a fonte
+   * não traz o histórico de vínculos por semestre). Insumo do controle de
+   * jubilamento exibido na trajetória. null em registros anteriores. */
+  enrollmentSemesters: number | null;
 }
 export interface TranscriptDetail {
   canWrite: boolean; transcript: TranscriptSummary;
@@ -40,6 +46,7 @@ export const importTranscript = (institutionId: string, input: {
   matrixId: string; studentName: string; enrollment: string; entrySemester?: string; entryMode?: string;
   declaredCompletedHours?: number | null; sourceFilename: string; sourceSha256: string;
   classGroup?: string; overallAverage?: number | null; failureCount?: number;
+  enrollmentSemesters?: number | null;
   entries: TranscriptEntryInput[];
 }) => call<{ transcriptId: string; automatic: number; pending: number; proposals: number }>(
   institutionId, 'import_confirm', { ...input });

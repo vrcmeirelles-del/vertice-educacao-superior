@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { MatrixSummary } from '@/lib/matrizes-integralizacao-api';
 import {
-  computeTrajectory, entryCategory, matchEntries, situationLabel,
+  computeJubilamentoControl, computeTrajectory, entryCategory, matchEntries, regularDurationSemesters, situationLabel,
   type MatchResult, type ParsedTranscript,
 } from '@/lib/historicos-aluno';
 import {
@@ -89,7 +89,8 @@ export default function HistoricosAluno({ institutionId, matrices, canWrite }: {
             CH cursada declarada {preview.parsed.declaredCompletedHours ?? '—'}h
             {preview.parsed.declaredTotalHours !== null && <> · CH total do curso declarada no histórico {preview.parsed.declaredTotalHours}h</>}
             {' '}· Média global {preview.parsed.overallAverage !== null ? preview.parsed.overallAverage.toFixed(2) : '—'}
-            {' '}· Reprovações {preview.parsed.failureCount}</p>
+            {' '}· Reprovações {preview.parsed.failureCount}
+            {preview.parsed.enrollmentSemesters !== null && <> · Vínculo {preview.parsed.enrollmentSemesters} semestre(s) (ingresso {preview.parsed.entrySemester} → emissão {preview.parsed.referenceSemester})</>}</p>
           {(() => {
             const selected = published.find(m => m.id === matrixId);
             const matrixTotal = selected ? (selected.totalHoursDeclared ?? selected.hoursSum) : null;
@@ -117,6 +118,7 @@ export default function HistoricosAluno({ institutionId, matrices, canWrite }: {
                   declaredCompletedHours: preview.parsed.declaredCompletedHours,
                   classGroup: classGroup.trim() || undefined,
                   overallAverage: preview.parsed.overallAverage, failureCount: preview.parsed.failureCount,
+                  enrollmentSemesters: preview.parsed.enrollmentSemesters,
                   sourceFilename: preview.filename, sourceSha256: preview.sha256, entries: preview.parsed.entries });
                 setPreview(null); await reload(); setDetail(await getTranscript(institutionId, r.transcriptId));
                 return `Histórico confirmado: ${r.automatic} casamento(s) automático(s), ${r.pending} pendência(s), ${r.proposals} proposta(s) de enriquecimento da matriz.`;
@@ -135,7 +137,8 @@ export default function HistoricosAluno({ institutionId, matrices, canWrite }: {
             <div className="m-meta">{t.courseName} · {t.matrixLabel} v{t.matrixVersion} · ingresso {t.entrySemester ?? '—'}
               {t.classGroup && <> · turma {t.classGroup}</>}
               {t.overallAverage != null && <> · média global {t.overallAverage.toFixed(2)}</>}
-              {t.failureCount != null && t.failureCount > 0 && <> · {t.failureCount} reprovação(ões)</>}</div>
+              {t.failureCount != null && t.failureCount > 0 && <> · {t.failureCount} reprovação(ões)</>}
+              {t.enrollmentSemesters != null && <> · vínculo {t.enrollmentSemesters} semestre(s)</>}</div>
           </div>
           <div className="m-nums">
             <div><b>{t.entryCount}</b><span>Disciplinas</span></div>
@@ -161,6 +164,17 @@ export default function HistoricosAluno({ institutionId, matrices, canWrite }: {
             <div className="m-stat info"><b>{detail.transcript.overallAverage != null ? detail.transcript.overallAverage.toFixed(2) : '—'}</b><span>Média global</span></div>
             <div className="m-stat bad"><b>{detail.transcript.failureCount ?? '—'}</b><span>Reprovações</span></div>
           </div>
+          {(() => {
+            const jub = computeJubilamentoControl(detail.transcript.enrollmentSemesters, regularDurationSemesters(detail.components));
+            if (jub.status === 'sem_dados') return null;
+            const text = <>Tempo de integralização (jubilamento): <b>{jub.enrollmentSemesters} semestre(s) de vínculo</b>
+              {' '}· duração regular {jub.regularSemesters} semestres · limite máximo {jub.maxSemesters} semestres
+              {' '}(parâmetro: duração regular + 50%, a confirmar no regimento) · restam {jub.remainingSemesters} semestre(s).
+              {' '}Tempo corrido desde o ingresso, sem desconto de trancamentos.</>;
+            if (jub.status === 'excedido') return <p role="alert" className="m-error">{text} <b>Vínculo acima do limite máximo.</b></p>;
+            if (jub.status === 'ultimo_ano') return <p className="m-warnbox">{text} <b>Aluno no último ano do limite.</b></p>;
+            return <p className="m-soft">{text}</p>;
+          })()}
           <p className="m-soft">
             {Object.entries(trajectory.byCategory).map(([k, v]) => `${k}: ${v.count} (${v.hours}h)`).join(' · ') || 'Nada integralizado ainda.'}
           </p>

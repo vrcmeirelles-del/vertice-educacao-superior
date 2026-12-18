@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { computeStudentStats, computeTrajectory, extractPdfText, matchEntries, parseEorbitDetailedTranscript, parseEorbitTranscript, parseTranscriptText } from '@/lib/historicos-aluno';
+import { addSemesters, admissionSemesterFromText, computeJubilamentoControl, computeStudentStats, computeTrajectory, countSemestersInclusive, extractPdfText, matchEntries, parseEorbitDetailedTranscript, parseEorbitTranscript, parseTranscriptText, regularDurationSemesters, semesterFromDateBR } from '@/lib/historicos-aluno';
 import { parseEorbitMatrixText } from '@/lib/eorbit-matriz';
 import type { MatrixComponentInput } from '@/lib/matrizes-integralizacao';
 
@@ -135,6 +135,13 @@ describe('histórico do e-ORBIT', () => {
     expect(p.entries[9]).toMatchObject({ period: 2, semester: '2026/2', grade: 10 });
     // O layout simples (hist) não tem coluna de faltas: absences null.
     expect(p.entries.every(e => e.absences === null)).toBe(true);
+    // Snapshot de ingresso: "DATA DE INGRESSO: DEZEMBRO de 2025" → 2025/2.
+    // O semestre das disciplinas NÃO muda: é o declarado na coluna
+    // ANO/SEMESTRE do documento. Sem data de emissão na fixture, os
+    // semestres de vínculo ficam null.
+    expect(p.entrySemester).toBe('2025/2');
+    expect(p.referenceSemester).toBe('');
+    expect(p.enrollmentSemesters).toBeNull();
     expect(p.warnings).toEqual([]);
   });
 
@@ -241,7 +248,14 @@ describe('histórico DETALHADO do e-ORBIT (hisd)', () => {
     // nenhuma reprovação (TR/OU não conta).
     expect(p.overallAverage).toBe(7.8);
     expect(p.failureCount).toBe(0);
-    expect(p.warnings).toEqual([]);
+    // Esta fixture NÃO traz DATA DE INGRESSO: sem ingresso legível, o
+    // semestre das disciplinas fica null e a importação avisa — nada é
+    // derivado nem os semestres de vínculo são calculados.
+    expect(p.entrySemester).toBe('');
+    expect(p.enrollmentSemesters).toBeNull();
+    expect(p.warnings).toEqual([
+      'Data de ingresso não legível no histórico: o semestre das disciplinas sem termo declarado ficou em branco e os semestres de vínculo não foram calculados (nada foi inventado).',
+    ]);
   });
 
   it('lê a forma de linha única do mesmo relatório detalhado', () => {
@@ -276,11 +290,13 @@ describe('histórico DETALHADO do e-ORBIT (hisd)', () => {
     expect(matches.every(m => m.rule === 'codigo_exato')).toBe(true);
   });
 
-  it('registro a salvar: hisd grava semester null (sem termo inventado); hist mantém o semestre da fonte', () => {
+  it('registro a salvar: hisd sem data de ingresso legível grava semester null (sem termo inventado); hist mantém o semestre da fonte', () => {
     // A regra do banco (migração do semestre opcional) é: semester NULL é
     // aceito; valor preenchido precisa casar com AAAA/1 ou AAAA/2. Antes da
     // correção o hisd enviava '' e a confirmação violava a check
     // vertice_student_transcript_entries_semester_check em produção.
+    // Com a data de ingresso legível, o hisd passa a gravar o semestre
+    // DERIVADO (ver describe próprio); esta fixture não a traz.
     const dbAccepts = (semester: string | null) => semester === null || /^\d{4}\/[12]$/.test(semester);
     const detailed = parseTranscriptText(EORBIT_DETAILED_CELL_LINES.join('\n'));
     expect(detailed.entries.length).toBeGreaterThan(0);
@@ -354,5 +370,141 @@ describe('snapshot de desempenho (média global e reprovações)', () => {
   it('arredonda a média global a 2 casas', () => {
     const stats = computeStudentStats([entry(7.4, 'AD'), entry(8.8, 'AD'), entry(8.1, 'AD')]);
     expect(stats.overallAverage).toBe(8.1);
+  });
+});
+
+/**
+ * Fixture anonimizada do hisd COM data de ingresso e data de emissão
+ * (fragmentos, como a extração nativa entrega): "DATA"+"INGRESSO:" com o
+ * valor "JULHO de 2025" e "DATA"+"EMISS"+"Ã"+"O:" com "18/12/2026 ...".
+ * Ingresso jul/2025 → 2025/2; emissão dez/2026 → referência 2026/2.
+ */
+const EORBIT_DETAILED_WITH_ENTRY_LINES = [
+  'HIS', 'T', 'ÓRICO ESCOLAR',
+  'MA', 'TRÍCULA:', '00000004',
+  'ALUNO:', 'ALUNO EXEMPLO DA SIL', 'V', 'A',
+  'CPF:', '000.000.000-00',
+  'FORMA', 'INGRESSO:', 'VES', 'TIBULAR',
+  'D', 'A', 'T', 'A', 'INGRESSO:', 'JULHO de 2025',
+  'CURSO:', 'DIREIT', 'O',
+  'CAR', 'GA HORÁRIA:', '3780',
+  'PERÍODO', 'CÓDIGO', 'DISCIPLINA', 'TIPO', 'CRÉDIT', 'OS', 'C.H.',
+  '1º', 'NV', 'A', '2º', 'NV', 'A', 'NEF', 'MÉDIA', 'F', 'AL', 'T', 'AS', 'SITU', 'AÇÃ', 'O',
+  '1º', 'D01', 'CIÊNCIA POLÍTICA E TEORIA GERAL DO ES', 'T', 'ADO', 'Reg', '18', '60', '7.4', '8.8', '-', '8.1', '6', 'AD',
+  '1º', 'D02', 'FUND', 'AMENT', 'OS DA FILOSOFIA', 'Reg', '18', '60', '-', '-', '-', '7.5', 'A', 'C',
+  '2º', 'D06', 'DIREITO CIVIL I (PARTE GERAL)', 'Reg', '18', '60', '-', '-', '-', '-', '0', 'TR',
+  '3º', 'D11', 'DIREITO CIVIL II (OBRIGAÇÕES)', 'Reg', '18', '60', '8.9', '7.0', '-', '7.9', '0', 'AD',
+  'CAR', 'GA HORÁRIA', 'CURS', 'AD', 'A:', '240',
+  'D', 'A', 'T', 'A', 'EMISS', 'Ã', 'O:', '18/12/2026 09:35:08',
+  'SITU', 'AÇÃ', 'O DO', 'ACADÊMICO:', 'MATRICULADO',
+];
+
+describe('semestre DERIVADO do hisd (período + ingresso)', () => {
+  it('deriva o semestre das disciplinas cursadas na UNITOP; AC fica null', () => {
+    const p = parseTranscriptText(EORBIT_DETAILED_WITH_ENTRY_LINES.join('\n'));
+    expect(p.entryMode).toBe('VESTIBULAR');
+    expect(p.entrySemester).toBe('2025/2');
+    expect(p.referenceSemester).toBe('2026/2');
+    // Vínculo: 2025/2 (ingresso = 1º), 2026/1, 2026/2 → 3 semestres.
+    expect(p.enrollmentSemesters).toBe(3);
+    expect(p.entries).toHaveLength(4);
+    const byCode = Object.fromEntries(p.entries.map(e => [e.code, e]));
+    // 1º período no ingresso; 2º no semestre seguinte; 3º em 2026/2.
+    expect(byCode.D01.semester).toBe('2025/2');
+    expect(byCode.D06.semester).toBe('2026/1'); // TR (trancado) também deriva: é vínculo com a UNITOP
+    expect(byCode.D11.semester).toBe('2026/2');
+    // AC é aproveitamento de origem externa: semestre desconhecido, null.
+    expect(byCode.D02.semester).toBeNull();
+    expect(p.warnings).toEqual([]);
+  });
+
+  it('registro a salvar: semestres derivados casam com o formato do banco e sobrevivem ao JSON', () => {
+    const dbAccepts = (semester: string | null) => semester === null || /^\d{4}\/[12]$/.test(semester);
+    const p = parseTranscriptText(EORBIT_DETAILED_WITH_ENTRY_LINES.join('\n'));
+    const payload = JSON.parse(JSON.stringify({ entries: p.entries })) as typeof p;
+    expect(payload.entries.every(e => dbAccepts(e.semester))).toBe(true);
+    expect(payload.entries.filter(e => e.semester !== null)).toHaveLength(3);
+  });
+
+  it('transferido com ingresso recente e períodos altos: regulares derivam do ingresso na UNITOP; AC null', () => {
+    const lines = [
+      'HISTÓRICO ESCOLAR DETALHADO',
+      'MATRÍCULA: 00000003 ALUNO: ALUNO TRANSFERIDO EXEMPLO',
+      'CURSO: DIREITO CARGA HORÁRIA: 3780',
+      'FORMA DE INGRESSO: TRANSFERÊNCIA',
+      'DATA INGRESSO: JULHO de 2026',
+      'DATA EMISSÃO: 18/12/2026 09:35:08',
+      'PERÍODO CÓDIGO DISCIPLINA TIPO CRÉDITOS C.H. 1º NVA 2º NVA NEF MÉDIA FALTAS SITUAÇÃO',
+      '1º D02 FUNDAMENTOS DA FILOSOFIA Reg 18 60 - - - 7.0 AC',
+      '5º D24 DIREITO PROCESSUAL CIVIL I Reg 18 60 9.0 9.0 - 9.0 3 AD',
+      'CARGA HORÁRIA CURSADA: 120',
+    ];
+    const p = parseTranscriptText(lines.join('\n'));
+    expect(p.entryMode).toBe('TRANSFERÊNCIA');
+    expect(p.entrySemester).toBe('2026/2');
+    // Ingresso e emissão no mesmo semestre: 1 semestre de vínculo.
+    expect(p.enrollmentSemesters).toBe(1);
+    const byCode = Object.fromEntries(p.entries.map(e => [e.code, e]));
+    expect(byCode.D02.semester).toBeNull(); // AC de origem: sem derivação
+    // Regra documentada: período 5 → ingresso + 4 semestres (progressão
+    // nominal a partir do ingresso na UNITOP).
+    expect(byCode.D24.semester).toBe('2028/2');
+    expect(p.warnings).toEqual([]);
+  });
+
+  it('sem data de ingresso legível, nada é derivado (tudo null) e não há vínculo', () => {
+    const p = parseTranscriptText(EORBIT_DETAILED_CELL_LINES.join('\n'));
+    expect(p.entrySemester).toBe('');
+    expect(p.enrollmentSemesters).toBeNull();
+    expect(p.entries.every(e => e.semester === null)).toBe(true);
+  });
+});
+
+describe('aritmética de semestres letivos', () => {
+  it('soma semestres cruzando o ano', () => {
+    expect(addSemesters('2025/2', 0)).toBe('2025/2');
+    expect(addSemesters('2025/2', 1)).toBe('2026/1');
+    expect(addSemesters('2025/2', 2)).toBe('2026/2');
+    expect(addSemesters('2026/2', 4)).toBe('2028/2');
+  });
+  it('conta semestres de vínculo incluindo os dois extremos', () => {
+    expect(countSemestersInclusive('2025/2', '2026/2')).toBe(3);
+    expect(countSemestersInclusive('2026/2', '2026/2')).toBe(1);
+    expect(countSemestersInclusive('2026/2', '2025/2')).toBeNull();
+    expect(countSemestersInclusive('', '2026/2')).toBeNull();
+  });
+  it('converte a data de ingresso por extenso e a data de emissão', () => {
+    expect(admissionSemesterFromText('JULHO de 2025')).toBe('2025/2');
+    expect(admissionSemesterFromText('FEVEREIRO de 2026')).toBe('2026/1');
+    expect(admissionSemesterFromText('MARÇO de 2024')).toBe('2024/1');
+    expect(admissionSemesterFromText('DEZEMBRO de 2025')).toBe('2025/2');
+    expect(admissionSemesterFromText('2025')).toBeNull();
+    expect(semesterFromDateBR('18/12/2026 09:35:08')).toBe('2026/2');
+    expect(semesterFromDateBR('03/02/2026')).toBe('2026/1');
+    expect(semesterFromDateBR('sem data')).toBeNull();
+  });
+});
+
+describe('controle de jubilamento (tempo de integralização)', () => {
+  it('duração regular é o maior período da matriz; limite = regular + 50%', () => {
+    expect(regularDurationSemesters([{ period: 1 }, { period: 10 }, { period: 5 }])).toBe(10);
+    const ctl = computeJubilamentoControl(3, 10);
+    // Direito: 10 períodos → limite de 15 semestres (parâmetro documentado).
+    expect(ctl.maxSemesters).toBe(15);
+    expect(ctl.remainingSemesters).toBe(12);
+    expect(ctl.status).toBe('regular');
+  });
+  it('alerta no último ano do limite e acima dele', () => {
+    expect(computeJubilamentoControl(12, 10).status).toBe('regular'); // restam 3
+    expect(computeJubilamentoControl(13, 10)).toMatchObject({ remainingSemesters: 2, status: 'ultimo_ano' });
+    expect(computeJubilamentoControl(14, 10)).toMatchObject({ remainingSemesters: 1, status: 'ultimo_ano' });
+    expect(computeJubilamentoControl(15, 10)).toMatchObject({ remainingSemesters: 0, status: 'ultimo_ano' });
+    expect(computeJubilamentoControl(16, 10)).toMatchObject({ remainingSemesters: -1, status: 'excedido' });
+  });
+  it('sem semestres de vínculo, o controle fica sem dados (nunca chuta)', () => {
+    const ctl = computeJubilamentoControl(null, 10);
+    expect(ctl.status).toBe('sem_dados');
+    expect(ctl.remainingSemesters).toBeNull();
+    expect(ctl.maxSemesters).toBe(15);
   });
 });
