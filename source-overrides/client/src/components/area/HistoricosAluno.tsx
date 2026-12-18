@@ -20,6 +20,7 @@ export default function HistoricosAluno({ institutionId, matrices, canWrite }: {
   const [matrixId, setMatrixId] = useState('');
   const [studentName, setStudentName] = useState('');
   const [enrollment, setEnrollment] = useState('');
+  const [classGroup, setClassGroup] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -75,6 +76,9 @@ export default function HistoricosAluno({ institutionId, matrices, canWrite }: {
             <input value={studentName} onChange={e => setStudentName(e.target.value)} /></label>
           <label className="m-field">Matrícula
             <input value={enrollment} onChange={e => setEnrollment(e.target.value)} /></label>
+          <label className="m-field">Turma/sala (opcional)
+            <input value={classGroup} onChange={e => setClassGroup(e.target.value)}
+              placeholder="Da relação de alunos/ensalamento" /></label>
         </div>
       )}
       {preview && (
@@ -83,7 +87,9 @@ export default function HistoricosAluno({ institutionId, matrices, canWrite }: {
           {preview.parsed.warnings.map(w => <p key={w} className="m-warnbox">{w}</p>)}
           <p className="m-soft">Ingresso {preview.parsed.entrySemester || '—'} {preview.parsed.entryMode} ·
             CH cursada declarada {preview.parsed.declaredCompletedHours ?? '—'}h
-            {preview.parsed.declaredTotalHours !== null && <> · CH total do curso declarada no histórico {preview.parsed.declaredTotalHours}h</>}</p>
+            {preview.parsed.declaredTotalHours !== null && <> · CH total do curso declarada no histórico {preview.parsed.declaredTotalHours}h</>}
+            {' '}· Média global {preview.parsed.overallAverage !== null ? preview.parsed.overallAverage.toFixed(2) : '—'}
+            {' '}· Reprovações {preview.parsed.failureCount}</p>
           {(() => {
             const selected = published.find(m => m.id === matrixId);
             const matrixTotal = selected ? (selected.totalHoursDeclared ?? selected.hoursSum) : null;
@@ -96,10 +102,10 @@ export default function HistoricosAluno({ institutionId, matrices, canWrite }: {
             );
           })()}
           <div className="m-scroll"><table>
-            <thead><tr><th>Per.</th><th>Semestre</th><th>Código</th><th>Disciplina</th><th>CH</th><th>Média</th><th>Situação</th></tr></thead>
+            <thead><tr><th>Per.</th><th>Semestre</th><th>Código</th><th>Disciplina</th><th>CH</th><th>Média</th><th>Faltas</th><th>Situação</th></tr></thead>
             <tbody>{preview.parsed.entries.map((e, i) => (
               <tr key={i}><td>{e.period}º</td><td>{e.semester}</td><td>{e.code}</td><td>{e.name}</td>
-                <td>{e.hours}h</td><td>{e.grade ?? '—'}</td><td>{e.sourceSituation && e.sourceSituation !== e.situation
+                <td>{e.hours}h</td><td>{e.grade ?? '—'}</td><td>{e.absences ?? '—'}</td><td>{e.sourceSituation && e.sourceSituation !== e.situation
                   ? `${e.sourceSituation} → ${e.situation} · ${situationLabel(e.situation)}`
                   : `${e.situation} · ${situationLabel(e.situation)}`}</td></tr>))}
             </tbody></table></div>
@@ -109,6 +115,8 @@ export default function HistoricosAluno({ institutionId, matrices, canWrite }: {
                 const r = await importTranscript(institutionId, { matrixId, studentName, enrollment,
                   entrySemester: preview.parsed.entrySemester || undefined, entryMode: preview.parsed.entryMode || undefined,
                   declaredCompletedHours: preview.parsed.declaredCompletedHours,
+                  classGroup: classGroup.trim() || undefined,
+                  overallAverage: preview.parsed.overallAverage, failureCount: preview.parsed.failureCount,
                   sourceFilename: preview.filename, sourceSha256: preview.sha256, entries: preview.parsed.entries });
                 setPreview(null); await reload(); setDetail(await getTranscript(institutionId, r.transcriptId));
                 return `Histórico confirmado: ${r.automatic} casamento(s) automático(s), ${r.pending} pendência(s), ${r.proposals} proposta(s) de enriquecimento da matriz.`;
@@ -124,7 +132,10 @@ export default function HistoricosAluno({ institutionId, matrices, canWrite }: {
         <article key={t.id} className="m-card">
           <div className="m-card-main">
             <div className="m-card-title">{t.studentName} <span className="m-soft">· {t.enrollment}</span></div>
-            <div className="m-meta">{t.courseName} · {t.matrixLabel} v{t.matrixVersion} · ingresso {t.entrySemester ?? '—'}</div>
+            <div className="m-meta">{t.courseName} · {t.matrixLabel} v{t.matrixVersion} · ingresso {t.entrySemester ?? '—'}
+              {t.classGroup && <> · turma {t.classGroup}</>}
+              {t.overallAverage != null && <> · média global {t.overallAverage.toFixed(2)}</>}
+              {t.failureCount != null && t.failureCount > 0 && <> · {t.failureCount} reprovação(ões)</>}</div>
           </div>
           <div className="m-nums">
             <div><b>{t.entryCount}</b><span>Disciplinas</span></div>
@@ -141,11 +152,14 @@ export default function HistoricosAluno({ institutionId, matrices, canWrite }: {
       {detail && trajectory && (
         <div className="m-panel">
           <h4>{detail.transcript.studentName} — {detail.transcript.courseName} · {detail.transcript.matrixLabel} v{detail.transcript.matrixVersion}</h4>
+          {detail.transcript.classGroup && <p className="m-soft">Turma/sala: {detail.transcript.classGroup}</p>}
           <div className="m-summary">
             <div className="m-stat ok"><b>{trajectory.completedHours}h</b><span>Integralizada</span></div>
             <div className="m-stat info"><b>{trajectory.percent}%</b><span>Da matriz ({trajectory.matrixTotalHours}h)</span></div>
             <div className="m-stat warn"><b>{trajectory.remainingHours}h</b><span>Restante</span></div>
             <div className="m-stat bad"><b>{trajectory.pendingCount}</b><span>Pendências</span></div>
+            <div className="m-stat info"><b>{detail.transcript.overallAverage != null ? detail.transcript.overallAverage.toFixed(2) : '—'}</b><span>Média global</span></div>
+            <div className="m-stat bad"><b>{detail.transcript.failureCount ?? '—'}</b><span>Reprovações</span></div>
           </div>
           <p className="m-soft">
             {Object.entries(trajectory.byCategory).map(([k, v]) => `${k}: ${v.count} (${v.hours}h)`).join(' · ') || 'Nada integralizado ainda.'}
@@ -189,9 +203,9 @@ export default function HistoricosAluno({ institutionId, matrices, canWrite }: {
 
           <h4 style={{ marginTop: 16 }}>Casamentos registrados</h4>
           <div className="m-scroll"><table>
-            <thead><tr><th>Semestre</th><th>Disciplina</th><th>Situação</th><th>Componente</th><th>Regra</th><th>Ação</th></tr></thead>
+            <thead><tr><th>Semestre</th><th>Disciplina</th><th>Média</th><th>Faltas</th><th>Situação</th><th>Componente</th><th>Regra</th><th>Ação</th></tr></thead>
             <tbody>{detail.entries.filter(e => e.componentCode).map(e => (
-              <tr key={e.id}><td>{e.semester}</td><td>{e.code} · {e.name}</td>
+              <tr key={e.id}><td>{e.semester}</td><td>{e.code} · {e.name}</td><td>{e.grade ?? '—'}</td><td>{e.absences ?? '—'}</td>
                 <td>{situationLabel(e.situation)} ({entryCategory(e.situation)})</td><td>{e.componentCode}</td><td>{e.matchRule}</td>
                 <td>{canWrite && <button type="button" className="m-btn ghost" disabled={busy || justification.trim().length < 10}
                   onClick={() => void run(async () => { await revertMatch(institutionId, e.id, justification);

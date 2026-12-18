@@ -7,6 +7,14 @@ export interface TranscriptSummary {
   matrixVersion: number; studentName: string; enrollment: string; entrySemester: string | null;
   entryMode: string | null; declaredCompletedHours: number | null; entryCount: number;
   pendingCount: number; createdAt: string;
+  /** Turma/sala do aluno (snapshot opcional): o histórico do e-ORBIT não a
+   * traz; a fonte canônica é a relação de alunos/ensalamento
+   * (vertice_roster_entries.turma). null enquanto não alimentada. */
+  classGroup: string | null;
+  /** Snapshot de desempenho gravado na importação (insumo do Raio X):
+   * média global das médias finais com nota e nº de reprovações (RF/RN).
+   * null em registros anteriores a esta etapa. */
+  overallAverage: number | null; failureCount: number | null;
 }
 export interface TranscriptDetail {
   canWrite: boolean; transcript: TranscriptSummary;
@@ -31,6 +39,7 @@ export const getTranscript = (institutionId: string, transcriptId: string) =>
 export const importTranscript = (institutionId: string, input: {
   matrixId: string; studentName: string; enrollment: string; entrySemester?: string; entryMode?: string;
   declaredCompletedHours?: number | null; sourceFilename: string; sourceSha256: string;
+  classGroup?: string; overallAverage?: number | null; failureCount?: number;
   entries: TranscriptEntryInput[];
 }) => call<{ transcriptId: string; automatic: number; pending: number; proposals: number }>(
   institutionId, 'import_confirm', { ...input });

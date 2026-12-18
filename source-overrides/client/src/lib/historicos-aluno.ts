@@ -15,6 +15,11 @@ export interface TranscriptEntryInput {
    * partir do período ou do ingresso. */
   period: number; semester: string | null; code: string; name: string;
   hours: number; grade: number | null; situation: SituationCode; rawLine: string;
+  /** Faltas da disciplina (coluna FALTAS do layout DETALHADO do e-ORBIT).
+   * null quando a fonte não declara faltas por disciplina (layout simples
+   * hist e linhas de aproveitamento do hisd, cuja coluna vem vazia). Nunca
+   * inventar frequência: sem declaração da fonte, grava NULL. */
+  absences: number | null;
   /** Sigla original da fonte quando difere da gravada (ex.: layout do e-ORBIT). */
   sourceSituation?: string;
 }
@@ -23,12 +28,47 @@ export interface ParsedTranscript {
   entrySemester: string; entryMode: string; declaredCompletedHours: number | null;
   /** CH total do curso declarada na fonte (ex.: "CARGA HORÁRIA: 3780" do e-ORBIT). */
   declaredTotalHours: number | null;
+  /** Snapshot de desempenho calculado das disciplinas lidas (ver
+   * computeStudentStats): gravado no registro do histórico para o Raio X
+   * consultar sem recalcular. */
+  overallAverage: number | null; failureCount: number;
   entries: TranscriptEntryInput[]; warnings: string[];
 }
 export const APPROVED_SITUATIONS: SituationCode[] = ['AD','AF','AC','EQ','TR'];
 export function situationLabel(s: string): string {
   return ({AD:'Aprovado',AF:'Aprovado por frequência',RF:'Reprovado por falta',RN:'Reprovado por nota',
     AC:'Aproveitamento',EQ:'Equivalência',TR:'Transferência',DP:'Dependência',CU:'Cursando',OU:'Outra'} as Record<string,string>)[s] ?? s;
+}
+/**
+ * Situações gravadas que contam como REPROVAÇÃO no snapshot do aluno:
+ * RF (reprovado por falta) e RN (reprovado por nota). O RA do e-ORBIT —
+ * "reprovado após prova final" — chega aqui como RN pelo mapa de siglas
+ * (EORBIT_SITUATION_MAP, com a sigla original preservada em
+ * sourceSituation), portanto RA/RN/RF da fonte são exatamente RF+RN
+ * gravados. DP (dependência), CU (cursando) e OU (trancado e demais
+ * siglas sem aproveitamento) NÃO são reprovação registrada e não entram.
+ */
+export const FAILURE_SITUATIONS: SituationCode[] = ['RF', 'RN'];
+export interface StudentStats { overallAverage: number | null; failureCount: number; gradedCount: number }
+/**
+ * Média global e nº de reprovações do aluno, calculados das disciplinas do
+ * histórico na importação e gravados como snapshot no registro.
+ * Média global = média aritmética das médias finais das disciplinas COM
+ * nota lançada (grade !== null), arredondada a 2 casas; disciplinas sem
+ * nota — aproveitamento/equivalência sem média (AC/EQ com "-"), cursando,
+ * trancadas — ficam fora da média. Sem nenhuma nota, a média é null
+ * (não é zero). Reprovações: ver FAILURE_SITUATIONS.
+ */
+export function computeStudentStats(entries: TranscriptEntryInput[]): StudentStats {
+  const graded = entries.filter(e => e.grade !== null);
+  const overallAverage = graded.length
+    ? Math.round((graded.reduce((sum, e) => sum + (e.grade ?? 0), 0) / graded.length) * 100) / 100
+    : null;
+  return {
+    overallAverage,
+    failureCount: entries.filter(e => FAILURE_SITUATIONS.includes(e.situation)).length,
+    gradedCount: graded.length,
+  };
 }
 export function entryCategory(s: string): 'aprovada'|'aproveitada'|'equivalente'|'nao_cumprida' {
   if (s==='AC'||s==='TR') return 'aproveitada';
@@ -65,7 +105,7 @@ function normalizeSemester(semester: string): string {
 
 function eorbitEntry(
   period: string, semester: string | null, name: string, code: string, hours: string,
-  grade: string, situation: string, rawLine: string,
+  grade: string, situation: string, rawLine: string, absences: number | null = null,
 ): TranscriptEntryInput {
   const source = situation.toUpperCase();
   const mapped = EORBIT_SITUATION_MAP[source] ?? 'OU';
@@ -73,7 +113,7 @@ function eorbitEntry(
     period: Number(period), semester: semester ? normalizeSemester(semester) : null, code: code.toUpperCase(),
     name: name.trim(), hours: Number(hours),
     grade: grade === '-' ? null : Number(grade.replace(',', '.')),
-    situation: mapped, rawLine,
+    situation: mapped, rawLine, absences,
     ...(mapped !== source ? { sourceSituation: source } : {}),
   };
 }
@@ -167,8 +207,9 @@ export function parseEorbitTranscript(lines: string[]): EorbitTranscript | null 
  * Não há coluna de ano/semestre neste layout: o semestre das linhas fica
  * null (a fonte não o declara; a gravação aceita NULL — inventar um termo
  * letivo a partir do período ou do ingresso corromperia o dado).
- * FALTAS é lida na âncora da linha, mas não é persistida (sem campo no
- * registro — exigiria migração, fora deste escopo).
+ * FALTAS é lida na âncora da linha e persistida (coluna absences das
+ * disciplinas do histórico): insumo de frequência para o Raio X. Nas
+ * linhas AC a coluna vem vazia na fonte e as faltas ficam null.
  */
 const DETAILED_PERIOD_RE = /^(\d{1,2})\s*[ºo°]$/;
 const DETAILED_CODE_RE = /^([A-Za-z]{1,4}\d{1,4}[A-Za-z]?)$/;
@@ -183,11 +224,11 @@ const DETAILED_LINE_RE = new RegExp(
 
 function detailedEntry(
   period: string, name: string, code: string, hours: string,
-  media: string, situation: string, rawLine: string,
+  media: string, situation: string, rawLine: string, absences: number | null,
 ): TranscriptEntryInput {
   // Semestre null (layout sem ano/semestre por disciplina); o restante reusa
   // o mapeamento de siglas do e-ORBIT (TR = Trancado → OU, CR → CU etc.).
-  return eorbitEntry(period, null, name, code, hours, media, situation, rawLine);
+  return eorbitEntry(period, null, name, code, hours, media, situation, rawLine, absences);
 }
 
 /** Linhas de disciplina na forma de linha única (texto montado da impressão). */
@@ -198,7 +239,8 @@ function detailedEntriesFromLines(lines: string[]): TranscriptEntryInput[] {
     if (!m) continue;
     // Grupos: 1 período, 2 código, 3 nome, 4 tipo, 5 créditos, 6 CH,
     // 7–10 notas (a 10ª é a MÉDIA), 11 faltas (opcional), 12 situação.
-    entries.push(detailedEntry(m[1], m[3], m[2], m[6], m[10], m[12], line));
+    entries.push(detailedEntry(m[1], m[3], m[2], m[6], m[10], m[12], line,
+      m[11] !== undefined ? Number(m[11]) : null));
   }
   return entries;
 }
@@ -216,6 +258,7 @@ function detailedEntriesFromFragments(lines: string[]): TranscriptEntryInput[] {
     const c = p ? (lines[i + 1] ?? '').match(DETAILED_CODE_RE) : null;
     if (!p || !c) { i += 1; continue; }
     let end = -1; let media = ''; let situation = ''; let hours = ''; let nameEnd = -1;
+    let absences: number | null = null;
     for (let k = i + 3; k <= i + 16 && k + 6 < lines.length; k += 1) {
       const tipo = lines[k];
       if (!DETAILED_TYPE_RE.test(tipo) || DETAILED_SITUATION_RE.test(tipo)) continue;
@@ -225,13 +268,13 @@ function detailedEntriesFromFragments(lines: string[]): TranscriptEntryInput[] {
       // A sigla da situação pode vir fatiada em duas letras ("A"+"C").
       const splitSit = (a: string, b: string) => (/^[A-Za-z]$/.test(a) && /^[A-Za-z]$/.test(b) && DETAILED_SITUATION_RE.test(a + b) ? a + b : '');
       if (DETAILED_SITUATION_RE.test(after)) { // AC: FALTAS vazia na fonte.
-        situation = after; end = k + 8;
+        situation = after; end = k + 8; absences = null;
       } else if (DETAILED_INT_RE.test(after) && DETAILED_SITUATION_RE.test(lines[k + 8] ?? '')) {
-        situation = lines[k + 8]; end = k + 9;
+        situation = lines[k + 8]; end = k + 9; absences = Number(after);
       } else if (splitSit(after, lines[k + 8] ?? '')) {
-        situation = splitSit(after, lines[k + 8] ?? ''); end = k + 9;
+        situation = splitSit(after, lines[k + 8] ?? ''); end = k + 9; absences = null;
       } else if (DETAILED_INT_RE.test(after) && splitSit(lines[k + 8] ?? '', lines[k + 9] ?? '')) {
-        situation = splitSit(lines[k + 8] ?? '', lines[k + 9] ?? ''); end = k + 10;
+        situation = splitSit(lines[k + 8] ?? '', lines[k + 9] ?? ''); end = k + 10; absences = Number(after);
       } else continue;
       hours = lines[k + 2]; media = lines[k + 6]; nameEnd = k;
       break;
@@ -239,7 +282,7 @@ function detailedEntriesFromFragments(lines: string[]): TranscriptEntryInput[] {
     if (end < 0 || nameEnd < 0) { i += 1; continue; }
     const name = lines.slice(i + 2, nameEnd).join('').replace(/\s+/g, ' ').trim();
     if (!name) { i += 1; continue; }
-    entries.push(detailedEntry(p[1], name, c[1], hours, media, situation, lines.slice(i, end).join(' ')));
+    entries.push(detailedEntry(p[1], name, c[1], hours, media, situation, lines.slice(i, end).join(' '), absences));
     i = end;
   }
   return entries;
@@ -361,7 +404,7 @@ export function parseTranscriptText(text: string): ParsedTranscript {
     if (!m) continue;
     entries.push({ period:Number(m[1]), semester:m[2], code:m[3].toUpperCase(), name:m[4].trim(),
       hours:Number(m[5]), grade:m[6]==='-'?null:Number(m[6].replace(',','.')),
-      situation:m[7].toUpperCase() as SituationCode, rawLine:line });
+      situation:m[7].toUpperCase() as SituationCode, rawLine:line, absences:null });
   }
   // Layouts do e-ORBIT: células por linha que o parser genérico não reconhece;
   // quando um deles aparece, ele prevalece. O DETALHADO (hisd, código antes do
@@ -393,8 +436,10 @@ export function parseTranscriptText(text: string): ParsedTranscript {
       warnings.push(`Soma das disciplinas lidas (${readSum}h) difere da CH cursada declarada (${declaredCompletedHours}h): confira a leitura antes de confirmar.`);
     }
   }
+  const stats = computeStudentStats(entries);
   return { studentName, enrollment, courseName, entrySemester, entryMode,
-    declaredCompletedHours, declaredTotalHours, entries, warnings };
+    declaredCompletedHours, declaredTotalHours, entries, warnings,
+    overallAverage: stats.overallAverage, failureCount: stats.failureCount };
 }
 
 async function inflateLatin(raw: string): Promise<string> {
