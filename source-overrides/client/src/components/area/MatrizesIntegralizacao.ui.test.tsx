@@ -249,3 +249,82 @@ describe('Matrizes e Integralização — salvar rascunho da matriz do e-ORBIT',
     expect(host.textContent).not.toContain('Rascunho salvo');
   });
 });
+
+describe('Matrizes e Integralização — matriz do e-ORBIT sem curso no arquivo (grade 01)', () => {
+  const compIn = (code: string, name: string, period: number, hoursTotal: number, i: number) => ({
+    code, name, period, kind: 'obrigatoria' as const, hoursTotal,
+    repeatable: false, sortOrder: i, prerequisites: [],
+  });
+  // Miniatura da grade 01 do Direito: o portal imprime o cabeçalho em
+  // branco (sem versão e sem nome do curso), então a grade chega com
+  // courseName vazio e courseNameFromFile=false.
+  const gridSemCurso = {
+    courseName: '',
+    courseNameFromFile: false,
+    periodTotalsDeclared: {},
+    groups: [],
+    components: [
+      compIn('DIR09', 'ATIVIDADES COMPLEMENTARES I', 1, 20, 1),
+      compIn('DIR01', 'CIÊNCIAS POLÍTICA', 1, 30, 2),
+    ],
+  };
+
+  async function renderPreview() {
+    api.readEorbit.mockResolvedValue({ courses: [gridSemCurso], sha256: 'def' });
+    await act(async () => root.render(
+      <MatrizesIntegralizacao institutionId="i1" role="coordenador"
+        courses={[{ id: 'c1', name: 'Direito' }, { id: 'c2', name: 'Administração' }]} />,
+    ));
+    const input = host.querySelector<HTMLInputElement>(
+      'input[aria-label="Arquivo PDF da matriz oficial do e-ORBIT"]')!;
+    const file = new File(['%PDF-1.4'], 'direito-grade-01.pdf', { type: 'application/pdf' });
+    Object.defineProperty(input, 'files', { value: [file], configurable: true });
+    await act(async () => {
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    return host.querySelector('.m-panel')!;
+  }
+
+  function courseSelect(panel: Element) {
+    return [...panel.querySelectorAll('label')]
+      .find(l => l.textContent?.startsWith('Curso no portal'))!.querySelector('select')!;
+  }
+
+  it('prévia avisa que o curso vem da seleção e NÃO pré-seleciona curso nenhum', async () => {
+    const panel = await renderPreview();
+    expect(host.textContent).toContain('não traz o nome do curso no cabeçalho');
+    expect(panel.textContent).toContain('Curso não identificado no arquivo');
+    expect(panel.textContent).toContain('(curso não identificado no arquivo)');
+    // Sem a guarda no matchCourse, o nome vazio casaria com o primeiro
+    // curso da lista (includes('') é sempre verdade) — pré-seleção errada.
+    expect(courseSelect(panel).value).toBe('');
+    const saveBtn = [...panel.querySelectorAll('button')]
+      .find(b => b.textContent?.startsWith('Salvar como rascunho')) as HTMLButtonElement;
+    expect(saveBtn.disabled).toBe(true);
+  });
+
+  it('salva no curso SELECIONADO pelo usuário, com o nome dele no aviso', async () => {
+    api.save.mockResolvedValue({ matrixId: 'm10', status: 'draft', version: 1 });
+    const panel = await renderPreview();
+    const select = courseSelect(panel);
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!.call(select, 'c2');
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    expect(select.value).toBe('c2');
+    const labelInput = [...panel.querySelectorAll('label')]
+      .find(l => l.textContent?.startsWith('Rótulo'))!.querySelector('input')!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!
+        .call(labelInput, 'Matriz oficial e-ORBIT — grade 01 (nativa)');
+      labelInput.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    const saveBtn = [...panel.querySelectorAll('button')]
+      .find(b => b.textContent?.startsWith('Salvar como rascunho')) as HTMLButtonElement;
+    expect(saveBtn.disabled).toBe(false);
+    await act(async () => saveBtn.click());
+    expect(api.save).toHaveBeenCalledTimes(1);
+    expect(api.save.mock.calls[0][1]).toMatchObject({ courseId: 'c2' });
+    expect(host.textContent).toContain('Rascunho salvo: Administração');
+  });
+});

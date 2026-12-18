@@ -41,6 +41,11 @@ export interface RequirementGroupInput {
 
 export interface ParsedCourseGrid {
   courseName: string;
+  /** false quando a fonte NÃO identifica o curso (ex.: impressão do
+   * e-ORBIT cujo cabeçalho sai em branco, sem versão nem nome do curso):
+   * courseName vem vazio e vale o curso selecionado pelo usuário no
+   * diálogo de importação. Ausente = o nome veio do arquivo. */
+  courseNameFromFile?: boolean;
   components: MatrixComponentInput[];
   /** Total declarado por período na fonte (conferência, não componente). */
   periodTotalsDeclared: Record<number, number>;

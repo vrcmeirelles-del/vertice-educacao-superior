@@ -274,3 +274,139 @@ describe('matriz de Administração do e-ORBIT (grade 06)', () => {
     expect(grid!.components[1]).toMatchObject({ code: 'A141', kind: 'optativa', period: 1, hoursTotal: 68 });
   });
 });
+
+/**
+ * Fixture da matriz oficial do e-ORBIT (Direito, grade 01): códigos, nomes,
+ * períodos e CH conferem com a impressão real (41 componentes, 1.880h).
+ * O portal imprime esta grade com o cabeçalho EM BRANCO — "GRADE
+ * CURRICULAR VERSÃO DO CURSO DE" sem versão e sem nome do curso. A fonte
+ * repete códigos (DIR26, DIR27) e nomes (PROJETO RESOC) entre disciplinas
+ * distintas: cada linha é um componente.
+ */
+const G01_ROWS: [number, string, string, number, number][] = [
+  [1, 'DIR09', 'ATIVIDADES COMPLEMENTARES I', 1, 20],
+  [2, 'DIR01', 'CIÊNCIAS POLÍTICA', 1, 30],
+  [3, 'DIR07', 'ECONOMIA APLICADA AO DIREITO', 1, 30],
+  [4, 'DIR05', 'ESTADO, MERCADO E TERCEIRO SETOR', 1, 30],
+  [5, 'DIR03', 'FILOSOFIA GERAL E JURÍDICA', 1, 30],
+  [6, 'DIR02', 'FUNDAMENTOS DA LÍNGUA PORTUGUESA E REDAÇÃO OFICIAL', 1, 30],
+  [7, 'DIR06', 'FUNDAMENTOS DA SOCIOLOGIA E PENSAMENTO SOCIAL BRASILEIRO', 1, 30],
+  [8, 'DIR08', 'HISTÓRIA DO DIREITO E DAS INSTITUIÇÕES JURÍDICAS', 1, 30],
+  [9, 'DIR04', 'INTRODUÇÃO AO ESTUDO DO DIREITO', 1, 60],
+  [10, 'DIR10', 'PROJETO RESOC', 1, 40],
+  [11, 'DIR17', 'ATIVIDADES COMPLEMENTARES II', 2, 20],
+  [12, 'DIR11', 'DIREITO DO TERCEIRO SETOR: FILANTROPIA E RESPONSABILIDADE SOCIAL', 2, 30],
+  [13, 'DIR12', 'FUNDAMENTOS DO CONSTITUCIONALISMO E DA CONSTITUIÇÃO', 2, 60],
+  [14, 'DIR18', 'PROJETO RESOC', 2, 40],
+  [15, 'DIR16', 'TEORIA DA EMPRESA', 2, 60],
+  [16, 'DIR15', 'TEORIA DO CRIME', 2, 60],
+  [17, 'DIR13', 'TEORIA GERAL DO DIREITO CIVIL', 2, 60],
+  [18, 'DIR14', 'TEORIA GERAL DO PROCESSO', 2, 60],
+  [19, 'DIR26', 'ATIVIDADES COMPLEMENTARES III', 3, 20],
+  [20, 'DIR19', 'CIÊNCIA, MÉTODO E PESQUISA CIENTÍFICA SOCIAL', 3, 30],
+  [21, 'DIR21', 'DIREITO DAS OBRIGAÇÕES', 3, 60],
+  [22, 'DIR20', 'ENTES FEDERATIVOS E OS PODERES CONSTITUCIONAIS', 3, 60],
+  [23, 'DIR22', 'PROCESSO DE CONHECIMENTO', 3, 60],
+  [24, 'DIR26', 'PROJETO RESOC', 3, 40],
+  [25, 'DIR23', 'SOCIEDADES EMPRESARIAIS', 3, 60],
+  [26, 'DIR24', 'TEORIA DA PENA', 3, 60],
+  [27, 'DIR25', 'TEORIA GERAL DO DIREITO', 3, 30],
+  [28, 'DIR29', 'CRIMES EM ESPÉCIE I', 4, 60],
+  [29, 'DIR27', 'INSTITUIÇÕES DEMOCRÁTICAS E ORDENS CONSTITUCIONAIS', 4, 60],
+  [30, 'DIR32', 'PROJETO RESOC', 4, 40],
+  [31, 'DIR30', 'RESPONSABILIDADE CIVIL', 4, 60],
+  [32, 'DIR27', 'TEORIA GERAL DOS CONTRATOS', 4, 60],
+  [33, 'DIR31', 'TÍTULO DE CRÉDITO', 4, 30],
+  [34, 'DIR28', 'TUTELAS PROVISÓRIAS E PROCEDIMENTOS ESPECIAIS', 4, 60],
+  [35, 'DIR33', 'CONTRATOS EM ESPÉCIE', 5, 60],
+  [36, 'DIR36', 'CRIMES EM ESPÉCIE II', 5, 60],
+  [37, 'DIR39', 'CUMPRIMENTO DE SENTENÇA E EXECUÇÃO DE TÍTULO EXTRAJUDICIAL', 5, 60],
+  [38, 'DIR38', 'ÉTICA PROFISSIONAL E ESTATUTO DA OAB', 5, 60],
+  [39, 'DIR35', 'PROJETO RESOC', 5, 40],
+  [40, 'DIR37', 'PSICOLOGIA', 5, 60],
+  [41, 'DIR34', 'RECUPERAÇÃO DE EMPRESAS E FALÊNCIA', 5, 30],
+];
+
+/** Impressão de cabeçalho em branco já montada em linhas únicas. */
+function grade01LineText(): string {
+  const lines = ['GRADE CURRICULAR VERSÃO DO CURSO DE', 'Nº Código Disciplina Período C.H. Pré-requisitos'];
+  for (const [num, code, name, period, ch] of G01_ROWS) {
+    lines.push(`${String(num).padStart(2, '0')} (${code}) ${name} ${period}º Per. ${ch}`);
+  }
+  return lines.join('\n');
+}
+
+/** Mesma impressão no fluxo de fragmentos (Skia), cabeçalho em branco. */
+function grade01FragmentText(): string {
+  const lines = [
+    'Usuário logado: 00000 - COORDENADOR EXEMPLO', 'Data/hora: 18/12/2026 20:04:43',
+    'GRADE CURRICULAR VERS', 'Ã', 'O DO CURSO DE',
+    'Nº', 'Código', 'Disciplina', 'Período', 'C.H.', 'Pré-', 'requisitos',
+  ];
+  for (const [num, code, name, period, ch] of G01_ROWS) {
+    lines.push(String(num).padStart(2, '0'), `(${code})`);
+    const cut1 = Math.max(4, Math.floor(name.length / 3));
+    const cut2 = Math.max(cut1 + 4, Math.floor((2 * name.length) / 3));
+    lines.push(name.slice(0, cut1), name.slice(cut1, cut2), name.slice(cut2));
+    lines.push(`${period}º Per.`, String(ch));
+  }
+  lines.push('CENTRO UNIVERSITÁRIO ITOP - UNITOP');
+  return lines.join('\n');
+}
+
+describe('matriz de Direito do e-ORBIT com cabeçalho em branco (grade 01)', () => {
+  it('reconhece a impressão mesmo sem versão e sem nome do curso no cabeçalho', () => {
+    expect(isEorbitMatrixText(grade01LineText())).toBe(true);
+    expect(isEorbitMatrixText(grade01FragmentText())).toBe(true);
+    expect(parseEorbitMatrixText(grade01LineText())).not.toBeNull();
+    expect(parseEorbitMatrixText(grade01FragmentText())).not.toBeNull();
+  });
+
+  it('lê os 41 componentes e soma 1.880h; curso NÃO vem do arquivo', () => {
+    for (const text of [grade01LineText(), grade01FragmentText()]) {
+      const grid = parseEorbitMatrixText(text);
+      expect(grid).not.toBeNull();
+      // O nome do curso não é inventado: vem vazio e marcado como
+      // não-lido do arquivo — vale a seleção do usuário na importação.
+      expect(grid!.courseName).toBe('');
+      expect(grid!.courseNameFromFile).toBe(false);
+      expect(grid!.components).toHaveLength(41);
+      expect(matrixHoursSum(grid!.components)).toBe(1880);
+      const codes = grid!.components.map(c => c.code);
+      expect(new Set(codes).size).toBe(39);
+      // Códigos repetidos da fonte sobrevivem como componentes distintos.
+      expect(codes.filter(c => c === 'DIR26')).toHaveLength(2);
+      expect(codes.filter(c => c === 'DIR27')).toHaveLength(2);
+      expect(grid!.components.filter(c => c.code === 'DIR27').map(c => c.name)).toEqual([
+        'INSTITUIÇÕES DEMOCRÁTICAS E ORDENS CONSTITUCIONAIS', 'TEORIA GERAL DOS CONTRATOS',
+      ]);
+      // Nome de célula multilinha chega íntegro.
+      expect(grid!.components.find(c => c.code === 'DIR02')?.name)
+        .toBe('FUNDAMENTOS DA LÍNGUA PORTUGUESA E REDAÇÃO OFICIAL');
+      // Publicação segue bloqueada pelos códigos repetidos (curadoria),
+      // como nas demais matrizes oficiais — o rascunho é que é liberado.
+      const errors = validateMatrixDraft(grid!.components).filter(i => i.level === 'error');
+      expect(errors).toHaveLength(2);
+      expect(errors.every(i => i.code === 'codigo-repetido')).toBe(true);
+    }
+  });
+
+  it('matriz com nome no cabeçalho segue marcada como lida do arquivo', () => {
+    const grid = parseEorbitMatrixText(lineText());
+    expect(grid!.courseName).toBe('DIREITO');
+    expect(grid!.courseNameFromFile).toBe(true);
+  });
+
+  it('rejeita o que não é matriz do e-ORBIT', () => {
+    // Linhas de componente sem a frase do cabeçalho da impressão: não basta
+    // a tabela parecer matriz — sem o cabeçalho do e-ORBIT, não reconhece.
+    const semCabecalho = G01_ROWS.slice(0, 3)
+      .map(([num, code, name, period, ch]) => `${String(num).padStart(2, '0')} (${code}) ${name} ${period}º Per. ${ch}`)
+      .join('\n');
+    expect(parseEorbitMatrixText(semCabecalho)).toBeNull();
+    expect(isEorbitMatrixText(semCabecalho)).toBe(false);
+    // Cabeçalho da impressão sem nenhuma linha de componente: também não.
+    expect(parseEorbitMatrixText('GRADE CURRICULAR VERSÃO DO CURSO DE\nNº Código Disciplina Período C.H. Pré-requisitos')).toBeNull();
+    expect(parseEorbitMatrixText('GRADE CURRICULAR VERSÃO 02 DO CURSO DE DIREITO')).toBeNull();
+  });
+});

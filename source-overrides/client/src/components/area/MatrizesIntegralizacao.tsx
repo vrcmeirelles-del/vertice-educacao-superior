@@ -231,7 +231,9 @@ export default function MatrizesIntegralizacao({
       const { courses: grids, sha256 } = await readEorbitMatrixPdf(file);
       setImported({ filename: file.name, sha256, grids });
       const grid = grids[0];
-      setNotice(`Pré-visualização pronta: matriz oficial do e-ORBIT de ${grid.courseName} — ${grid.components.length} componentes com código, ${matrixHoursSum(grid.components)}h somadas. Nada foi salvo ainda.`);
+      setNotice(grid.courseName
+        ? `Pré-visualização pronta: matriz oficial do e-ORBIT de ${grid.courseName} — ${grid.components.length} componentes com código, ${matrixHoursSum(grid.components)}h somadas. Nada foi salvo ainda.`
+        : `Pré-visualização pronta: matriz oficial do e-ORBIT — ${grid.components.length} componentes com código, ${matrixHoursSum(grid.components)}h somadas. O arquivo não traz o nome do curso no cabeçalho (o portal imprime assim para esta grade): vale o curso que você selecionar em "Curso no portal". Nada foi salvo ainda.`);
     } catch (e) {
       setImported(null);
       setImportError(e instanceof Error ? e.message : 'Não foi possível ler o PDF da matriz do e-ORBIT.');
@@ -482,7 +484,13 @@ export default function MatrizesIntegralizacao({
                 components: meta.components,
                 groups: grid.groups,
               });
-              setNotice(`Rascunho salvo: ${grid.courseName} — ${meta.label} v${r.version}. Publique curso a curso após conferir.`);
+              // Nome do arquivo quando ele identifica o curso; quando o
+              // arquivo NÃO identifica (cabeçalho em branco), o nome
+              // exibido é o do curso SELECIONADO — é ele que vale.
+              const savedCourseName = grid.courseName
+                || courses.find(c => c.id === meta.courseId)?.name
+                || '';
+              setNotice(`Rascunho salvo: ${savedCourseName} — ${meta.label} v${r.version}. Publique curso a curso após conferir.`);
               await reload();
             } catch (e) {
               setLoadError(e instanceof Error ? e.message : 'Não foi possível salvar o rascunho.');
@@ -745,6 +753,10 @@ interface DraftMeta {
 
 function matchCourse(gridName: string, courses: Course[]): string {
   const target = normalizeName(gridName);
+  // Nome vazio (arquivo sem curso identificado) NÃO casa com nada: sem a
+  // guarda, o casamento parcial por includes('') devolveria o primeiro
+  // curso da lista e a matriz nasceria pré-selecionada no curso errado.
+  if (!target) return '';
   const exact = courses.find(c => normalizeName(c.name) === target);
   if (exact) return exact.id;
   const partial = courses.find(c => {
@@ -814,7 +826,7 @@ function ImportPreview({
         <select value={selected} onChange={e => selectGrid(Number(e.target.value))}>
           {imported.grids.map((g, i) => (
             <option key={`${g.courseName}-${i}`} value={i}>
-              {g.courseName} — {g.components.length} componentes · {matrixHoursSum(g.components)}h
+              {g.courseName || '(curso não identificado no arquivo)'} — {g.components.length} componentes · {matrixHoursSum(g.components)}h
               {g.totalHoursDeclared ? ` de ${g.totalHoursDeclared}h declaradas` : ''}
             </option>
           ))}
@@ -844,6 +856,16 @@ function ImportPreview({
           <input value={validTo} onChange={e => setValidTo(e.target.value)} placeholder="opcional" size={7} />
         </label>
       </div>
+
+      {grid.courseNameFromFile === false && (
+        <div className="m-warnbox">
+          <strong>Curso não identificado no arquivo:</strong> o cabeçalho desta
+          impressão do e-ORBIT veio em branco — sem a versão da grade e sem o
+          nome do curso (o portal imprime assim para esta grade). A matriz será
+          salva no curso selecionado em <strong>Curso no portal</strong>, não
+          num nome lido do arquivo: confira a seleção antes de salvar.
+        </div>
+      )}
 
       {errors.length > 0 && (
         <div role="alert" className="m-error">
