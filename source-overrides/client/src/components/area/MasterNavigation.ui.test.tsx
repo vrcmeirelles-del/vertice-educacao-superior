@@ -64,4 +64,34 @@ describe('Master navigation and institution boundaries', () => {
     expect(document.body.style.overflow).not.toBe('hidden');
     expect(document.activeElement?.getAttribute('aria-label')).toBe('Abrir menu');
   });
+  it('toggles focus mode from the topbar and persists the choice', () => {
+    window.localStorage.removeItem('vertice-focus-mode');
+    render(<MasterLayout><p>Conteúdo</p></MasterLayout>);
+    const layout = host.querySelector('.master-layout')!;
+    expect(layout.classList.contains('is-focus')).toBe(false);
+    click('Modo foco');
+    expect(layout.classList.contains('is-focus')).toBe(true);
+    expect(window.localStorage.getItem('vertice-focus-mode')).toBe('1');
+    click('Restaurar colunas');
+    expect(layout.classList.contains('is-focus')).toBe(false);
+    expect(window.localStorage.getItem('vertice-focus-mode')).toBeNull();
+  });
+  it('restores focus mode from the persisted preference on mount', () => {
+    window.localStorage.setItem('vertice-focus-mode', '1');
+    render(<MasterLayout><p>Conteúdo</p></MasterLayout>);
+    expect(host.querySelector('.master-layout')!.classList.contains('is-focus')).toBe(true);
+    window.localStorage.removeItem('vertice-focus-mode');
+  });
+  it('toggles focus mode with Alt+Shift+F but not while typing in a field', () => {
+    window.localStorage.removeItem('vertice-focus-mode');
+    render(<MasterLayout><input aria-label="Campo de texto"/></MasterLayout>);
+    const layout = host.querySelector('.master-layout')!;
+    act(() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'F', altKey: true, shiftKey: true, bubbles: true })));
+    expect(layout.classList.contains('is-focus')).toBe(true);
+    const input = host.querySelector('input')!;
+    act(() => input.dispatchEvent(new KeyboardEvent('keydown', { key: 'F', altKey: true, shiftKey: true, bubbles: true })));
+    expect(layout.classList.contains('is-focus')).toBe(true);
+    act(() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'F', altKey: true, shiftKey: true, bubbles: true })));
+    expect(layout.classList.contains('is-focus')).toBe(false);
+  });
 });
