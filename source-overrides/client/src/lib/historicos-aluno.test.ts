@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { computeTrajectory, extractPdfText, matchEntries, parseEorbitDetailedTranscript, parseEorbitTranscript, parseTranscriptText } from '@/lib/historicos-aluno';
+import { computeStudentStats, computeTrajectory, extractPdfText, matchEntries, parseEorbitDetailedTranscript, parseEorbitTranscript, parseTranscriptText } from '@/lib/historicos-aluno';
 import { parseEorbitMatrixText } from '@/lib/eorbit-matriz';
 import type { MatrixComponentInput } from '@/lib/matrizes-integralizacao';
 
@@ -22,6 +22,12 @@ describe('histórico do aluno', () => {
     expect(p.declaredCompletedHours).toBe(180);
     expect(p.entries).toHaveLength(4);
     expect(p.entries[0]).toMatchObject({ code: 'D01', hours: 60, grade: 8.5, situation: 'AD' });
+    // Layout genérico não declara faltas: absences null, sem invenção.
+    expect(p.entries.every(e => e.absences === null)).toBe(true);
+    // Snapshot: média das notas lançadas (8,5; 7,0; 4,0 — o AC sem nota fica
+    // fora) = 6,5; reprovações: só o RN = 1.
+    expect(p.overallAverage).toBe(6.5);
+    expect(p.failureCount).toBe(1);
   });
   it('extrai texto de PDF sintético com stream comprimido', async () => {
     const content = 'BT /F1 12 Tf (1 2023/1 D01 Introducao ao Direito 60 8,5 AD) Tj ET';
@@ -127,6 +133,8 @@ describe('histórico do e-ORBIT', () => {
     expect(p.entries.map(e => e.code)).toEqual(['D01', 'D02', 'D03', 'D04', 'D05', 'D06', 'D07', 'D08', 'D09', 'D10']);
     expect(p.entries[0]).toMatchObject({ period: 1, semester: '2026/1', hours: 60, grade: 7.8, situation: 'AD' });
     expect(p.entries[9]).toMatchObject({ period: 2, semester: '2026/2', grade: 10 });
+    // O layout simples (hist) não tem coluna de faltas: absences null.
+    expect(p.entries.every(e => e.absences === null)).toBe(true);
     expect(p.warnings).toEqual([]);
   });
 
@@ -220,10 +228,19 @@ describe('histórico DETALHADO do e-ORBIT (hisd)', () => {
     // Parciais 7.4/8.8 e NEF "-" vêm antes: a nota gravada é a MÉDIA (8.1).
     expect(p.entries[0]).toMatchObject({ period: 1, semester: null, code: 'D01', hours: 60, grade: 8.1, situation: 'AD' });
     expect(p.entries[0].name).toBe('CIÊNCIA POLÍTICA E TEORIA GERAL DO ESTADO');
+    // FALTAS da âncora é persistida: D01 tem 6 faltas declaradas.
+    expect(p.entries[0].absences).toBe(6);
     // AC: sem FALTAS na fonte e com a sigla fatiada ("A"+"C"); média 7.5.
     expect(p.entries[1]).toMatchObject({ code: 'D02', hours: 60, grade: 7.5, situation: 'AC' });
-    // TR do e-ORBIT é Trancado: vira OU com a sigla original preservada.
+    expect(p.entries[1].absences).toBeNull();
+    // TR do e-ORBIT é Trancado: vira OU com a sigla original preservada;
+    // a linha traz FALTAS 0, que é dado da fonte e é gravado.
     expect(p.entries[2]).toMatchObject({ code: 'D06', grade: null, situation: 'OU', sourceSituation: 'TR' });
+    expect(p.entries[2].absences).toBe(0);
+    // Snapshot do hisd: média de 8,1 e 7,5 (D06 sem nota fica fora) = 7,8;
+    // nenhuma reprovação (TR/OU não conta).
+    expect(p.overallAverage).toBe(7.8);
+    expect(p.failureCount).toBe(0);
     expect(p.warnings).toEqual([]);
   });
 
@@ -244,7 +261,10 @@ describe('histórico DETALHADO do e-ORBIT (hisd)', () => {
     expect(p.declaredCompletedHours).toBe(90);
     expect(p.entries).toHaveLength(2);
     expect(p.entries[0]).toMatchObject({ code: 'D01', hours: 60, grade: 8.1, situation: 'AD' });
+    expect(p.entries[0].absences).toBe(6);
     expect(p.entries[1]).toMatchObject({ code: 'DIR08', hours: 30, grade: 7, situation: 'AC' });
+    // Linha AC sem a coluna FALTAS preenchida: absences null.
+    expect(p.entries[1].absences).toBeNull();
   });
 
   it('casa as disciplinas do hisd com a matriz por código exato', () => {
@@ -279,6 +299,20 @@ describe('histórico DETALHADO do e-ORBIT (hisd)', () => {
     expect(simple.entries[9].semester).toBe('2026/2');
   });
 
+  it('registro a salvar: faltas, média global e reprovações sobrevivem ao payload JSON da RPC', () => {
+    // A regra do banco (migração das faltas/média/reprovações): absences é
+    // NULL ou inteiro >= 0; overall_average é NULL ou 0..10 com 2 casas.
+    const detailed = parseTranscriptText(EORBIT_DETAILED_CELL_LINES.join('\n'));
+    const payload = JSON.parse(JSON.stringify({
+      entries: detailed.entries, overallAverage: detailed.overallAverage, failureCount: detailed.failureCount,
+    })) as typeof detailed & { overallAverage: number | null; failureCount: number };
+    expect(payload.entries.every(e => e.absences === null
+      || (Number.isInteger(e.absences) && (e.absences as number) >= 0))).toBe(true);
+    expect(payload.entries[0].absences).toBe(6);
+    expect(payload.overallAverage).toBe(7.8);
+    expect(payload.failureCount).toBe(0);
+  });
+
   it('trajetória com disciplinas sem semestre (hisd): agrupa sem quebrar', () => {
     const components = [comp('D01', 'Ciência Política e Teoria Geral do Estado', 60),
       comp('D02', 'Fundamentos da Filosofia', 60), comp('D06', 'Direito Civil I (Parte Geral)', 60, 2)];
@@ -287,5 +321,38 @@ describe('histórico DETALHADO do e-ORBIT (hisd)', () => {
     // D01 aprovada (60h) + D02 aproveitada (60h); D06 trancada (OU) não conta.
     expect(traj.completedHours).toBe(120);
     expect(traj.bySemester).toEqual([{ semester: 'não informado', count: 2, hours: 120 }]);
+  });
+});
+
+describe('snapshot de desempenho (média global e reprovações)', () => {
+  const entry = (grade: number | null, situation: string) => ({
+    period: 1, semester: null, code: 'D01', name: 'Disciplina', hours: 60,
+    grade, situation: situation as never, rawLine: '', absences: null,
+  });
+  it('média aritmética só das disciplinas com nota; AC/EQ sem nota fora da média', () => {
+    const stats = computeStudentStats([entry(8, 'AD'), entry(6, 'RN'), entry(null, 'AC'), entry(null, 'EQ'), entry(10, 'AF')]);
+    expect(stats.overallAverage).toBe(8);
+    expect(stats.gradedCount).toBe(3);
+    expect(stats.failureCount).toBe(1);
+  });
+  it('sem nenhuma nota, a média é null (não zero) e reprovações contam RF e RN', () => {
+    const stats = computeStudentStats([entry(null, 'RF'), entry(null, 'CU'), entry(null, 'OU')]);
+    expect(stats.overallAverage).toBeNull();
+    expect(stats.failureCount).toBe(1);
+  });
+  it('RA do e-ORBIT (reprovado após prova final) conta como reprovação: chega gravado como RN', () => {
+    const lines = [...EORBIT_CELL_LINES.slice(0, 27),
+      '3º', '2026/01', 'DISCIPLINA REPROVADA APÓS PROVA FINAL', 'D11', '60', '4.5', 'RA',
+      '3º', '2026/01', 'DISCIPLINA REPROVADA POR FALTAS', 'D12', '60', '-', 'RF'];
+    const p = parseTranscriptText(lines.join('\n'));
+    expect(p.entries[0]).toMatchObject({ situation: 'RN', sourceSituation: 'RA' });
+    expect(p.failureCount).toBe(2);
+    // A média inclui a nota do reprovado após prova final (4,5): é média
+    // final lançada. O RF sem nota fica fora.
+    expect(p.overallAverage).toBe(4.5);
+  });
+  it('arredonda a média global a 2 casas', () => {
+    const stats = computeStudentStats([entry(7.4, 'AD'), entry(8.8, 'AD'), entry(8.1, 'AD')]);
+    expect(stats.overallAverage).toBe(8.1);
   });
 });
