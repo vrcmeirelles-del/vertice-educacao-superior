@@ -37,7 +37,7 @@ begin
    raise exception 'Cobertura não coincide com as três listas homologadas'; end if;
  perform public.vertice_cpa_unitop_ac_reconcile();
  return n;
-end $;
+end $$;
 revoke all on function public.vertice_cpa_unitop_ac_import(jsonb) from public,anon,authenticated;
 grant execute on function public.vertice_cpa_unitop_ac_import(jsonb) to service_role;
 
