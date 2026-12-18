@@ -31,6 +31,45 @@ async function fetchEntry(campaign: CpaCampaign): Promise<Entry> {
   return {campaign,participation,results,participationError:!participation,resultError:campaign.status !== 'rascunho' && !results};
 }
 
+type AcRow={full_name:string;enrollment:string;course_label:string;hours:number;completed_at:string;declaration_id:string};
+function UnitopAcConcluintes(){
+  const [rows,setRows]=useState<AcRow[]|null>(null);
+  const [busy,setBusy]=useState(false);
+  const [notice,setNotice]=useState('');
+  async function load(){
+    setBusy(true);setNotice('');setRows(null);
+    try {
+      const {data,error}=await supabase.rpc('vertice_cpa_unitop_ac_list');
+      if(error || !Array.isArray(data)) throw new Error('unavailable');
+      setRows(data as AcRow[]);
+    }catch{setNotice('Relação indisponível. Confira o vínculo de coordenação e a autenticação multifator.');}
+    finally{setBusy(false);}
+  }
+  const csvCell=(value:unknown)=> {
+    const s=String(value??'');
+    return '"'+(/^[=+@\-\t\r]/.test(s)?"'"+s:s).replace(/"/g,'""')+'"';
+  };
+  function download(course:string){
+    const selected=(rows||[]).filter(r=>r.course_label===course);
+    const csv=['Nome;Matrícula;Curso;Horas;Conclusão;Declaração',...selected.map(r=>[r.full_name,r.enrollment,r.course_label,r.hours,new Date(r.completed_at).toLocaleString('pt-BR',{timeZone:'America/Araguaina'}),r.declaration_id].map(csvCell).join(';'))].join('\r\n');
+    const url=URL.createObjectURL(new Blob(['\uFEFF',csv],{type:'text/csv;charset=utf-8'}));
+    const a=document.createElement('a');a.href=url;a.download='CPA_UNITOP_2026-2_concluintes.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+  }
+  return <section style={{margin:'16px 0',padding:16,border:'1px solid #a7c8ae',borderRadius:8}} aria-label="Atividades complementares CPA UNITOP">
+    <h4 style={{margin:'0 0 8px'}}>CPA UNITOP — concluintes para lançamento de 3 horas</h4>
+    <p className="alumni-hint">A relação é restrita aos cursos com vínculo de coordenação ativo e MFA. Não contém respostas ou e-mails dos estudantes.</p>
+    <button className="alumni-btn-small" disabled={busy} onClick={()=>void load()}>{busy?'Consultando…':'Consultar concluintes'}</button>
+    {notice&&<p role="alert">{notice}</p>}
+    {rows && (rows.length===0?<p>Sem concluintes disponíveis para seus cursos.</p>:<>
+      {[...new Set(rows.map(r=>r.course_label))].map(course=><div key={course} style={{marginTop:12}}>
+        <strong>{course} — {rows.filter(r=>r.course_label===course).length} concluintes</strong>{' '}
+        <button className="alumni-btn-small" onClick={()=>download(course)}>Exportar CSV deste curso</button>
+        <div className="alumni-table-wrapper"><table className="alumni-table"><thead><tr><th>Nome</th><th>Matrícula</th><th>Horas</th></tr></thead><tbody>{rows.filter(r=>r.course_label===course).map(r=><tr key={r.declaration_id}><td>{r.full_name}</td><td>{r.enrollment}</td><td>{r.hours}</td></tr>)}</tbody></table></div>
+      </div>)}
+    </>)}
+  </section>;
+}
+
 export default function CpaInstrumentDashboard({institutionId,onInspect,selectedCampaignId}: {
   institutionId:string; onInspect:(id:string)=>void; selectedCampaignId?:string;
 }) {
@@ -80,6 +119,7 @@ export default function CpaInstrumentDashboard({institutionId,onInspect,selected
       <div><h3 style={{margin:0}}>BI da CPA — Públicos e instrumentos</h3><p className="alumni-hint">Dados de produção consultados sob demanda. Meta gerencial de adesão: {CPA_PARTICIPATION_TARGET}%.</p></div>
       <button className="alumni-btn-small" disabled={loading} onClick={()=>setRefresh(x=>x+1)}>Atualizar indicadores</button>
     </div>
+    {institutionId==='1f5fd5b4-93c6-4626-834d-136884915587' && <UnitopAcConcluintes/>}
     <div style={{display:'flex',flexWrap:'wrap',gap:12,marginBottom:12}}>
       <label>Público <select value={audience} onChange={e=>setAudience(e.target.value)}><option value="all">Todos</option>{shownAudiences.map(k=><option key={k} value={k}>{audiences[k]}</option>)}</select></label>
       <label>Situação <select value={stage} onChange={e=>setStage(e.target.value)}><option value="current">Ativas e não liberadas</option><option value="closed">Encerradas</option><option value="all">Todas</option></select></label>

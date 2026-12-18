@@ -37,6 +37,11 @@ function CpaQuestionario() {
   const [answers, setAnswers] = useState<Record<string, { value: string; text: string; is_na: boolean; is_dk: boolean }>>({});
   const [page, setPage] = useState(0);
   const [submitted, setSubmitted] = useState(false);
+  const [acEnabled,setAcEnabled] = useState(false);
+  const [declarationEmail,setDeclarationEmail] = useState('');
+  const [confirmDeclarationEmail,setConfirmDeclarationEmail] = useState('');
+  const [acStatus,setAcStatus] = useState('');
+  const [acMail,setAcMail] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -53,7 +58,7 @@ function CpaQuestionario() {
         if (intro.data.mode === 'student') {
           if (!Array.isArray(intro.data.courses) || !intro.data.courses.length ||
               !intro.data.courses.every((value: unknown) => typeof value === 'string' && value.length > 0 && value.length <= 120)) throw new Error('unavailable');
-          setCourseOptions(intro.data.courses); setAccessMode('student');
+          setCourseOptions(intro.data.courses); setAccessMode('student'); setAcEnabled(intro.data.ac_enabled === true);
           setAccessTitle(intro.data.title || 'Autoavaliação institucional'); setLoading(false); return;
         }
         if (intro.data.mode === 'person') {
@@ -102,7 +107,7 @@ function CpaQuestionario() {
       if (validationError || !data?.ok || !data.session || !data.campaign || !data.questions?.length) {
         setError('Não foi possível validar seu acesso. Confira seus dados ou consulte a CPA, inclusive se já respondeu.'); return;
       }
-      setCpaSession(data.session); setCampaign(data.campaign); setQuestions(data.questions);
+      setCpaSession(data.session); setCampaign(data.campaign); setQuestions(data.questions); setAcEnabled(data.ac_enabled === true);
       setInstName(data.institution_name || ''); setPage(0);
       if(Array.isArray(data.teacher_targets)){setTeacherTargets(data.teacher_targets);const turmaList=[...new Set<string>(data.teacher_targets.map((t:TeacherTarget)=>t.turma))];setTeacherTurma(turmaList.length===1?turmaList[0]:'');}
     } catch {
@@ -128,6 +133,9 @@ function CpaQuestionario() {
 
   const handleSubmit = async () => {
     if (saving || !campaign || questions.length === 0 || (teacherTargets && !teacherTarget)) return;
+    if(acEnabled && (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(declarationEmail.trim()) || declarationEmail.trim().toLowerCase() !== confirmDeclarationEmail.trim().toLowerCase())){
+      setError('Informe e confirme um e-mail válido para receber a declaração.'); return;
+    }
     // Check required
     const unanswered = questions.filter(q => q.required && !answers[q.id]?.value && !answers[q.id]?.text && !answers[q.id]?.is_na && !answers[q.id]?.is_dk);
     if (unanswered.length > 0) {
@@ -149,12 +157,13 @@ function CpaQuestionario() {
           }] : [];
         });
         const result = await supabase.functions.invoke('vertice-student-portal', {
-          body: { action: 'cpa_submit', campaign_id: campaign.id, session: cpaSession, answers: payload, ...(teacherTarget ? { target_id:teacherTarget.id } : {}) }
+          body: { action: 'cpa_submit', campaign_id: campaign.id, session: cpaSession, answers: payload, ...(acEnabled ? {declaration_email:declarationEmail.trim()} : {}), ...(teacherTarget ? { target_id:teacherTarget.id } : {}) }
         });
         if (result.error || !result.data?.ok) {
           setError('Não foi possível concluir o envio. Confira as respostas e tente novamente; se o acesso expirou, reabra a avaliação.'); return;
         }
         if(teacherTarget && teacherTargets && !result.data.all_done){setTeacherTargets(teacherTargets.filter(t=>t.turma===teacherTarget.turma).map(t=>t.id===teacherTarget.id?{...t,completed:true}:t));setTeacherTurma(teacherTarget.turma);setTeacherTarget(null);setAnswers({});setPage(0);return;}
+        setAcStatus(result.data.ac_status || ''); setAcMail(result.data.ac_mail || ''); setDeclarationEmail(''); setConfirmDeclarationEmail('');
         setCpaSession(''); setAnswers({}); setSubmitted(true); return;
       }
       if (accessMode === 'anonymous') {
@@ -210,6 +219,8 @@ function CpaQuestionario() {
         <div style={{ fontSize: '3rem', marginBottom: 12 }}>✅</div>
         <h2 style={{ margin: '0 0 8px', color: '#16a34a' }}>Avaliação enviada!</h2>
         <p style={{ color: '#475569' }}>Obrigado pela sua participação. As respostas contribuem para a melhoria da instituição e não incluem o identificador utilizado para validação.</p>
+        {acStatus==='pending' && <p style={{color:'#14532d'}}>Sua participação neste instrumento foi registrada. Conclua os demais questionários aplicáveis para obter as 3 horas. <a href="/cpa-avaliacao?instituicao=unitop&publico=alunos">Voltar aos questionários</a></p>}
+        {acStatus==='issued' && <p style={{color:'#14532d'}}><strong>Parabéns! Você concluiu os instrumentos aplicáveis e faz jus a 3 horas de atividades complementares.</strong> {acMail==='accepted'?'O envio da sua declaração foi aceito pelo serviço de e-mail. Confira também o spam.':'Sua declaração está registrada, mas o envio por e-mail ainda não foi confirmado. Procure a CPA para regularizar, sem responder novamente.'}</p>}
         {instName && <p style={{ fontSize: '.85rem', color: '#64748b', marginTop: 12 }}>{instName}</p>}
       </div>
     </div>
@@ -355,6 +366,17 @@ function CpaQuestionario() {
 
       {error && <p style={{ color: '#dc2626', fontSize: '.85rem', margin: '12px 0', fontWeight: 600 }}>{error}</p>}
 
+      {acEnabled && page===totalPages-1 && <div style={{...box,border:'1px solid #86b69a',background:'#f0fdf4',marginTop:16}}>
+        <h3 style={{margin:'0 0 8px',color:'#14532d'}}>Declaração de participação — 3 horas</h3>
+        <p>Informe o e-mail em que deseja receber sua declaração após concluir todos os instrumentos discentes aplicáveis. Esse endereço não será associado às suas respostas.</p>
+        <label style={{display:'grid',gap:4,marginBottom:12}}>E-mail para declaração
+          <input type="email" autoComplete="email" maxLength={254} required value={declarationEmail} onChange={e=>setDeclarationEmail(e.target.value)} style={{padding:10,border:'1px solid #94a3b8',borderRadius:8,width:'100%',boxSizing:'border-box'}}/>
+        </label>
+        <label style={{display:'grid',gap:4}}>Confirme seu e-mail
+          <input type="email" autoComplete="off" maxLength={254} required value={confirmDeclarationEmail} onChange={e=>setConfirmDeclarationEmail(e.target.value)} style={{padding:10,border:'1px solid #94a3b8',borderRadius:8,width:'100%',boxSizing:'border-box'}}/>
+        </label>
+        <p style={{fontSize:'.85rem'}}>A coordenação receberá apenas a relação nominal de concluintes para lançamento manual. Suas respostas permanecem separadas.</p>
+      </div>}
       {/* Navegação */}
       <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 20, gap: 8 }}>
         <button disabled={page === 0} onClick={() => { setPage(p => p - 1); setError(''); }}
