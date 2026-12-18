@@ -122,6 +122,11 @@ describe('matriz oficial do e-ORBIT', () => {
     expect(grid!.components[0]).toMatchObject({ code: 'D01', period: 1, hoursTotal: 60 });
     expect(grid!.components[0].name).toBe('CIÊNCIA POLÍTICA E TEORIA GERAL DO ESTADO');
     expect(grid!.components[0].name).not.toContain('(D01)');
+    for (const c of grid!.components) {
+      expect(c.code).toMatch(/^D\d{2}$/);
+      expect(c.name).not.toMatch(/^\([A-Za-z]{1,4}\d{1,4}\)/);
+      expect(c.name).not.toContain(`(${c.code})`);
+    }
     // Numeração da fonte invertida: nº 49 é D50 e nº 50 é D49.
     expect(grid!.components.find(c => c.sortOrder === 49)?.code).toBe('D50');
     expect(grid!.components.find(c => c.sortOrder === 50)?.code).toBe('D49');
