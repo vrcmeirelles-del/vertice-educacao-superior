@@ -415,3 +415,162 @@ describe('matriz de Direito do e-ORBIT com cabeçalho em branco (grade 01)', () 
     expect(parseEorbitMatrixText('GRADE CURRICULAR VERSÃO 02 DO CURSO DE DIREITO')).toBeNull();
   });
 });
+
+/**
+ * Fixture da matriz oficial do e-ORBIT (Agronomia, grade 02): códigos,
+ * nomes, períodos e CH conferem com a impressão real (82 componentes,
+ * 4.482h). A linha 76 foge do padrão do curso: código LIBRA01 (prefixo
+ * de 5 letras), disciplina LIBRAS, célula de período "Optativa". Até a
+ * correção deste PR, o padrão de código do parser limitava o prefixo a
+ * 4 letras e a linha era descartada em silêncio — a matriz entrava com
+ * 81 componentes e 4.414h. A fonte também repete códigos (AGR77 ×3,
+ * AGR76 ×2): cada linha é um componente.
+ */
+const AGRO_ROWS: [number, string, string, number | 'Optativa', number, string?][] = [
+  [1, 'AGR04', 'COMUNICAÇÃO E EXPRESSÃO', 1, 34],
+  [2, 'AGR08', 'FUNDAMENTOS DE BIOLOGIA CELULAR', 1, 68],
+  [3, 'AGR03', 'INTRODUÇÃO À AGRONOMIA', 1, 34],
+  [4, 'AGR07', 'INTRODUÇÃO Á INFORMÁTICA', 1, 34],
+  [5, 'AGR06', 'MATEMÁTICA NA AGRICULTURA', 1, 68],
+  [6, 'AGR05', 'QUÍMICA INORGÂNICA E ORGÂNICA PARA CIÊNCIAS AGRÁRIAS', 1, 68],
+  [7, 'AGR01', 'ZOOTECNIA GERAL', 1, 34],
+  [8, 'AGR15', 'ECOLOGIA: CULTURA, SOCIEDADE E MEIO AMBIENTE', 2, 34],
+  [9, 'AGR10', 'ESTATÍSTICA PARA AGRICULTURA', 2, 68],
+  [10, 'AGR12', 'FÍSICA APLICADA À AGRICULTURA', 2, 68],
+  [11, 'AGR09', 'GÊNESE E MORFOLOGIA DO SOLO', 2, 68],
+  [12, 'AGR14', 'METODOLOGIA CIENTÍFICA (EAD)', 2, 68],
+  [13, 'AGR13', 'MICROBIOLOGIA AGRÍCOLA', 2, 34],
+  [14, 'AGR11', 'MORFOLOGIA E SISTEMÁTICA VEGETAL', 2, 68],
+  [15, 'AGR19', 'AGROMETEOROLOGIA', 3, 68],
+  [16, 'AGR16', 'BIOQUÍMICA VEGETAL', 3, 68],
+  [17, 'AGR18', 'GENÉTICA BÁSICA E EVOLUÇÃO DAS PLANTAS', 3, 68],
+  [18, 'AGR17', 'HIDRAULICA', 3, 68],
+  [19, 'AGR02', 'MECÂNICA E MÁQUINAS AGRÍCOLAS', 3, 34],
+  [20, 'AGR20', 'NOÇÕES BÁSICAS DE DESENHO TÉCNICO', 3, 34],
+  [21, 'AGR21', 'PROPRIEDADES FÍSICAS, QUÍMICAS E CLASSIFICAÇÃO DOS SOLOS', 3, 34],
+  [22, 'AGR26', 'ENTOMOLOGIA AGRÍCOLA', 4, 68],
+  [23, 'AGR22', 'EXPERIMENTAÇÃO AGRÍCOLA', 4, 68],
+  [24, 'AGR25', 'FERTILIDADE DO SOLO E NUTRIÇÃO DE PLANTAS', 4, 68],
+  [25, 'AGR24', 'FISIOLOGIA VEGETAL', 4, 68],
+  [26, 'AGR23', 'FITOPATOLOGIA AGRÍCOLA', 4, 68],
+  [27, 'AGR27', 'ECOFISIOLOGIA DA PRODUÇÃO VEGETAL (EAD)', 5, 34],
+  [28, 'AGR77', 'FORRAGICULTURA E CONSERVAÇÃO DE PASTAGENS', 5, 68, '(AGR24)'],
+  [29, 'AGR32', 'FORRAGICULTURA E NUTRIÇÃO ANIMAL', 5, 34],
+  [30, 'AGR29', 'IRRIGAÇÃO E DRENAGEM', 5, 68],
+  [31, 'AGR33', 'MANEJO DE PLANTAS DANINHAS', 5, 68],
+  [32, 'AGR31', 'MECANIZAÇÃO AGRÍCOLA', 5, 68],
+  [33, 'AGR28', 'TOPOGRAFIA APLICADA AS CIÊNCIAS AGRÁRIAS', 5, 68],
+  [34, 'AGR39', 'BIOTECNOLOGIA NA AGRICULTURA', 6, 34],
+  [35, 'AGR40', 'ECONOMIA E ADMINISTRAÇÃO DE EMPREENDIMENTOS RURAIS (EAD)', 6, 34],
+  [36, 'AGR35', 'FITOTECNIA I – GRÃOS E CEREAIS. MILHO, ARROZ, TRIGO E SORGO.', 6, 68],
+  [37, 'AGR36', 'MELHORAMENTO GENÉTICO DE PLANTAS', 6, 68],
+  [38, 'AGR34', 'OLERICULTURA I', 6, 68],
+  [39, 'AGR38', 'SENSORIAMENTO REMOTO E GEOPROCESSAMENTO', 6, 68],
+  [40, 'AGR37', 'SILVICULTURA', 6, 34],
+  [41, 'AGR30', 'CONSTRUÇÕES RURAIS', 7, 34],
+  [42, 'AGR41', 'FITOTECNIA II - PROTEICAS E OLEAGINOSAS - SOJA, FEIJÃO, CAUPI E AMENDOIM.', 7, 68],
+  [43, 'AGR46', 'FLORICULTURA TROPICAL E PAISAGISMO', 7, 68],
+  [44, 'AGR45', 'FRUTICULTURA I', 7, 34],
+  [45, 'AGR42', 'HIDROLOGIA E MANEJO DE BACIAS HIDROGRÁFICAS', 7, 34],
+  [46, 'AGR44', 'OLERICULTURA II', 7, 34],
+  [47, 'AGR47', 'OPTATIVA (EAD)', 7, 34],
+  [48, 'AGR43', 'SOCIOLOGIA E EXTENSÃO RURAL', 7, 68],
+  [49, 'AGR68', 'APICULTURA E MELIPONICULTURA', 8, 34],
+  [50, 'AGR48', 'FITOTECNIA III - MATÉRIAS-PRIMAS AGROINDUSTRIAIS - CANA-DE-AÇÚCAR, ALGODÃO, GIRASSOL E DENDÊ', 8, 34],
+  [51, 'AGR50', 'FRUTICULTURA II', 8, 68],
+  [52, 'AGR49', 'MANEJO E CONSERVAÇÃO DO SOLO E ÁGUA', 8, 34],
+  [53, 'AGR54', 'OPTATIVA II', 8, 34],
+  [54, 'AGR52', 'PROCESSAMENTO DE PRODUTOS AGROINDUSTRIAIS', 8, 68],
+  [55, 'AGR53', 'PRODUÇÃO DE MONOGÁSTRICOS', 8, 34],
+  [56, 'AGR51', 'PRODUÇÃO DE RUMINANTES', 8, 68],
+  [57, 'AGR77', 'TÓPICOS ESPECIAIS EM INTEGRAÇÃO DE CONHECIMENTOS, COMPETÊNCIAS E ATUAÇÃO PROFISSIONAL EM AGRONOMIA', 8, 34],
+  [58, 'AGR61', 'AGROECOLOGIA', 9, 34],
+  [59, 'AGR58', 'AVALIAÇÃO E PERÍCIA TÉCNICA AGROPECUÁRIA', 9, 34],
+  [60, 'AGR59', 'FISIOLOGIA E TECNOLOGIA DE PÓS-COLHEITA', 9, 68],
+  [61, 'AGR60', 'FITOTECNIA IV - RAÍZES E TUBÉRCULOS - MANDIOCA, INHAME E BATATA-DOCE.', 9, 68],
+  [62, 'AGR57', 'GESTÃO AMBIENTAL APLICADA À AGRONOMIA', 9, 34],
+  [63, 'AGR55', 'PRODUÇÃO E TECNOLOGIA DE SEMENTES', 9, 68],
+  [64, 'AGR78', 'SECAGEM E ARMAZENAMENTO DE GRÃOS', 9, 68, '(AGR55)'],
+  [65, 'AGR62', 'TCC I (EAD)', 9, 34],
+  [66, 'AGR56', 'TÉCNICAS DE PROPAGAÇÃO VEGETATIVA', 9, 34],
+  [67, 'AGR63', 'ESTÁGIO CURRICULAR SUPERVISIONADO', 10, 300],
+  [68, 'AGR64', 'TCC II', 10, 68],
+  [69, 'AGR72', 'CAFEICULTURA - DO PLANTIO A QUALIDADE DE BEBIDA', 'Optativa', 34],
+  [70, 'AGR75', 'CULTURAS DE INTERESSE PARA PRODUÇÃO DE BIODIESEL - MAMONA E PINHÃO MANSO', 'Optativa', 34],
+  [71, 'AGR71', 'DIREITO AGRÁRIO', 'Optativa', 34],
+  [72, 'AGR76', 'ESTATÍSTICA BÁSICA', 'Optativa', 68, '(AGR06)'],
+  [73, 'AGR76', 'FÍSICA APLICADA A CIÊNCIAS AGRÁRIAS', 'Optativa', 68, '(AGR06)'],
+  [74, 'AGR73', 'HISTÓRIA E CULTURA AFRO-BRASILEIRA E INDÍGENA', 'Optativa', 68],
+  [75, 'AGR74', 'INGLÊS INSTRUMENTAL EM AGRONOMIA', 'Optativa', 34],
+  [76, 'LIBRA01', 'LIBRAS – LÍNGUA BRASILEIRA DE SINAIS', 'Optativa', 68],
+  [77, 'AGR69', 'PLANTAS MEDICINAIS, AROMÁTICAS E CONDIMENTARES', 'Optativa', 34],
+  [78, 'AGR66', 'PROJETOS AGROPECUÁRIOS - ELABORAÇÃO, ANÁLISE E CAPTAÇÃO DE RECURSOS', 'Optativa', 34],
+  [79, 'AGR65', 'PROJETOS DE EXTENSÃO RURAL', 'Optativa', 34],
+  [80, 'AGR77', 'RELAÇÕES ÉTNICOS-RACIAIS', 'Optativa', 68],
+  [81, 'AGR70', 'TECNOLOGIA E APLICAÇÃO DE DEFENSIVOS AGRÍCOLAS', 'Optativa', 34],
+  [82, 'AGR67', 'TÓPICOS ESPECIAIS EM BOVINOCULTURA DE CORTE E LEITE', 'Optativa', 34],
+];
+
+function agroLineText(): string {
+  const lines = ['GRADE CURRICULAR VERSÃO 02 DO CURSO DE AGRONOMIA', 'Nº Código Disciplina Período C.H. Pré-requisitos'];
+  for (const [num, code, name, period, ch, pre] of AGRO_ROWS) {
+    const periodText = period === 'Optativa' ? 'Optativa' : `${period}º Per.`;
+    lines.push(`${String(num).padStart(2, '0')} (${code}) ${name} ${periodText} ${ch}${pre ? ` ${pre}` : ''}`);
+  }
+  return lines.join('\n');
+}
+
+describe('matriz de Agronomia do e-ORBIT (grade 02) — código fora do padrão do curso', () => {
+  it('lê os 82 componentes e soma 4.482h, sem perder a linha da LIBRAS (LIBRA01)', () => {
+    const grid = parseEorbitMatrixText(agroLineText());
+    expect(grid).not.toBeNull();
+    expect(grid!.courseName).toBe('AGRONOMIA');
+    expect(grid!.components).toHaveLength(82);
+    expect(matrixHoursSum(grid!.components)).toBe(4482);
+    // A linha 76 entra inteira: código próprio, nome limpo, optativa no
+    // último período da grade (convenção da célula "Optativa").
+    expect(grid!.components.find(c => c.sortOrder === 76)).toMatchObject({
+      code: 'LIBRA01', name: 'LIBRAS – LÍNGUA BRASILEIRA DE SINAIS',
+      kind: 'optativa', period: 10, hoursTotal: 68,
+    });
+    // Códigos repetidos da fonte sobrevivem como componentes distintos.
+    const countByCode = new Map<string, number>();
+    for (const c of grid!.components) countByCode.set(c.code, (countByCode.get(c.code) ?? 0) + 1);
+    expect(countByCode.get('AGR77')).toBe(3);
+    expect(countByCode.get('AGR76')).toBe(2);
+    const repeated = validateMatrixDraft(grid!.components)
+      .filter(i => i.level === 'error' && i.code === 'codigo-repetido');
+    expect(repeated).toHaveLength(3);
+    expect(grid!.groups).toContainEqual({ kind: 'optativas', minComponents: 16, minHours: 714 });
+  });
+
+  it('aceita o código LIBRA01 também no fluxo de fragmentos', () => {
+    const fragments = [
+      'GRADE CURRICULARVERS', 'ÃO 02 DO CURSO DE AGRONOMIA',
+      'Nº', 'Código', 'Disciplina', 'Período', 'C.H.', 'Pré-', 'requisitos',
+      '01', '(AGR04)', 'COMUNICAÇÃO E EXPRESSÃO', '1º Per.', '34',
+      '76', '(LIBRA01)', 'LIBRAS – LÍNGUA BRASILEIRA DE SINAIS', 'Optativa', '68',
+    ].join('\n');
+    const grid = parseEorbitMatrixText(fragments);
+    expect(grid).not.toBeNull();
+    expect(grid!.courseName).toBe('AGRONOMIA');
+    expect(grid!.components).toHaveLength(2);
+    expect(grid!.components[1]).toMatchObject({ code: 'LIBRA01', kind: 'optativa', hoursTotal: 68 });
+  });
+
+  it('sigla entre parênteses sem dígito continua fora: não vira código nem quebra a linha', () => {
+    // "(CE)" e "(EAD)" fazem parte do nome em várias grades; o código
+    // exige ao menos um dígito — a ampliação do prefixo não muda isso.
+    const text = [
+      'GRADE CURRICULAR VERSÃO 02 DO CURSO DE AGRONOMIA',
+      'Nº Código Disciplina Período C.H. Pré-requisitos',
+      '01 (AGR47) OPTATIVA (EAD) 7º Per. 34',
+      '02 (AGR14) METODOLOGIA CIENTÍFICA (EAD) 2º Per. 68',
+    ].join('\n');
+    const grid = parseEorbitMatrixText(text);
+    expect(grid).not.toBeNull();
+    expect(grid!.components).toHaveLength(2);
+    expect(grid!.components.map(c => c.code)).toEqual(['AGR47', 'AGR14']);
+    expect(grid!.components[0].name).toBe('OPTATIVA (EAD)');
+  });
+});

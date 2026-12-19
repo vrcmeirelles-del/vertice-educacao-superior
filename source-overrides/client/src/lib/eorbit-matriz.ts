@@ -47,14 +47,22 @@ const HEADER_RE = /GRADE CURRICULAR VERS[ÃA]O(?:\s+(\d+))?\s+DO CURSO DE\s*(.*)
  * acontece quando o espaço entre fragmentos é só o avanço do Td e a
  * reconstrução por posição junta os fragmentos sem espaço. */
 const HEADER_GLUE_RE = /GRADE\s*CURRICULAR\s*VERS[ÃA]O\s*(\d+)?\s*DO\s*CURSO\s*DE\s*(.*)/i;
-const CODE_TOKEN_RE = /^\(([A-Za-z]{1,4}\d{1,4}[A-Za-z]?)\)$/;
+/** Código da disciplina na fonte: prefixo alfabético + dígitos, com
+ * letra final opcional (D01, DIR26, ADM08, AD100). O prefixo NÃO tem
+ * teto de letras: a fonte traz códigos fora do padrão do curso, como
+ * LIBRA01 (LIBRAS, Agronomia grade 02) — com teto de 4 letras a linha
+ * era descartada em silêncio e a matriz entrava incompleta. Exigir ao
+ * menos um dígito é o que separa o código de siglas entre parênteses
+ * que fazem parte do nome (ex.: "(CE)", "(EAD)"). */
+const CODE_SRC = '[A-Za-z]+\\d{1,4}[A-Za-z]?';
+const CODE_TOKEN_RE = new RegExp(`^\\((${CODE_SRC})\\)$`);
 const NUMBER_TOKEN_RE = /^\d{1,3}$/;
 const PERIOD_TOKEN_RE = /^(\d{1,2})\s*[ºo°]\s*Per\.?$/i;
 const PERIOD_SPLIT_RE = /^(\d{1,2})\s*[ºo°]$/;
 const OPTATIVA_TOKEN_RE = /^Optativa$/i;
 const HOURS_TOKEN_RE = /^\d{1,4}$/;
-const LINE_ROW_RE = /^(\d{1,3})\s+\(([A-Za-z]{1,4}\d{1,4}[A-Za-z]?)\)\s+(.+?)\s+(\d{1,2})\s*[ºo°]\s*Per\.?\s+(\d{1,4})\s*(.*)$/i;
-const LINE_OPTATIVA_RE = /^(\d{1,3})\s+\(([A-Za-z]{1,4}\d{1,4}[A-Za-z]?)\)\s+(.+?)\s+Optativa\s+(\d{1,4})\s*(.*)$/i;
+const LINE_ROW_RE = new RegExp(`^(\\d{1,3})\\s+\\((${CODE_SRC})\\)\\s+(.+?)\\s+(\\d{1,2})\\s*[ºo°]\\s*Per\\.?\\s+(\\d{1,4})\\s*(.*)$`, 'i');
+const LINE_OPTATIVA_RE = new RegExp(`^(\\d{1,3})\\s+\\((${CODE_SRC})\\)\\s+(.+?)\\s+Optativa\\s+(\\d{1,4})\\s*(.*)$`, 'i');
 const TABLE_HEADER_TOKENS = new Set(['nº', 'no', 'código', 'codigo', 'disciplina', 'período', 'periodo', 'c.h.', 'pré-', 'pre-', 'requisitos']);
 const PAGE_NOISE_RE = /^(centr|universit|ário|ario|itop|unitop|página|pagina|usuário|usuario|data\/hora)/i;
 
