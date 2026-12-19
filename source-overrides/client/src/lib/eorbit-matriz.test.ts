@@ -574,3 +574,89 @@ describe('matriz de Agronomia do e-ORBIT (grade 02) — código fora do padrão 
     expect(grid!.components[0].name).toBe('OPTATIVA (EAD)');
   });
 });
+
+describe('matriz de Enfermagem do e-ORBIT — código puramente numérico', () => {
+  // A fonte cadastra parte das disciplinas da Enfermagem com código só de
+  // dígitos, sempre entre parênteses na coluna de código: (06) FISIOLOGIA
+  // e (07) IMUNOLOGIA na grade 01 (o importador lia 58 componentes/3.702h
+  // em vez de 60/3.804h — perdia exatamente essas duas linhas), (06) nas
+  // grades 03 e 04 e, na grade 10, (06) e (62)–(66) PROJETOS INTEGRADORES
+  // I–V como optativas. O formato da fonte é sempre 2 dígitos com zero à
+  // esquerda; é só esse formato que o parser aceita como código numérico.
+  const ENF_LINES = [
+    'GRADE CURRICULAR VERSÃO 01 DO CURSO DE ENFERMAGEM',
+    'Nº Código Disciplina Período C.H. Pré-requisitos',
+    '01 (E01) ANATOMIA I 1º Per. 108',
+    '09 (06) FISIOLOGIA 2º Per. 68',
+    '10 (07) IMUNOLOGIA 2º Per. 34',
+  ].join('\n');
+
+  it('linha única: lê (06) e (07) como códigos, sem confundi-los com nº da linha ou CH', () => {
+    const grid = parseEorbitMatrixText(ENF_LINES);
+    expect(grid).not.toBeNull();
+    expect(grid!.courseName).toBe('ENFERMAGEM');
+    expect(grid!.components).toHaveLength(3);
+    expect(grid!.components.map(c => c.code)).toEqual(['E01', '06', '07']);
+    expect(grid!.components[1]).toMatchObject({ code: '06', name: 'FISIOLOGIA', period: 2, hoursTotal: 68 });
+    expect(grid!.components[2]).toMatchObject({ code: '07', name: 'IMUNOLOGIA', period: 2, hoursTotal: 34 });
+    expect(matrixHoursSum(grid!.components)).toBe(210);
+  });
+
+  it('linha única: optativa com código numérico — (62) PROJETOS INTEGRADORES I (grade 10)', () => {
+    const text = [
+      'GRADE CURRICULAR VERSÃO 10 DO CURSO DE ENFERMAGEM',
+      'Nº Código Disciplina Período C.H. Pré-requisitos',
+      '11 (06) FISIOLOGIA 2º Per. 68',
+      '66 (62) PROJETOS INTEGRADORES I Optativa 40',
+      '67 (63) PROJETOS INTEGRADORES II Optativa 60',
+    ].join('\n');
+    const grid = parseEorbitMatrixText(text);
+    expect(grid).not.toBeNull();
+    expect(grid!.components).toHaveLength(3);
+    expect(grid!.components[1]).toMatchObject({ code: '62', name: 'PROJETOS INTEGRADORES I', kind: 'optativa', hoursTotal: 40 });
+    expect(grid!.components[2]).toMatchObject({ code: '63', name: 'PROJETOS INTEGRADORES II', kind: 'optativa', hoursTotal: 60 });
+    expect(grid!.groups).toContainEqual({ kind: 'optativas', minComponents: 2, minHours: 100 });
+  });
+
+  it('fluxo de fragmentos: o token (06) entre parênteses vira código', () => {
+    const fragments = [
+      'GRADE CURRICULARVERS', 'ÃO 01 DO CURSO DE ENFERMAGEM',
+      'Nº', 'Código', 'Disciplina', 'Período', 'C.H.', 'Pré-', 'requisitos',
+      '01', '(E01)', 'ANATOMIA I', '1º Per.', '108',
+      '09', '(06)', 'FISIOLOGIA', '2º Per.', '68',
+      '10', '(07)', 'IMUNOLOGIA', '2º Per.', '34',
+    ].join('\n');
+    const grid = parseEorbitMatrixText(fragments);
+    expect(grid).not.toBeNull();
+    expect(grid!.components).toHaveLength(3);
+    expect(grid!.components.map(c => c.code)).toEqual(['E01', '06', '07']);
+    expect(grid!.components[1]).toMatchObject({ name: 'FISIOLOGIA', period: 2, hoursTotal: 68 });
+  });
+
+  it('guarda: (6) com um dígito só não é o formato da fonte — a linha não vira componente', () => {
+    const text = [
+      'GRADE CURRICULAR VERSÃO 01 DO CURSO DE ENFERMAGEM',
+      'Nº Código Disciplina Período C.H. Pré-requisitos',
+      '01 (E01) ANATOMIA I 1º Per. 108',
+      '09 (6) FISIOLOGIA 2º Per. 68',
+    ].join('\n');
+    const grid = parseEorbitMatrixText(text);
+    expect(grid).not.toBeNull();
+    expect(grid!.components.map(c => c.code)).toEqual(['E01']);
+  });
+
+  it('guarda: parêntese com dígitos dentro do NOME não vira código; (06) como pré-requisito não vira componente', () => {
+    const text = [
+      'GRADE CURRICULAR VERSÃO 01 DO CURSO DE ENFERMAGEM',
+      'Nº Código Disciplina Período C.H. Pré-requisitos',
+      '03 (E04) BIOLOGIA (06) CELULAR 1º Per. 68',
+      '11 (E12) PARASITOLOGIA 2º Per. 34 (06)',
+    ].join('\n');
+    const grid = parseEorbitMatrixText(text);
+    expect(grid).not.toBeNull();
+    expect(grid!.components).toHaveLength(2);
+    expect(grid!.components[0]).toMatchObject({ code: 'E04', name: 'BIOLOGIA (06) CELULAR' });
+    expect(grid!.components[1]).toMatchObject({ code: 'E12', name: 'PARASITOLOGIA' });
+    expect(grid!.components[1].prerequisites).toEqual([{ rawText: '(06)', kind: 'pre' }]);
+  });
+});
