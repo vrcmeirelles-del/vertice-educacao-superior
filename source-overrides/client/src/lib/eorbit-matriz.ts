@@ -53,8 +53,13 @@ const HEADER_GLUE_RE = /GRADE\s*CURRICULAR\s*VERS[ÃA]O\s*(\d+)?\s*DO\s*CURSO\s*
  * LIBRA01 (LIBRAS, Agronomia grade 02) — com teto de 4 letras a linha
  * era descartada em silêncio e a matriz entrava incompleta. Exigir ao
  * menos um dígito é o que separa o código de siglas entre parênteses
- * que fazem parte do nome (ex.: "(CE)", "(EAD)"). */
-const CODE_SRC = '[A-Za-z]+\\d{1,4}[A-Za-z]?';
+ * que fazem parte do nome (ex.: "(CE)", "(EAD)").
+ * Exportada e compartilhada com o parser de históricos
+ * (historicos-aluno.ts): o vocabulário de códigos da fonte é um só para
+ * matriz e histórico — uma constante única, para os dois leitores não
+ * divergirem de novo (o teto de 4 letras existia nos dois e a LIBRA01
+ * caía nos dois). */
+export const CODE_SRC = '[A-Za-z]+\\d{1,4}[A-Za-z]?';
 const CODE_TOKEN_RE = new RegExp(`^\\((${CODE_SRC})\\)$`);
 const NUMBER_TOKEN_RE = /^\d{1,3}$/;
 const PERIOD_TOKEN_RE = /^(\d{1,2})\s*[ºo°]\s*Per\.?$/i;

@@ -340,6 +340,100 @@ describe('histórico DETALHADO do e-ORBIT (hisd)', () => {
   });
 });
 
+describe('código com prefixo alfabético longo (LIBRA01) nos históricos', () => {
+  // Mesmo defeito corrigido no parser de matrizes (PR #377): os padrões de
+  // código dos históricos limitavam o prefixo alfabético a 4 letras, e a
+  // disciplina LIBRA01 (LIBRAS — prefixo LIBRA, 5 letras) era descartada
+  // em silêncio na importação, nos dois layouts (hist simples e hisd) e
+  // nas duas formas de cada um (célula por linha e linha única), além do
+  // formato genérico de texto colado.
+  it('hisd célula por linha: lê a LIBRA01 como as demais disciplinas', () => {
+    const end = EORBIT_DETAILED_CELL_LINES.indexOf('TR') + 1;
+    const lines = [...EORBIT_DETAILED_CELL_LINES.slice(0, end),
+      '2º', 'LIBRA01', 'LIBRAS – LÍNGUA BRASILEIRA DE SINAIS', 'Reg', '18', '68', '-', '-', '-', '8.0', '4', 'AD',
+      ...EORBIT_DETAILED_CELL_LINES.slice(end)];
+    const p = parseTranscriptText(lines.join('\n'));
+    expect(p.entries).toHaveLength(4);
+    expect(p.entries[3]).toMatchObject({ period: 2, code: 'LIBRA01', hours: 68, grade: 8, situation: 'AD' });
+    expect(p.entries[3].name).toBe('LIBRAS – LÍNGUA BRASILEIRA DE SINAIS');
+    expect(p.entries[3].absences).toBe(4);
+  });
+
+  it('hisd linha única: lê a LIBRA01', () => {
+    const lines = [
+      'HISTÓRICO ESCOLAR DETALHADO',
+      'MATRÍCULA: 00000003 ALUNO: ALUNO EXEMPLO DA SILVA',
+      'CURSO: AGRONOMIA CARGA HORÁRIA: 4482',
+      'PERÍODO CÓDIGO DISCIPLINA TIPO CRÉDITOS C.H. 1º NVA 2º NVA NEF MÉDIA FALTAS SITUAÇÃO',
+      '7º LIBRA01 LIBRAS – LÍNGUA BRASILEIRA DE SINAIS Reg 18 68 - - - 8.0 4 AD',
+      'CARGA HORÁRIA CURSADA: 68',
+    ];
+    const p = parseTranscriptText(lines.join('\n'));
+    expect(p.entries).toHaveLength(1);
+    expect(p.entries[0]).toMatchObject({ period: 7, code: 'LIBRA01', hours: 68, grade: 8, situation: 'AD' });
+    expect(p.entries[0].absences).toBe(4);
+  });
+
+  it('hist simples célula por linha: lê a LIBRA01', () => {
+    const cut = EORBIT_CELL_LINES.indexOf('CARGA HORÁRIA CURSADA:');
+    const lines = [...EORBIT_CELL_LINES.slice(0, cut),
+      '2º', '2026/02', 'LIBRAS – LÍNGUA BRASILEIRA DE SINAIS', 'LIBRA01', '68', '8.0', 'AD',
+      ...EORBIT_CELL_LINES.slice(cut)];
+    const p = parseTranscriptText(lines.join('\n'));
+    expect(p.entries).toHaveLength(11);
+    expect(p.entries[10]).toMatchObject({ period: 2, semester: '2026/2', code: 'LIBRA01', hours: 68, grade: 8, situation: 'AD' });
+  });
+
+  it('hist simples linha única: lê a LIBRA01', () => {
+    const lines = [
+      'MATRÍCULA: 00000000 ALUNO: ALUNO EXEMPLO DA SILVA',
+      'CURSO: AGRONOMIA CARGA HORÁRIA: 4482',
+      '2º 2026/02 LIBRAS – LÍNGUA BRASILEIRA DE SINAIS LIBRA01 68 8.0 AD',
+      'CARGA HORÁRIA CURSADA: 68',
+    ];
+    const p = parseTranscriptText(lines.join('\n'));
+    expect(p.entries).toHaveLength(1);
+    expect(p.entries[0]).toMatchObject({ code: 'LIBRA01', semester: '2026/2', hours: 68, grade: 8, situation: 'AD' });
+  });
+
+  it('texto genérico: lê a LIBRA01', () => {
+    const text = [
+      'Aluno: Maria Exemplo', 'Matrícula: 02700123', 'Curso: Agronomia',
+      'Ingresso: 2026/1', 'Forma de ingresso: Vestibular', 'CH cursada: 68',
+      '7 2026/1 LIBRA01 Libras – Língua Brasileira de Sinais 68 8,0 AD',
+    ].join('\n');
+    const p = parseTranscriptText(text);
+    expect(p.entries).toHaveLength(1);
+    expect(p.entries[0]).toMatchObject({ code: 'LIBRA01', hours: 68, grade: 8, situation: 'AD' });
+  });
+
+  it('casa a LIBRA01 do hisd com o componente LIBRA01 da matriz por código exato', () => {
+    const components = [comp('LIBRA01', 'Libras – Língua Brasileira de Sinais', 68, 7)];
+    const lines = [
+      'HISTÓRICO ESCOLAR DETALHADO',
+      'MATRÍCULA: 00000003 ALUNO: ALUNO EXEMPLO DA SILVA',
+      'CURSO: AGRONOMIA CARGA HORÁRIA: 4482',
+      'PERÍODO CÓDIGO DISCIPLINA TIPO CRÉDITOS C.H. 1º NVA 2º NVA NEF MÉDIA FALTAS SITUAÇÃO',
+      '7º LIBRA01 LIBRAS – LÍNGUA BRASILEIRA DE SINAIS Reg 18 68 - - - 8.0 4 AD',
+      'CARGA HORÁRIA CURSADA: 68',
+    ];
+    const matches = matchEntries(parseTranscriptText(lines.join('\n')).entries, components);
+    expect(matches[0]).toMatchObject({ status: 'automatico', rule: 'codigo_exato', componentCode: 'LIBRA01' });
+  });
+
+  it('sigla sem dígito na posição do código continua fora (não vira disciplina)', () => {
+    const lines = [
+      'HISTÓRICO ESCOLAR DETALHADO',
+      'MATRÍCULA: 00000003 ALUNO: ALUNO EXEMPLO DA SILVA',
+      'CURSO: AGRONOMIA CARGA HORÁRIA: 4482',
+      'PERÍODO CÓDIGO DISCIPLINA TIPO CRÉDITOS C.H. 1º NVA 2º NVA NEF MÉDIA FALTAS SITUAÇÃO',
+      '7º LIBRAS LÍNGUA BRASILEIRA DE SINAIS Reg 18 68 - - - 8.0 4 AD',
+      'CARGA HORÁRIA CURSADA: 68',
+    ];
+    expect(parseTranscriptText(lines.join('\n')).entries).toHaveLength(0);
+  });
+});
+
 describe('snapshot de desempenho (média global e reprovações)', () => {
   const entry = (grade: number | null, situation: string) => ({
     period: 1, semester: null, code: 'D01', name: 'Disciplina', hours: 60,
