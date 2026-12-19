@@ -331,8 +331,16 @@ export function validateMatrixDraft(
   }
   const hoursSum = components.reduce((sum, c) => sum + (c.hoursTotal || 0), 0);
   if (totalHoursDeclared !== undefined && hoursSum !== totalHoursDeclared) {
+    // Na matriz oficial do e-ORBIT, divergência que NÃO cabe no ajuste
+    // plausível das AC é pendência da fonte (warning): a fonte pode estar
+    // parcial e a publicação registra a divergência sem forçar as AC
+    // (decisão de Virgilio, 2026-12-18). Nas demais origens — e na
+    // oficial quando a divergência ainda cabe no ajuste — segue erro.
+    const plan = planComplementaryAdjustment(components, totalHoursDeclared, {
+      officialSource: options.officialSource,
+    });
     issues.push({
-      level: 'error',
+      level: plan.status === 'pendencia-fonte' ? 'warning' : 'error',
       code: 'ch-total-divergente',
       message: `Soma dos componentes (${hoursSum}h) diverge da CH total declarada (${totalHoursDeclared}h).`,
     });
@@ -420,7 +428,7 @@ export function matrixHoursSum(components: MatrixComponentInput[]): number {
 }
 
 export interface ComplementaryAdjustmentPlan {
-  status: 'sem-divergencia' | 'ajustavel' | 'bloqueado' | 'sem-declarada';
+  status: 'sem-divergencia' | 'ajustavel' | 'bloqueado' | 'sem-declarada' | 'pendencia-fonte';
   hoursSum: number;
   totalHoursDeclared: number | null;
   /** Soma menos declarada (negativo = falta CH na soma). */
@@ -441,10 +449,19 @@ export interface ComplementaryAdjustmentPlan {
  * negativa/zerada, AC final acima do teto de plausibilidade ou soma zerada
  * (componentes sem CH na fonte) bloqueiam a publicação com o motivo claro —
  * são os casos de Estética e Cosmética e de Terapia Ocupacional.
+ *
+ * Exceção da fonte oficial (decisão de Virgilio, 2026-12-18, mesmo
+ * espírito dos códigos repetidos): quando a matriz é a OFICIAL do
+ * e-ORBIT (`officialSource`) e a divergência não cabe no ajuste plausível
+ * das AC, o plano é 'pendencia-fonte' — publica SEM mexer nas AC e a
+ * divergência fica registrada como pendência. É o caso da grade 01 do
+ * Direito (fonte parcial: soma 1.880h × 4.200h declaradas). Manual/Word
+ * seguem bloqueados; soma zerada segue bloqueada em qualquer origem.
  */
 export function planComplementaryAdjustment(
   components: MatrixComponentInput[],
   totalHoursDeclared?: number | null,
+  options: { officialSource?: boolean } = {},
 ): ComplementaryAdjustmentPlan {
   const hoursSum = matrixHoursSum(components);
   const ac = components.filter(c => c.kind === 'atividades_complementares');
@@ -474,14 +491,22 @@ export function planComplementaryAdjustment(
       reason: 'Componentes sem carga horária na fonte (soma 0h): a divergência não é das Atividades Complementares e precisa de curadoria da CH dos componentes.',
     };
   }
-  if (newAcHours <= 0) {
-    return {
-      ...base, status: 'bloqueado', totalHoursDeclared, divergence, adjustment,
-      newAcHours, acCap,
-      reason: `A divergência de ${divergence}h não cabe nas Atividades Complementares (${acHours}h): o ajuste deixaria as AC em ${newAcHours}h. Corrija na curadoria.`,
-    };
-  }
-  if (newAcHours > acCap) {
+  if (newAcHours <= 0 || newAcHours > acCap) {
+    if (options.officialSource) {
+      const fmt = (n: number) => n.toLocaleString('pt-BR');
+      return {
+        ...base, status: 'pendencia-fonte', totalHoursDeclared, divergence, adjustment,
+        newAcHours, acCap,
+        reason: `Pendência da fonte oficial (e-ORBIT): a soma dos componentes (${fmt(hoursSum)}h) diverge da CH declarada (${fmt(totalHoursDeclared)}h) em ${fmt(divergence)}h; a matriz será publicada com a divergência registrada, sem ajuste nas Atividades Complementares.`,
+      };
+    }
+    if (newAcHours <= 0) {
+      return {
+        ...base, status: 'bloqueado', totalHoursDeclared, divergence, adjustment,
+        newAcHours, acCap,
+        reason: `A divergência de ${divergence}h não cabe nas Atividades Complementares (${acHours}h): o ajuste deixaria as AC em ${newAcHours}h. Corrija na curadoria.`,
+      };
+    }
     return {
       ...base, status: 'bloqueado', totalHoursDeclared, divergence, adjustment,
       newAcHours, acCap,

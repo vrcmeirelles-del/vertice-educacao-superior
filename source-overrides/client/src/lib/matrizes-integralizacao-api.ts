@@ -110,6 +110,22 @@ export interface PublishMatrixOptions {
   justification?: string;
   /** CH declarada informada na publicação, só quando ainda não há uma registrada. */
   totalHoursDeclared?: number;
+  /**
+   * Publica a matriz OFICIAL do e-ORBIT com a divergência de CH acima do
+   * teto das AC registrada como pendência, sem ajuste nas AC (validado no
+   * servidor; manual/Word seguem bloqueadas). Decisão de 2026-12-18.
+   */
+  registerChDivergencePendency?: boolean;
+}
+
+/** Divergência de CH da fonte oficial publicada como pendência. */
+export interface PublishChDivergencePendency {
+  hoursSum: number;
+  totalHoursDeclared: number;
+  /** Soma menos declarada (negativo = a soma está abaixo da declarada). */
+  divergence: number;
+  divergencePercent: number;
+  sourceKind: MatrixSourceKind | null;
 }
 
 export async function publishMatrix(
@@ -123,6 +139,8 @@ export async function publishMatrix(
     } | null;
     /** Códigos repetidos da fonte oficial publicados como pendência (só 'eorbit'). */
     duplicateCodes: string[];
+    /** Divergência de CH da fonte oficial publicada como pendência (só 'eorbit'). */
+    chDivergencePendency: PublishChDivergencePendency | null;
   }>(institutionId, null, 'publish', { matrixId, ...options });
 }
 

@@ -245,6 +245,29 @@ describe('validações de curadoria', () => {
       comRepetido.filter((_, i) => i !== 1), 136, {}, { officialSource: true });
     expect(issues.filter(i => i.code === 'codigo-repetido')).toEqual([]);
   });
+
+  // Decisão de Virgilio (2026-12-18): na matriz OFICIAL do e-ORBIT, a
+  // divergência de CH que excede o teto das AC é pendência (warning);
+  // na manual/Word, a mesma divergência segue erro impeditivo.
+  const grade01Parcial: MatrixComponentInput[] = [
+    { ...base, code: 'DIR01', name: 'Ciência Política', period: 1, hoursTotal: 1820, sortOrder: 1 },
+    {
+      ...base, code: 'DIR09', name: 'Atividades Complementares I', period: 1,
+      kind: 'atividades_complementares', hoursTotal: 60, repeatable: true, sortOrder: 2,
+    },
+  ];
+  it('matriz oficial do e-ORBIT: divergência de CH acima do teto é PENDÊNCIA (warning)', () => {
+    const issues = validateMatrixDraft(grade01Parcial, 4200, {}, { officialSource: true });
+    const div = issues.filter(i => i.code === 'ch-total-divergente');
+    expect(div).toHaveLength(1);
+    expect(div[0].level).toBe('warning');
+  });
+  it('matriz manual: a mesma divergência de CH acima do teto segue ERRO', () => {
+    const issues = validateMatrixDraft(grade01Parcial, 4200);
+    const div = issues.filter(i => i.code === 'ch-total-divergente');
+    expect(div).toHaveLength(1);
+    expect(div[0].level).toBe('error');
+  });
 });
 
 describe('validação da divergência nas Atividades Complementares', () => {
@@ -285,5 +308,28 @@ describe('validação da divergência nas Atividades Complementares', () => {
   it('sem CH declarada pede a declarada antes de publicar', () => {
     const plan = planComplementaryAdjustment([comp('Gestão', 'obrigatoria', 1500, 1)], null);
     expect(plan.status).toBe('sem-declarada');
+  });
+  it('matriz oficial com divergência acima do teto vira pendência da fonte, sem ajuste nas AC (Direito grade 01)', () => {
+    const components = [
+      comp('Direito Civil', 'obrigatoria', 1820, 1),
+      comp('Atividades Complementares', 'atividades_complementares', 60, 2),
+    ];
+    const official = planComplementaryAdjustment(components, 4200, { officialSource: true });
+    expect(official.status).toBe('pendencia-fonte');
+    expect(official).toMatchObject({ hoursSum: 1880, totalHoursDeclared: 4200, divergence: -2320 });
+    expect(official.reason).toContain('Pendência da fonte oficial (e-ORBIT)');
+    expect(official.reason).toContain('1.880h');
+    expect(official.reason).toContain('4.200h');
+    expect(official.reason).toContain('-2.320h');
+    expect(official.reason).toContain('sem ajuste nas Atividades Complementares');
+    // A mesma divergência, sem a origem oficial, segue bloqueada.
+    const manual = planComplementaryAdjustment(components, 4200);
+    expect(manual.status).toBe('bloqueado');
+    expect(manual.reason).toContain('teto de plausibilidade');
+  });
+  it('matriz oficial com divergência dentro do teto mantém o fluxo de ajuste nas AC (Administração grade 06)', () => {
+    const plan = planComplementaryAdjustment(
+      [comp('Gestão', 'obrigatoria', 2918, 1)], 3000, { officialSource: true });
+    expect(plan).toMatchObject({ status: 'ajustavel', adjustment: 82, newAcHours: 82 });
   });
 });
