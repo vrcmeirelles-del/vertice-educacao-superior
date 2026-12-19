@@ -126,6 +126,30 @@ export async function publishMatrix(
   }>(institutionId, null, 'publish', { matrixId, ...options });
 }
 
+export interface MatrixMetadataInput {
+  label: string;
+  shift: string;
+  modality: string;
+  validFromSemester?: string;
+  validToSemester?: string;
+}
+
+/**
+ * Edita SOMENTE os metadados (rótulo, turno, modalidade e vigências) de
+ * uma matriz em RASCUNHO — ação 'update_metadata' da RPC (migração
+ * 20261218220000). Nasce da trava dos rascunhos importados sem
+ * turno/vigência: a publicação os exige e não havia como preenchê-los
+ * num rascunho já salvo. O servidor recusa publicada/arquivada
+ * (imutável) e grava a edição em auditoria; componentes, CH declarada
+ * e fonte não são tocados.
+ */
+export async function updateMatrixMetadata(
+  institutionId: string, matrixId: string, meta: MatrixMetadataInput,
+) {
+  return call<{ matrixId: string; status: MatrixStatus; version: number }>(
+    institutionId, null, 'update_metadata', { matrixId, ...meta });
+}
+
 export async function archiveMatrix(institutionId: string, matrixId: string) {
   return call<{ matrixId: string; status: MatrixStatus; version: number }>(
     institutionId, null, 'archive', { matrixId });

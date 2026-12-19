@@ -18,6 +18,7 @@ import {
   readEorbitMatrixPdf,
   readGradesDocx,
   saveMatrixDraft,
+  updateMatrixMetadata,
   type MatrixDetail,
   type MatrixSummary,
 } from '@/lib/matrizes-integralizacao-api';
@@ -159,6 +160,7 @@ export default function MatrizesIntegralizacao({
   const [detail, setDetail] = useState<MatrixDetail | null>(null);
   const [areaInterna, setAreaInterna] = useState<'matrizes' | 'equivalencias' | 'historicos'>('matrizes');
   const [confirming, setConfirming] = useState<ConfirmState | null>(null);
+  const [editing, setEditing] = useState<{ matrix: MatrixSummary; opener: HTMLElement } | null>(null);
 
   const reload = useCallback(async () => {
     setLoadError('');
@@ -390,6 +392,10 @@ export default function MatrizesIntegralizacao({
                   return `Matriz ${m.label} v${m.version} aberta para conferência.`;
                 })}>Conferir</button>
                 {canWrite && m.status === 'draft' && (
+                  <button type="button" className="m-btn" disabled={busy}
+                    onClick={e => setEditing({ matrix: m, opener: e.currentTarget })}>Editar</button>
+                )}
+                {canWrite && m.status === 'draft' && (
                   <button type="button" className="m-btn primary" disabled={busy}
                     onClick={e => void openPublishConfirm(m, e.currentTarget)}>Publicar</button>
                 )}
@@ -506,6 +512,29 @@ export default function MatrizesIntegralizacao({
         />
       )}
       </>
+      )}
+      {editing && (
+        <EditMetadataDialog
+          matrix={editing.matrix}
+          opener={editing.opener}
+          busy={busy}
+          onClose={() => setEditing(null)}
+          onSave={async (meta) => {
+            const m = editing.matrix;
+            setBusy(true);
+            try {
+              const r = await updateMatrixMetadata(institutionId, m.id, meta);
+              setNotice(`Metadados atualizados: ${meta.label} v${r.version} (${m.courseName}) — turno ${meta.shift || 'a informar'}, vigência ${meta.validFromSemester || 'a informar'}.`);
+              setEditing(null);
+              await reload();
+              return '';
+            } catch (e) {
+              return e instanceof Error ? e.message : 'Edição recusada.';
+            } finally {
+              setBusy(false);
+            }
+          }}
+        />
       )}
       {confirming && (
         <ConfirmDialog
@@ -673,6 +702,118 @@ function ConfirmDialog({ state, busy, onClose, onArchive, onPublish }: {
   );
 }
 
+/**
+ * Edição de metadados de matriz em RASCUNHO (rótulo, turno, modalidade e
+ * vigências). Nasce da trava dos rascunhos importados do e-ORBIT sem
+ * turno/vigência: a publicação exige os quatro campos e não havia como
+ * preenchê-los num rascunho já salvo — a matriz ficava presa. A gravação
+ * vai pela ação 'update_metadata' da RPC, que só aceita rascunho e
+ * registra a edição em auditoria; publicada/arquivada segue imutável.
+ * Turno e modalidade vazios abrem com os valores-padrão do módulo
+ * ("A confirmar" / "Presencial") como sugestão editável — nada é
+ * gravado sem o clique em salvar.
+ */
+function EditMetadataDialog({ matrix: m, opener, busy, onClose, onSave }: {
+  matrix: MatrixSummary;
+  opener: HTMLElement;
+  busy: boolean;
+  onClose: () => void;
+  onSave: (meta: {
+    label: string; shift: string; modality: string;
+    validFromSemester?: string; validToSemester?: string;
+  }) => Promise<string>;
+}) {
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const labelRef = useRef<HTMLInputElement>(null);
+  const [label, setLabel] = useState(m.label);
+  const [shift, setShift] = useState(m.shift || 'A confirmar');
+  const [modality, setModality] = useState(m.modality || 'Presencial');
+  const [validFrom, setValidFrom] = useState(m.validFromSemester ?? '');
+  const [validTo, setValidTo] = useState(m.validToSemester ?? '');
+  const [error, setError] = useState('');
+  const usedDefaults = !m.shift || !m.modality;
+
+  useEffect(() => {
+    labelRef.current?.focus();
+    labelRef.current?.select?.();
+    return () => { opener.focus?.(); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  function onKeyDown(e: React.KeyboardEvent) {
+    if (e.key === 'Escape' && !busy) { e.stopPropagation(); onClose(); return; }
+    if (e.key !== 'Tab' || !dialogRef.current) return;
+    const focusable = [...dialogRef.current.querySelectorAll<HTMLElement>(
+      'button:not(:disabled), input:not(:disabled), textarea:not(:disabled), select:not(:disabled)')];
+    if (focusable.length === 0) return;
+    const first = focusable[0];
+    const last = focusable[focusable.length - 1];
+    if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+  }
+
+  async function save() {
+    setError('');
+    const message = await onSave({
+      label: label.trim(),
+      shift: shift.trim(),
+      modality: modality.trim(),
+      validFromSemester: validFrom.trim() || undefined,
+      validToSemester: validTo.trim() || undefined,
+    });
+    if (message) setError(message);
+  }
+
+  return (
+    <div className="m-overlay" onMouseDown={e => { if (e.target === e.currentTarget && !busy) onClose(); }}>
+      <div ref={dialogRef} className="m-dialog" role="dialog" aria-modal="true"
+        aria-labelledby="mat360-edit-title" onKeyDown={onKeyDown}>
+        <h4 id="mat360-edit-title">Editar metadados do rascunho</h4>
+        <p><strong>{m.courseName}</strong> — {m.label} · v{m.version} · <StatusPill status={m.status} /></p>
+        <p className="m-soft">
+          Só o rascunho aceita edição; matriz publicada é imutável. A publicação
+          continua exigindo rótulo, turno, modalidade e vigência inicial — é aqui
+          que eles são preenchidos. Componentes e CH declarada não mudam aqui.
+        </p>
+        <div className="m-grid">
+          <label className="m-field">Rótulo
+            <input ref={labelRef} value={label} onChange={e => setLabel(e.target.value)} />
+          </label>
+          <label className="m-field">Turno
+            <input value={shift} onChange={e => setShift(e.target.value)} placeholder="Ex.: Noturno" />
+          </label>
+          <label className="m-field">Modalidade
+            <input value={modality} onChange={e => setModality(e.target.value)} placeholder="Ex.: Presencial" />
+          </label>
+          <label className="m-field">Vigência inicial
+            <input value={validFrom} onChange={e => setValidFrom(e.target.value)} placeholder="AAAA/1" size={7} />
+          </label>
+          <label className="m-field">Vigência final
+            <input value={validTo} onChange={e => setValidTo(e.target.value)} placeholder="opcional" size={7} />
+          </label>
+        </div>
+        {usedDefaults && (
+          <p className="m-soft">
+            Turno/modalidade estavam vazios e abrem com o padrão do módulo
+            (“A confirmar” / “Presencial”): ajuste antes de salvar, se for o caso.
+          </p>
+        )}
+        {error && <p role="alert" className="m-error">{error}</p>}
+        <div className="m-actions">
+          <button type="button" className="m-btn" disabled={busy} onClick={onClose}>
+            Cancelar
+          </button>
+          <button type="button" className="m-btn primary"
+            disabled={busy || !label.trim()}
+            onClick={() => void save()}>
+            {busy ? 'Aguarde…' : 'Salvar metadados'}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function MatrixDetailView({ detail, onClose }: { detail: MatrixDetail; onClose: () => void }) {
   const m = detail.matrix;
   const periods = useMemo(() => {
@@ -734,6 +875,9 @@ function MatrixDetailView({ detail, onClose }: { detail: MatrixDetail; onClose: 
                 {ev.action === 'ac_adjustment' && (
                   <>: Atividades Complementares {String(ev.details.acHoursBefore)}h → {String(ev.details.acHoursAfter)}h
                   {' '}({String(ev.details.justification ?? '')})</>
+                )}
+                {ev.action === 'update_metadata' && (
+                  <>: metadados do rascunho atualizados (rótulo, turno, modalidade e vigências, com antes/depois no registro)</>
                 )}
                 {ev.action === 'duplicate_codes_pendency' && (
                   <>: código(s) repetido(s) da fonte oficial publicado(s) como pendência —{' '}

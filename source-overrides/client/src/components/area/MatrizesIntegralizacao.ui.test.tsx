@@ -6,7 +6,7 @@ import MatrizesIntegralizacao from './MatrizesIntegralizacao';
 
 const api = vi.hoisted(() => ({
   list: vi.fn(), get: vi.fn(), publish: vi.fn(), archive: vi.fn(),
-  save: vi.fn(), readEorbit: vi.fn(),
+  save: vi.fn(), readEorbit: vi.fn(), update: vi.fn(),
 }));
 vi.mock('@/lib/matrizes-integralizacao-api', () => ({
   listMatrices: api.list,
@@ -17,6 +17,7 @@ vi.mock('@/lib/matrizes-integralizacao-api', () => ({
   readEorbitMatrixPdf: api.readEorbit,
   readGradesDocx: vi.fn(),
   saveMatrixDraft: api.save,
+  updateMatrixMetadata: api.update,
 }));
 vi.mock('@/lib/area', () => ({ isFullAccess: () => false }));
 vi.mock('@/components/area/EquivalenciasMatrizes', () => ({ default: () => <p>Equivalências</p> }));
@@ -41,7 +42,7 @@ beforeEach(() => {
     ],
   });
   api.get.mockReset(); api.publish.mockReset(); api.archive.mockReset();
-  api.save.mockReset(); api.readEorbit.mockReset();
+  api.save.mockReset(); api.readEorbit.mockReset(); api.update.mockReset();
   host = document.createElement('div');
   document.body.append(host);
   root = createRoot(host);
@@ -160,6 +161,115 @@ describe('Matrizes e Integralização — publicação em modal próprio', () =>
       .filter(b => b.textContent === 'Arquivar').at(-1)!;
     await act(async () => confirmBtn.click());
     expect(api.archive).toHaveBeenCalledWith('i1', 'm2');
+  });
+});
+
+describe('Matrizes e Integralização — editar metadados do rascunho', () => {
+  // Miniatura dos rascunhos reais presos em produção (Administração
+  // grade 06 e Direito grade 01): importados do e-ORBIT sem turno,
+  // modalidade e vigência — a publicação exige os quatro campos e não
+  // havia onde preenchê-los.
+  const incompleteDraft = matrix({
+    id: 'm-inc', label: 'Matriz oficial e-ORBIT — grade 01 (nativa)',
+    shift: '', modality: '', validFromSemester: null, validToSemester: null,
+    totalHoursDeclared: 1880, hoursSum: 1880, componentCount: 41, sourceKind: 'eorbit',
+  });
+  const comp = (name: string, kind: string, hoursTotal: number, i: number) => ({
+    id: `k${i}`, code: `CMP-00${i}`, name, nameNorm: name.toLowerCase(), period: 1, kind,
+    hoursTotal, repeatable: false, sortOrder: i, prerequisites: [],
+  });
+  const setInput = async (input: HTMLInputElement, value: string) => {
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value);
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+  };
+  const fieldInput = (dialog: Element, label: string) =>
+    [...dialog.querySelectorAll('label')]
+      .find(l => l.textContent?.startsWith(label))!.querySelector('input')!;
+
+  it('edita turno e vigência do rascunho e publica em seguida (fluxo completo)', async () => {
+    const completed = {
+      ...incompleteDraft, shift: 'A confirmar', modality: 'Presencial', validFromSemester: '2026/1',
+    };
+    api.list
+      .mockResolvedValueOnce({ canWrite: true, matrices: [incompleteDraft] })
+      .mockResolvedValue({ canWrite: true, matrices: [completed] });
+    api.update.mockResolvedValue({ matrixId: 'm-inc', status: 'draft', version: 1 });
+    api.get.mockResolvedValue({
+      canWrite: true, matrix: { ...completed },
+      components: [comp('Direito Civil', 'obrigatoria', 1880, 1)], groups: [], auditEvents: [],
+    });
+    api.publish.mockResolvedValue({
+      matrixId: 'm-inc', status: 'published', version: 1, componentCount: 1, hoursSum: 1880,
+      adjustment: null, duplicateCodes: [],
+    });
+    await render();
+    // O cartão expõe a falta: turno a informar, vigência a informar.
+    expect(host.textContent).toContain('Turno a informar');
+    const editBtn = [...host.querySelectorAll('button')].find(b => b.textContent === 'Editar')!;
+    await act(async () => editBtn.click());
+    const dialog = host.querySelector('[role="dialog"]')!;
+    expect(dialog.textContent).toContain('Editar metadados do rascunho');
+    // Turno/modalidade vazios abrem com o padrão do módulo, editável.
+    expect(fieldInput(dialog, 'Turno').value).toBe('A confirmar');
+    expect(fieldInput(dialog, 'Modalidade').value).toBe('Presencial');
+    expect(fieldInput(dialog, 'Vigência inicial').value).toBe('');
+    await setInput(fieldInput(dialog, 'Vigência inicial'), '2026/1');
+    const saveBtn = [...dialog.querySelectorAll('button')]
+      .find(b => b.textContent === 'Salvar metadados')!;
+    await act(async () => saveBtn.click());
+    expect(api.update).toHaveBeenCalledWith('i1', 'm-inc', expect.objectContaining({
+      label: 'Matriz oficial e-ORBIT — grade 01 (nativa)',
+      shift: 'A confirmar', modality: 'Presencial', validFromSemester: '2026/1',
+    }));
+    expect(host.querySelector('[role="dialog"]')).toBeNull();
+    expect(host.textContent).toContain('Metadados atualizados');
+    // Com os metadados gravados, a publicação conclui na sequência.
+    const publishBtn = [...host.querySelectorAll('button')].find(b => b.textContent === 'Publicar')!;
+    await act(async () => publishBtn.click());
+    const publishDialog = host.querySelector('[role="dialog"]')!;
+    const confirmBtn = [...publishDialog.querySelectorAll('button')]
+      .find(b => b.textContent === 'Publicar') as HTMLButtonElement;
+    expect(confirmBtn.disabled).toBe(false);
+    await act(async () => confirmBtn.click());
+    expect(api.publish).toHaveBeenCalledWith('i1', 'm-inc', expect.anything());
+    expect(host.textContent).toContain('Publicada:');
+  });
+
+  it('matriz publicada ou arquivada NÃO oferece Editar (imutável)', async () => {
+    api.list.mockResolvedValue({
+      canWrite: true,
+      matrices: [
+        matrix({ id: 'm-pub', status: 'published' }),
+        matrix({ id: 'm-arq', status: 'archived', courseId: 'c2', courseName: 'Administração' }),
+      ],
+    });
+    await render();
+    expect([...host.querySelectorAll('button')].some(b => b.textContent === 'Editar')).toBe(false);
+    expect(api.update).not.toHaveBeenCalled();
+  });
+
+  it('publicar rascunho sem turno/vigência segue bloqueado: a recusa do servidor fica visível no modal', async () => {
+    api.list.mockResolvedValue({ canWrite: true, matrices: [incompleteDraft] });
+    api.get.mockResolvedValue({
+      canWrite: true, matrix: { ...incompleteDraft },
+      components: [comp('Direito Civil', 'obrigatoria', 1880, 1)], groups: [], auditEvents: [],
+    });
+    api.publish.mockRejectedValue(
+      new Error('Antes de publicar, informe rótulo, turno, modalidade e vigência inicial.'));
+    await render();
+    const publishBtn = [...host.querySelectorAll('button')].find(b => b.textContent === 'Publicar')!;
+    await act(async () => publishBtn.click());
+    const dialog = host.querySelector('[role="dialog"]')!;
+    const confirmBtn = [...dialog.querySelectorAll('button')]
+      .find(b => b.textContent === 'Publicar') as HTMLButtonElement;
+    await act(async () => confirmBtn.click());
+    expect(api.publish).toHaveBeenCalledTimes(1);
+    // Nada foi afrouxado: sem metadados, não publica — e o motivo aparece.
+    expect(host.querySelector('[role="dialog"]')).toBeTruthy();
+    expect(dialog.textContent).toContain('Antes de publicar, informe rótulo, turno, modalidade e vigência inicial.');
+    expect(host.textContent).not.toContain('Publicada:');
   });
 });
 
