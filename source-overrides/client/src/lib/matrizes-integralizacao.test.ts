@@ -218,6 +218,33 @@ describe('validações de curadoria', () => {
     expect(codes).toContain('ch-total-divergente');
     expect(codes).toContain('ch-periodo-divergente');
   });
+
+  // Decisão de Virgilio (2026-12-18): na matriz OFICIAL do e-ORBIT, o
+  // código repetido é dado da fonte e publica como pendência; nas demais
+  // origens (manual/Word), segue impeditivo de publicação.
+  const comRepetido: MatrixComponentInput[] = [
+    { ...base, code: 'A131', name: 'Ciências Política', period: 3, hoursTotal: 68, sortOrder: 1 },
+    { ...base, code: 'A131', name: 'Pesquisa Operacional', period: 7, hoursTotal: 68, sortOrder: 2 },
+    { ...base, code: 'A101', name: 'Comunicação e Expressão', period: 1, hoursTotal: 68, sortOrder: 3 },
+  ];
+  it('matriz manual (sem origem oficial): código repetido é ERRO que impede publicar', () => {
+    const issues = validateMatrixDraft(comRepetido, 204);
+    const dup = issues.filter(i => i.code === 'codigo-repetido');
+    expect(dup).toHaveLength(1);
+    expect(dup[0].level).toBe('error');
+  });
+  it('matriz oficial do e-ORBIT: código repetido é PENDÊNCIA (warning), sem erro', () => {
+    const issues = validateMatrixDraft(comRepetido, 204, {}, { officialSource: true });
+    const dup = issues.filter(i => i.code === 'codigo-repetido');
+    expect(dup).toHaveLength(1);
+    expect(dup[0].level).toBe('warning');
+    expect(issues.filter(i => i.level === 'error')).toEqual([]);
+  });
+  it('matriz oficial do e-ORBIT sem repetidos: nenhuma pendência de código', () => {
+    const issues = validateMatrixDraft(
+      comRepetido.filter((_, i) => i !== 1), 136, {}, { officialSource: true });
+    expect(issues.filter(i => i.code === 'codigo-repetido')).toEqual([]);
+  });
 });
 
 describe('validação da divergência nas Atividades Complementares', () => {

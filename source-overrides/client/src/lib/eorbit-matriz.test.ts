@@ -236,14 +236,19 @@ describe('matriz de Administração do e-ORBIT (grade 06)', () => {
     expect(grid!.components.filter(c => c.code === 'A126').map(c => c.name)).toEqual([
       'DIREITO TRABALHISTA E PREVIDENCIÁRIO', 'EMPREENDEDORISMO',
     ]);
-    // A validação de rascunho aponta os códigos repetidos como erro de
-    // curadoria ("impede publicar") — 6 ocorrências além da primeira de
-    // cada código. É o comportamento vigente do painel: a importação
-    // mantém as linhas distintas e a decisão sobre os códigos repetidos
-    // da fonte é da curadoria, não do importador.
+    // A validação de rascunho aponta os códigos repetidos — 6 ocorrências
+    // além da primeira de cada código. Sem a origem oficial, são erro de
+    // curadoria ("impede publicar"); com a origem oficial do e-ORBIT
+    // (decisão de Virgilio, 2026-12-18), viram pendência de conferência
+    // (warning) e a publicação é admitida com a pendência registrada.
+    // Nos dois casos a importação mantém as linhas distintas.
     const errors = validateMatrixDraft(grid!.components).filter(i => i.level === 'error');
     expect(errors).toHaveLength(6);
     expect(errors.every(i => i.code === 'codigo-repetido')).toBe(true);
+    const official = validateMatrixDraft(grid!.components, undefined, {}, { officialSource: true });
+    expect(official.filter(i => i.level === 'error' && i.code === 'codigo-repetido')).toEqual([]);
+    expect(official.filter(i => i.code === 'codigo-repetido')).toHaveLength(6);
+    expect(official.filter(i => i.code === 'codigo-repetido').every(i => i.level === 'warning')).toBe(true);
   });
 
   it('pré-requisitos vêm da coluna da fonte', () => {
