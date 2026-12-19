@@ -558,9 +558,12 @@ export default function MatrizesIntegralizacao({
               const pendency = dup.length > 0
                 ? ` Pendência da fonte oficial registrada para conferência: código(s) repetido(s) ${dup.join(', ')}.`
                 : '';
+              const chPendency = r.chDivergencePendency
+                ? ` Pendência da fonte oficial registrada: soma dos componentes ${r.chDivergencePendency.hoursSum}h × CH declarada ${r.chDivergencePendency.totalHoursDeclared}h (divergência de ${r.chDivergencePendency.divergence}h), sem ajuste nas Atividades Complementares.`
+                : '';
               setNotice((r.adjustment
                 ? `Publicada com ajuste nas Atividades Complementares (${r.adjustment.acHoursBefore}h → ${r.adjustment.acHoursAfter}h): ${m.label} v${r.version}, ${r.componentCount} componentes, ${r.hoursSum}h.`
-                : `Publicada: ${m.label} v${r.version}, ${r.componentCount} componentes, ${r.hoursSum}h.`) + pendency);
+                : `Publicada: ${m.label} v${r.version}, ${r.componentCount} componentes, ${r.hoursSum}h.`) + pendency + chPendency);
               setConfirming(null);
               await reload();
               return '';
@@ -590,7 +593,7 @@ function ConfirmDialog({ state, busy, onClose, onArchive, onPublish }: {
   busy: boolean;
   onClose: () => void;
   onArchive: () => Promise<void>;
-  onPublish: (options: { adjustComplementary?: boolean; justification?: string; totalHoursDeclared?: number }) => Promise<string>;
+  onPublish: (options: { adjustComplementary?: boolean; justification?: string; totalHoursDeclared?: number; registerChDivergencePendency?: boolean }) => Promise<string>;
 }) {
   const m = state.matrix;
   const dialogRef = useRef<HTMLDivElement>(null);
@@ -602,9 +605,14 @@ function ConfirmDialog({ state, busy, onClose, onArchive, onPublish }: {
 
   const detail = state.kind === 'publish' ? state.detail : null;
   const declared = m.totalHoursDeclared ?? (declaredInput ? Number(declaredInput) : null);
-  const plan = detail ? planComplementaryAdjustment(detail.components, declared) : null;
+  const plan = detail
+    ? planComplementaryAdjustment(detail.components, declared, {
+      officialSource: detail.matrix.sourceKind === 'eorbit',
+    })
+    : null;
   const blocked = state.kind === 'publish' && (!plan || plan.status === 'bloqueado' || plan.status === 'sem-declarada');
   const needsJustification = plan?.status === 'ajustavel';
+  const isChPendency = plan?.status === 'pendencia-fonte';
 
   useEffect(() => {
     cancelRef.current?.focus();
@@ -633,6 +641,7 @@ function ConfirmDialog({ state, busy, onClose, onArchive, onPublish }: {
       adjustComplementary: needsJustification,
       justification: needsJustification ? justification.trim() : undefined,
       totalHoursDeclared: m.totalHoursDeclared ? undefined : Number(declaredInput),
+      registerChDivergencePendency: isChPendency || undefined,
     });
     if (message) setError(message);
   }
@@ -672,7 +681,7 @@ function ConfirmDialog({ state, busy, onClose, onArchive, onPublish }: {
             {plan.status === 'bloqueado' || plan.status === 'sem-declarada' ? (
               <p role="alert" className="m-error">Publicação bloqueada: {plan.reason}</p>
             ) : (
-              <p className={plan.status === 'ajustavel' ? 'm-warnbox' : 'm-notice'}>{plan.reason}</p>
+              <p className={plan.status === 'ajustavel' || plan.status === 'pendencia-fonte' ? 'm-warnbox' : 'm-notice'}>{plan.reason}</p>
             )}
             {needsJustification && (
               <label className="m-field">Fundamento da atribuição às Atividades Complementares (auditoria)
@@ -682,7 +691,7 @@ function ConfirmDialog({ state, busy, onClose, onArchive, onPublish }: {
             )}
             <p className="m-soft">
               Matriz publicada é imutável; correção abre nova versão. A publicação
-              {needsJustification ? ' e o ajuste' : ''} ficam registrados em auditoria.
+              {needsJustification ? ' e o ajuste' : isChPendency ? ' e a pendência de divergência' : ''} ficam registrados em auditoria.
             </p>
           </>
         )}
@@ -837,6 +846,15 @@ function MatrixDetailView({ detail, onClose }: { detail: MatrixDetail; onClose: 
     return [...counts.values()].filter(e => e.count > 1).map(e => `${e.code} (×${e.count})`);
   }, [detail.components]);
   const officialDuplicates = m.sourceKind === 'eorbit' && duplicateCodes.length > 0;
+  const detailHoursSum = matrixHoursSum(detail.components);
+  const officialChDivergence = m.sourceKind === 'eorbit' && m.totalHoursDeclared
+    && detailHoursSum !== m.totalHoursDeclared
+    ? {
+      hoursSum: detailHoursSum,
+      totalHoursDeclared: m.totalHoursDeclared,
+      divergence: detailHoursSum - m.totalHoursDeclared,
+    }
+    : null;
   return (
     <div className="m-panel">
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'start', gap: 12, flexWrap: 'wrap' }}>
@@ -856,13 +874,21 @@ function MatrixDetailView({ detail, onClose }: { detail: MatrixDetail; onClose: 
         </div>
         <button type="button" className="m-btn" onClick={onClose}>Fechar</button>
       </div>
-      {officialDuplicates && (
+      {(officialDuplicates || officialChDivergence) && (
         <div className="m-warnbox" role="note">
-          <strong>Pendência da fonte oficial (e-ORBIT):</strong> esta matriz traz
-          código(s) de componente repetido(s) na fonte — {duplicateCodes.join(', ')}.
+          <strong>Pendência da fonte oficial (e-ORBIT):</strong>
+          {officialDuplicates && (
+            <> esta matriz traz código(s) de componente repetido(s) na fonte — {duplicateCodes.join(', ')}.
+              As linhas estão preservadas como vieram da fonte, sem deduplicar nem renomear.</>
+          )}
+          {officialChDivergence && (
+            <> A soma dos componentes ({officialChDivergence.hoursSum}h) diverge da CH declarada
+              ({officialChDivergence.totalHoursDeclared}h) em {officialChDivergence.divergence}h,
+              sem ajuste nas Atividades Complementares.</>
+          )}
           {m.status === 'published'
-            ? ' A matriz foi publicada com a pendência registrada em auditoria para conferência da curadoria (decisão de 2026-12-18); as linhas estão preservadas como vieram da fonte, sem deduplicar nem renomear.'
-            : ' Na publicação, a pendência fica registrada em auditoria para conferência da curadoria; as linhas estão preservadas como vieram da fonte, sem deduplicar nem renomear.'}
+            ? ' A matriz foi publicada com a pendência registrada em auditoria para conferência da curadoria (decisão de 2026-12-18).'
+            : ' Na publicação, a pendência fica registrada em auditoria para conferência da curadoria.'}
         </div>
       )}
       {(detail.auditEvents?.length ?? 0) > 0 && (
@@ -882,6 +908,11 @@ function MatrixDetailView({ detail, onClose }: { detail: MatrixDetail; onClose: 
                 {ev.action === 'duplicate_codes_pendency' && (
                   <>: código(s) repetido(s) da fonte oficial publicado(s) como pendência —{' '}
                   {Array.isArray(ev.details.codes) ? (ev.details.codes as string[]).join(', ') : ''}</>
+                )}
+                {ev.action === 'ch_divergence_pendency' && (
+                  <>: divergência de CH da fonte oficial publicada como pendência — soma{' '}
+                  {String(ev.details.hoursSum)}h × declarada {String(ev.details.totalHoursDeclared)}h
+                  {' '}(divergência de {String(ev.details.divergence)}h), sem ajuste nas Atividades Complementares</>
                 )}
               </li>
             ))}

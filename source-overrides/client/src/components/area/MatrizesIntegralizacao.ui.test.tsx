@@ -444,6 +444,100 @@ describe('Matrizes e Integralização — matriz do e-ORBIT sem curso no arquivo
   });
 });
 
+describe('Matrizes e Integralização — matriz oficial com divergência de CH acima do teto: publica com pendência', () => {
+  // Miniatura fiel da grade 01 do Direito: fonte parcial (soma 1.880h)
+  // contra 4.200h declaradas; o ajuste jogaria as AC de 60h a 2.380h,
+  // acima do teto de 420h.
+  const chComponents = [
+    { id: 'k1', code: 'DIR01', name: 'CIÊNCIA POLÍTICA', period: 1, kind: 'obrigatoria', hoursTotal: 1820, hoursTheory: null, hoursPractice: null, hoursExtension: null, credits: null, repeatable: false, sortOrder: 1, prerequisites: [] },
+    { id: 'k2', code: 'DIR09', name: 'ATIVIDADES COMPLEMENTARES I', period: 1, kind: 'atividades_complementares', hoursTotal: 60, hoursTheory: null, hoursPractice: null, hoursExtension: null, credits: null, repeatable: true, sortOrder: 2, prerequisites: [] },
+  ];
+  const officialDraft = {
+    ...matrix({
+      id: 'm-ch', courseId: 'c1', label: 'Matriz oficial e-ORBIT — grade 01 (nativa)',
+      totalHoursDeclared: 4200, hoursSum: 1880, componentCount: 41,
+    }),
+    sourceFilename: 'direito-grade-01-matriz-eorbit.pdf', sourceKind: 'eorbit' as const,
+  };
+
+  it('publica a oficial sem ajuste nas AC, com a pendência registrada no aviso', async () => {
+    api.list.mockResolvedValue({ canWrite: true, matrices: [officialDraft] });
+    api.get.mockResolvedValue({
+      canWrite: true, matrix: { ...officialDraft }, components: chComponents, groups: [], auditEvents: [],
+    });
+    api.publish.mockResolvedValue({
+      matrixId: 'm-ch', status: 'published', version: 1, componentCount: 41, hoursSum: 1880,
+      adjustment: null, duplicateCodes: [],
+      chDivergencePendency: {
+        hoursSum: 1880, totalHoursDeclared: 4200, divergence: -2320,
+        divergencePercent: -55.2, sourceKind: 'eorbit',
+      },
+    });
+    await render();
+    const publishBtn = [...host.querySelectorAll('button')].find(b => b.textContent === 'Publicar')!;
+    await act(async () => publishBtn.click());
+    const dialog = host.querySelector('[role="dialog"]')!;
+    expect(dialog.textContent).toContain('Pendência da fonte oficial (e-ORBIT)');
+    expect(dialog.textContent).toContain('1.880h');
+    expect(dialog.textContent).toContain('4.200h');
+    expect(dialog.textContent).toContain('-2.320h');
+    expect(dialog.textContent).toContain('sem ajuste nas Atividades Complementares');
+    expect(dialog.textContent).not.toContain('Ajuste nas AC');
+    const confirmBtn = [...dialog.querySelectorAll('button')]
+      .find(b => b.textContent === 'Publicar') as HTMLButtonElement;
+    expect(confirmBtn.disabled).toBe(false);
+    await act(async () => confirmBtn.click());
+    expect(api.publish).toHaveBeenCalledWith('i1', 'm-ch', expect.objectContaining({
+      adjustComplementary: false, registerChDivergencePendency: true,
+    }));
+    expect(host.textContent).toContain('Publicada:');
+    expect(host.textContent).toContain('Pendência da fonte oficial registrada: soma dos componentes 1880h × CH declarada 4200h');
+  });
+
+  it('matriz de Word com a mesma divergência segue bloqueada no modal', async () => {
+    const wordDraft = { ...officialDraft, id: 'm-word', sourceKind: 'word' as const };
+    api.list.mockResolvedValue({ canWrite: true, matrices: [wordDraft] });
+    api.get.mockResolvedValue({
+      canWrite: true, matrix: { ...wordDraft }, components: chComponents, groups: [], auditEvents: [],
+    });
+    await render();
+    const publishBtn = [...host.querySelectorAll('button')].find(b => b.textContent === 'Publicar')!;
+    await act(async () => publishBtn.click());
+    const dialog = host.querySelector('[role="dialog"]')!;
+    expect(dialog.textContent).toContain('Publicação bloqueada');
+    expect(dialog.textContent).toContain('teto de plausibilidade');
+    const confirmBtn = [...dialog.querySelectorAll('button')]
+      .find(b => b.textContent === 'Publicar') as HTMLButtonElement;
+    expect(confirmBtn.disabled).toBe(true);
+    expect(api.publish).not.toHaveBeenCalled();
+  });
+
+  it('a tela da matriz oficial publicada exibe a pendência de divergência e o registro de auditoria', async () => {
+    api.list.mockResolvedValue({ canWrite: true, matrices: [{ ...officialDraft, status: 'published' }] });
+    api.get.mockResolvedValue({
+      matrix: { ...officialDraft, status: 'published' },
+      components: chComponents,
+      groups: [],
+      auditEvents: [{
+        id: 'ev-ch', action: 'ch_divergence_pendency', createdAt: '2026-12-18T23:00:00Z',
+        details: {
+          hoursSum: 1880, totalHoursDeclared: 4200, divergence: -2320,
+          divergencePercent: -55.2, sourceKind: 'eorbit',
+        },
+      }],
+    });
+    await render();
+    const detailBtn = [...host.querySelectorAll('button')]
+      .find(b => b.textContent === 'Conferir') as HTMLButtonElement;
+    await act(async () => detailBtn.click());
+    expect(host.textContent).toContain('Pendência da fonte oficial (e-ORBIT)');
+    expect(host.textContent).toContain('A soma dos componentes (1880h) diverge da CH declarada');
+    expect(host.textContent).toContain('(4200h) em -2320h');
+    expect(host.textContent).toContain('ch_divergence_pendency');
+    expect(host.textContent).toContain('divergência de CH da fonte oficial publicada como pendência');
+  });
+});
+
 describe('Matrizes e Integralização — matriz oficial com código repetido: publica com pendência', () => {
   const dupComponents = [
     { id: 'k1', code: 'A131', name: 'CIÊNCIAS POLÍTICA', period: 3, kind: 'obrigatoria', hoursTotal: 68, hoursTheory: null, hoursPractice: null, hoursExtension: null, credits: null, repeatable: false, sortOrder: 1, prerequisites: [] },
