@@ -60,14 +60,28 @@ const HEADER_GLUE_RE = /GRADE\s*CURRICULAR\s*VERS[ÃA]O\s*(\d+)?\s*DO\s*CURSO\s*
  * divergirem de novo (o teto de 4 letras existia nos dois e a LIBRA01
  * caía nos dois). */
 export const CODE_SRC = '[A-Za-z]+\\d{1,4}[A-Za-z]?';
-const CODE_TOKEN_RE = new RegExp(`^\\((${CODE_SRC})\\)$`);
+/** Código PURAMENTE NUMÉRICO da fonte: a Enfermagem cadastra parte das
+ * disciplinas só com dígitos — (06) FISIOLOGIA, (07) IMUNOLOGIA e
+ * (62)–(66) PROJETOS INTEGRADORES I–V. O formato que a fonte usa é
+ * SEMPRE 2 dígitos (com zero à esquerda: 06, 07, 62–66), confirmado nas
+ * matrizes e nos históricos reais do curso; é só esse formato que vira
+ * código numérico. Número puro solto no documento é nº da linha, CH,
+ * crédito ou nota — código numérico só é aceito onde a posição ancora:
+ * na matriz, entre parênteses na coluna de código (CODE_TOKEN_RE e as
+ * formas de linha); nos históricos, na célula/linha da coluna de código
+ * (historicos-aluno.ts usa esta mesma constante). */
+export const NUMERIC_CODE_SRC = '\\d{2}';
+/** Código da fonte, alfabético ou puramente numérico: vocabulário único
+ * de matriz e histórico, como o CODE_SRC. */
+export const ANY_CODE_SRC = `(?:${CODE_SRC}|${NUMERIC_CODE_SRC})`;
+const CODE_TOKEN_RE = new RegExp(`^\\((${ANY_CODE_SRC})\\)$`);
 const NUMBER_TOKEN_RE = /^\d{1,3}$/;
 const PERIOD_TOKEN_RE = /^(\d{1,2})\s*[ºo°]\s*Per\.?$/i;
 const PERIOD_SPLIT_RE = /^(\d{1,2})\s*[ºo°]$/;
 const OPTATIVA_TOKEN_RE = /^Optativa$/i;
 const HOURS_TOKEN_RE = /^\d{1,4}$/;
-const LINE_ROW_RE = new RegExp(`^(\\d{1,3})\\s+\\((${CODE_SRC})\\)\\s+(.+?)\\s+(\\d{1,2})\\s*[ºo°]\\s*Per\\.?\\s+(\\d{1,4})\\s*(.*)$`, 'i');
-const LINE_OPTATIVA_RE = new RegExp(`^(\\d{1,3})\\s+\\((${CODE_SRC})\\)\\s+(.+?)\\s+Optativa\\s+(\\d{1,4})\\s*(.*)$`, 'i');
+const LINE_ROW_RE = new RegExp(`^(\\d{1,3})\\s+\\((${ANY_CODE_SRC})\\)\\s+(.+?)\\s+(\\d{1,2})\\s*[ºo°]\\s*Per\\.?\\s+(\\d{1,4})\\s*(.*)$`, 'i');
+const LINE_OPTATIVA_RE = new RegExp(`^(\\d{1,3})\\s+\\((${ANY_CODE_SRC})\\)\\s+(.+?)\\s+Optativa\\s+(\\d{1,4})\\s*(.*)$`, 'i');
 const TABLE_HEADER_TOKENS = new Set(['nº', 'no', 'código', 'codigo', 'disciplina', 'período', 'periodo', 'c.h.', 'pré-', 'pre-', 'requisitos']);
 const PAGE_NOISE_RE = /^(centr|universit|ário|ario|itop|unitop|página|pagina|usuário|usuario|data\/hora)/i;
 

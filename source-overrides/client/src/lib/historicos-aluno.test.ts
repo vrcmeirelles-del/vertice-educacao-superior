@@ -821,3 +821,144 @@ describe('leitura de PDF por posição (matriz do e-ORBIT)', () => {
     expect(grid!.components.reduce((s, c) => s + c.hoursTotal, 0)).toBe(136);
   });
 });
+
+describe('código puramente numérico (06, 07, 62–66) nos históricos — Enfermagem', () => {
+  // Mesmo defeito da LIBRA01, outra forma: a Enfermagem tem disciplinas
+  // cadastradas no e-ORBIT com código só de dígitos — (06) FISIOLOGIA,
+  // (07) IMUNOLOGIA e (62)–(66) PROJETOS INTEGRADORES na matriz; no hisd
+  // o código vem SEM parênteses, na coluna CÓDIGO ("2º 06 FISIOLOGIA Reg
+  // 18 68 ..."), confirmado nos históricos reais do curso (06 em 251
+  // linhas; 63/65/66 também aparecem). O formato da fonte é sempre 2
+  // dígitos com zero à esquerda quando cabe — é só esse formato que os
+  // padrões aceitam como código numérico, ancorado na posição da coluna
+  // de código de cada layout, para nº de linha, CH e notas não virarem
+  // código.
+  it('hisd célula por linha: lê o código 06 como as demais disciplinas', () => {
+    const end = EORBIT_DETAILED_CELL_LINES.indexOf('TR') + 1;
+    const lines = [...EORBIT_DETAILED_CELL_LINES.slice(0, end),
+      '2º', '06', 'FISIOLOGIA', 'Reg', '18', '68', '6.0', '5.3', '3.5', '3.5', '16', 'RA',
+      ...EORBIT_DETAILED_CELL_LINES.slice(end)];
+    const p = parseTranscriptText(lines.join('\n'));
+    expect(p.entries).toHaveLength(4);
+    // RA do e-ORBIT é "reprovado após prova final": vira RN com a sigla
+    // original preservada; a nota gravada é a MÉDIA (3.5), faltas 16.
+    expect(p.entries[3]).toMatchObject({ period: 2, code: '06', hours: 68, grade: 3.5, situation: 'RN', sourceSituation: 'RA' });
+    expect(p.entries[3].name).toBe('FISIOLOGIA');
+    expect(p.entries[3].absences).toBe(16);
+  });
+
+  it('hisd linha única: lê o código 06', () => {
+    const lines = [
+      'HISTÓRICO ESCOLAR DETALHADO',
+      'MATRÍCULA: 00000004 ALUNO: ALUNO EXEMPLO DA SILVA',
+      'CURSO: ENFERMAGEM CARGA HORÁRIA: 4030',
+      'PERÍODO CÓDIGO DISCIPLINA TIPO CRÉDITOS C.H. 1º NVA 2º NVA NEF MÉDIA FALTAS SITUAÇÃO',
+      '2º 06 FISIOLOGIA Reg 18 68 6.6 10.0 - 8.3 12 AD',
+      'CARGA HORÁRIA CURSADA: 68',
+    ];
+    const p = parseTranscriptText(lines.join('\n'));
+    expect(p.entries).toHaveLength(1);
+    expect(p.entries[0]).toMatchObject({ period: 2, code: '06', hours: 68, grade: 8.3, situation: 'AD' });
+    expect(p.entries[0].absences).toBe(12);
+  });
+
+  it('hist simples célula por linha: lê o código 06', () => {
+    const cut = EORBIT_CELL_LINES.indexOf('CARGA HORÁRIA CURSADA:');
+    const lines = [...EORBIT_CELL_LINES.slice(0, cut),
+      '2º', '2026/02', 'FISIOLOGIA', '06', '68', '8.3', 'AD',
+      ...EORBIT_CELL_LINES.slice(cut)];
+    const p = parseTranscriptText(lines.join('\n'));
+    expect(p.entries).toHaveLength(11);
+    expect(p.entries[10]).toMatchObject({ period: 2, semester: '2026/2', code: '06', hours: 68, grade: 8.3, situation: 'AD' });
+  });
+
+  it('hist simples linha única: lê o código 06', () => {
+    const lines = [
+      'MATRÍCULA: 00000000 ALUNO: ALUNO EXEMPLO DA SILVA',
+      'CURSO: ENFERMAGEM CARGA HORÁRIA: 4030',
+      '2º 2026/02 FISIOLOGIA 06 68 8.3 AD',
+      'CARGA HORÁRIA CURSADA: 68',
+    ];
+    const p = parseTranscriptText(lines.join('\n'));
+    expect(p.entries).toHaveLength(1);
+    expect(p.entries[0]).toMatchObject({ code: '06', semester: '2026/2', hours: 68, grade: 8.3, situation: 'AD' });
+  });
+
+  it('texto genérico: lê o código 06', () => {
+    const text = [
+      'Aluno: Maria Exemplo', 'Matrícula: 01300123', 'Curso: Enfermagem',
+      'Ingresso: 2026/1', 'Forma de ingresso: Vestibular', 'CH cursada: 68',
+      '2 2026/1 06 Fisiologia 68 8,3 AD',
+    ].join('\n');
+    const p = parseTranscriptText(text);
+    expect(p.entries).toHaveLength(1);
+    expect(p.entries[0]).toMatchObject({ code: '06', hours: 68, grade: 8.3, situation: 'AD' });
+  });
+
+  it('casa o código 06 do hisd com o componente 06 da matriz por código exato', () => {
+    const components = [comp('06', 'Fisiologia', 68, 2)];
+    const lines = [
+      'HISTÓRICO ESCOLAR DETALHADO',
+      'MATRÍCULA: 00000004 ALUNO: ALUNO EXEMPLO DA SILVA',
+      'CURSO: ENFERMAGEM CARGA HORÁRIA: 4030',
+      'PERÍODO CÓDIGO DISCIPLINA TIPO CRÉDITOS C.H. 1º NVA 2º NVA NEF MÉDIA FALTAS SITUAÇÃO',
+      '2º 06 FISIOLOGIA Reg 18 68 6.6 10.0 - 8.3 12 AD',
+      'CARGA HORÁRIA CURSADA: 68',
+    ];
+    const matches = matchEntries(parseTranscriptText(lines.join('\n')).entries, components);
+    expect(matches[0]).toMatchObject({ status: 'automatico', rule: 'codigo_exato', componentCode: '06' });
+  });
+
+  it('hisd célula por linha: FALTAS fatiada dígito a dígito ("1"+"1") não funde a linha do 06 com a seguinte', () => {
+    // Caso real (hisd da Enfermagem): as faltas 11 da FISIOLOGIA saem em
+    // dois fragmentos de um dígito; sem a âncora para esse fatiamento, a
+    // cauda da linha não casa, a varredura segue e funde a FISIOLOGIA com
+    // a IMUNOLOGIA seguinte numa entry só, com o nome contaminado.
+    const end = EORBIT_DETAILED_CELL_LINES.indexOf('TR') + 1;
+    const lines = [...EORBIT_DETAILED_CELL_LINES.slice(0, end),
+      '2º', '06', 'FISIOLOGIA', 'Reg', '18', '68', '4.5', '7.8', '9.5', '9.5', '1', '1', 'AF',
+      '2º', 'E12', 'IMUNOLOGIA', 'Reg', '9', '34', '-', '-', '-', '-', '6', 'CR',
+      ...EORBIT_DETAILED_CELL_LINES.slice(end)];
+    const p = parseTranscriptText(lines.join('\n'));
+    expect(p.entries).toHaveLength(5);
+    expect(p.entries[3]).toMatchObject({ period: 2, code: '06', hours: 68, grade: 9.5, situation: 'AF' });
+    expect(p.entries[3].name).toBe('FISIOLOGIA');
+    expect(p.entries[3].absences).toBe(11);
+    expect(p.entries[4]).toMatchObject({ period: 2, code: 'E12', hours: 34, grade: null, situation: 'CU', sourceSituation: 'CR' });
+    expect(p.entries[4].name).toBe('IMUNOLOGIA');
+  });
+
+  it('guarda: linha do hisd sem nome/tipo não vira disciplina — número solto não é código', () => {
+    const lines = [
+      'HISTÓRICO ESCOLAR DETALHADO',
+      'MATRÍCULA: 00000004 ALUNO: ALUNO EXEMPLO DA SILVA',
+      'CURSO: ENFERMAGEM CARGA HORÁRIA: 4030',
+      'PERÍODO CÓDIGO DISCIPLINA TIPO CRÉDITOS C.H. 1º NVA 2º NVA NEF MÉDIA FALTAS SITUAÇÃO',
+      '2º 18 68 - - - 8.0 4 AD',
+      'CARGA HORÁRIA CURSADA: 0',
+    ];
+    expect(parseTranscriptText(lines.join('\n')).entries).toHaveLength(0);
+  });
+
+  it('guarda: hist simples sem a coluna de código não inventa código a partir da CH', () => {
+    const lines = [
+      'MATRÍCULA: 00000000 ALUNO: ALUNO EXEMPLO DA SILVA',
+      'CURSO: ENFERMAGEM CARGA HORÁRIA: 4030',
+      '2º 2026/02 FISIOLOGIA 68 8.3 AD',
+      'CARGA HORÁRIA CURSADA: 68',
+    ];
+    expect(parseTranscriptText(lines.join('\n')).entries).toHaveLength(0);
+  });
+
+  it('guarda: código numérico de um dígito só (6) não é o formato da fonte — continua fora', () => {
+    const lines = [
+      'HISTÓRICO ESCOLAR DETALHADO',
+      'MATRÍCULA: 00000004 ALUNO: ALUNO EXEMPLO DA SILVA',
+      'CURSO: ENFERMAGEM CARGA HORÁRIA: 4030',
+      'PERÍODO CÓDIGO DISCIPLINA TIPO CRÉDITOS C.H. 1º NVA 2º NVA NEF MÉDIA FALTAS SITUAÇÃO',
+      '2º 6 FISIOLOGIA Reg 18 68 - - - 8.0 4 AD',
+      'CARGA HORÁRIA CURSADA: 68',
+    ];
+    expect(parseTranscriptText(lines.join('\n')).entries).toHaveLength(0);
+  });
+});
