@@ -5,6 +5,7 @@
  * vira pendência de validação humana com evidência.
  */
 import { normalizeName, type MatrixComponentInput } from '@/lib/matrizes-integralizacao';
+import { CODE_SRC } from '@/lib/eorbit-matriz';
 
 export type SituationCode = 'AD'|'AF'|'RF'|'RN'|'AC'|'EQ'|'TR'|'DP'|'CU'|'OU';
 export interface TranscriptEntryInput {
@@ -207,8 +208,13 @@ export function computeJubilamentoControl(
   return { enrollmentSemesters, regularSemesters, maxSemesters, remainingSemesters, status };
 }
 
-/** Linha típica: "1 2023/1 D01 Introdução ao Direito 60 8,5 AD" (ordens toleradas). */
-const ENTRY_RE = /^(\d{1,2})\s+(\d{4}\/[12])\s+([A-Za-z]{1,4}\d{1,4}[A-Za-z]?)\s+(.+?)\s+(\d{1,4})\s+(\d{1,2}(?:[.,]\d{1,2})?|-)\s+(AD|AF|RF|RN|AC|EQ|TR|DP|CU)\b/i;
+/** Linha típica: "1 2023/1 D01 Introdução ao Direito 60 8,5 AD" (ordens toleradas).
+ * O código usa CODE_SRC, compartilhada com o parser de matrizes: prefixo
+ * alfabético SEM teto de letras e ao menos um dígito — com o teto antigo
+ * de 4 letras, a LIBRA01 (LIBRAS) era descartada em silêncio também nos
+ * históricos, nos dois layouts e nas duas formas de cada um. */
+const ENTRY_RE = new RegExp(
+  `^(\\d{1,2})\\s+(\\d{4}\\/[12])\\s+(${CODE_SRC})\\s+(.+?)\\s+(\\d{1,4})\\s+(\\d{1,2}(?:[.,]\\d{1,2})?|-)\\s+(AD|AF|RF|RN|AC|EQ|TR|DP|CU)\\b`, 'i');
 
 /**
  * Layout do e-ORBIT (Histórico Escolar): a extração de texto nativo entrega
@@ -227,7 +233,7 @@ const EORBIT_SITUATION_MAP: Record<string, SituationCode> = {
 };
 const EORBIT_SITUATIONS = Object.keys(EORBIT_SITUATION_MAP).join('|');
 const EORBIT_ENTRY_LINE_RE = new RegExp(
-  `^(\\d{1,2})\\s*[ºo°]\\s+(\\d{4}\\/(?:0?[12]))\\s+(.+?)\\s+([A-Za-z]{1,4}\\d{1,4}[A-Za-z]?)\\s+(\\d{1,4})\\s+(\\d{1,2}(?:[.,]\\d{1,2})?|-)\\s+(${EORBIT_SITUATIONS})\\b`, 'i');
+  `^(\\d{1,2})\\s*[ºo°]\\s+(\\d{4}\\/(?:0?[12]))\\s+(.+?)\\s+(${CODE_SRC})\\s+(\\d{1,4})\\s+(\\d{1,2}(?:[.,]\\d{1,2})?|-)\\s+(${EORBIT_SITUATIONS})\\b`, 'i');
 
 function normalizeSemester(semester: string): string {
   return semester.replace(/\/(0)(\d)$/, '/$2');
@@ -355,7 +361,7 @@ export function parseEorbitTranscript(lines: string[]): EorbitTranscript | null 
   if (!entries.length) {
     const periodRe = /^(\d{1,2})\s*[ºo°]$/;
     const semesterRe = /^(\d{4}\/(?:0?[12]))$/;
-    const codeRe = /^([A-Za-z]{1,4}\d{1,4}[A-Za-z]?)$/;
+    const codeRe = new RegExp(`^(${CODE_SRC})$`);
     const hoursRe = /^\d{1,4}$/;
     const gradeRe = /^(\d{1,2}(?:[.,]\d{1,2})?|-)$/;
     const situationRe = new RegExp(`^(${EORBIT_SITUATIONS})$`, 'i');
@@ -430,13 +436,13 @@ export function parseEorbitTranscript(lines: string[]): EorbitTranscript | null 
  * linhas AC a coluna vem vazia na fonte e as faltas ficam null.
  */
 const DETAILED_PERIOD_RE = /^(\d{1,2})\s*[ºo°]$/;
-const DETAILED_CODE_RE = /^([A-Za-z]{1,4}\d{1,4}[A-Za-z]?)$/;
+const DETAILED_CODE_RE = new RegExp(`^(${CODE_SRC})$`);
 const DETAILED_INT_RE = /^\d{1,4}$/;
 const DETAILED_GRADE_RE = /^(\d{1,2}(?:[.,]\d{1,2})?|-)$/;
 const DETAILED_SITUATION_RE = new RegExp(`^(${EORBIT_SITUATIONS})$`, 'i');
 const DETAILED_TYPE_RE = /^[A-Za-zÀ-Ú]{2,6}$/;
 const DETAILED_LINE_RE = new RegExp(
-  `^(\\d{1,2})\\s*[ºo°]\\s+([A-Za-z]{1,4}\\d{1,4}[A-Za-z]?)\\s+(.+?)\\s+([A-Za-z]{2,6})\\s+(\\d{1,3})\\s+(\\d{1,4})\\s+` +
+  `^(\\d{1,2})\\s*[ºo°]\\s+(${CODE_SRC})\\s+(.+?)\\s+([A-Za-z]{2,6})\\s+(\\d{1,3})\\s+(\\d{1,4})\\s+` +
   `(\\d{1,2}(?:[.,]\\d{1,2})?|-)\\s+(\\d{1,2}(?:[.,]\\d{1,2})?|-)\\s+(\\d{1,2}(?:[.,]\\d{1,2})?|-)\\s+(\\d{1,2}(?:[.,]\\d{1,2})?|-)\\s+` +
   `(?:(\\d{1,3})\\s+)?(${EORBIT_SITUATIONS})\\s*$`, 'i');
 
