@@ -1,0 +1,107 @@
+import { describe, expect, it } from 'vitest';
+import {
+  EMPTY_TRANSCRIPT_FILTERS, filterTranscripts, paginateTranscripts, summarizeTranscripts,
+  TRANSCRIPT_PAGE_SIZE, type TranscriptListItem,
+} from '@/lib/historicos-lista';
+
+const item = (over: Partial<TranscriptListItem> = {}): TranscriptListItem => ({
+  id: 't1', matrixId: 'm1', courseId: 'c1', courseName: 'Direito',
+  matrixLabel: 'Grade 02', matrixVersion: 1, studentName: 'Aluno 001',
+  enrollment: '90000001', entryCount: 10, pendingCount: 0, failureCount: 0,
+  ...over,
+});
+
+describe('resumo da lista de históricos', () => {
+  it('agrega totais por curso e por matriz, com pendências separadas', () => {
+    const list = [
+      item({ id: 'a', pendingCount: 2 }),
+      item({ id: 'b', enrollment: '90000002', pendingCount: 0 }),
+      item({ id: 'c', enrollment: '90000003', pendingCount: 3, matrixId: 'm2', matrixLabel: 'Grade 01' }),
+      item({ id: 'd', enrollment: '90000004', courseId: 'c2', courseName: 'Administração', matrixId: 'm3', matrixLabel: 'Grade 06' }),
+    ];
+    const s = summarizeTranscripts(list);
+    expect(s.total).toBe(4);
+    expect(s.studentsWithPendencies).toBe(2);
+    expect(s.pendingCount).toBe(5);
+    expect(s.courseCount).toBe(2);
+    expect(s.byCourse.map(c => [c.courseName, c.transcripts, c.pendingCount])).toEqual([
+      ['Administração', 1, 0], ['Direito', 3, 5],
+    ]);
+    expect(s.byMatrix.map(m => [m.matrixLabel, m.transcripts, m.studentsWithPendencies])).toEqual([
+      ['Grade 06', 1, 0], ['Grade 01', 1, 1], ['Grade 02', 2, 1],
+    ]);
+  });
+
+  it('lista vazia gera resumo zerado', () => {
+    const s = summarizeTranscripts([]);
+    expect(s).toMatchObject({ total: 0, studentsWithPendencies: 0, pendingCount: 0, courseCount: 0 });
+    expect(s.byCourse).toEqual([]);
+    expect(s.byMatrix).toEqual([]);
+  });
+});
+
+describe('filtros da lista de históricos', () => {
+  const list = [
+    item({ id: 'a', studentName: 'José Ávila', enrollment: '90000001', pendingCount: 2, failureCount: 1 }),
+    item({ id: 'b', studentName: 'Aluno 002', enrollment: '90000002', pendingCount: 0, failureCount: 0 }),
+    item({ id: 'c', studentName: 'Aluno 003', enrollment: '90000003', pendingCount: 1, failureCount: null, courseId: 'c2', courseName: 'Administração', matrixId: 'm3' }),
+  ];
+  const f = (over: Partial<typeof EMPTY_TRANSCRIPT_FILTERS>) => ({ ...EMPTY_TRANSCRIPT_FILTERS, ...over });
+
+  it('busca por matrícula e por nome sem acento/caixa', () => {
+    expect(filterTranscripts(list, f({ query: '0002' })).map(t => t.id)).toEqual(['b']);
+    expect(filterTranscripts(list, f({ query: 'jose avila' })).map(t => t.id)).toEqual(['a']);
+    expect(filterTranscripts(list, f({ query: 'ÁVILA' })).map(t => t.id)).toEqual(['a']);
+  });
+
+  it('filtra por curso e por matriz', () => {
+    expect(filterTranscripts(list, f({ courseId: 'c2' })).map(t => t.id)).toEqual(['c']);
+    expect(filterTranscripts(list, f({ matrixId: 'm3' })).map(t => t.id)).toEqual(['c']);
+    expect(filterTranscripts(list, f({ courseId: 'c1', matrixId: 'm3' }))).toEqual([]);
+  });
+
+  it('filtro de pendências e de situação por reprovações do snapshot', () => {
+    expect(filterTranscripts(list, f({ onlyPending: true })).map(t => t.id)).toEqual(['a', 'c']);
+    expect(filterTranscripts(list, f({ situation: 'com_reprovacoes' })).map(t => t.id)).toEqual(['a']);
+    // failureCount null (registro antigo, sem snapshot) não conta como reprovação.
+    expect(filterTranscripts(list, f({ situation: 'sem_reprovacoes' })).map(t => t.id)).toEqual(['b', 'c']);
+  });
+});
+
+describe('paginação da lista de históricos', () => {
+  it('página padrão tem 25 itens e a navegação cobre o total', () => {
+    const list = Array.from({ length: 60 }, (_, i) => item({ id: `t${i}` }));
+    expect(TRANSCRIPT_PAGE_SIZE).toBe(25);
+    const p1 = paginateTranscripts(list, 1);
+    expect(p1.items).toHaveLength(25);
+    expect([p1.page, p1.pageCount, p1.from, p1.to]).toEqual([1, 3, 1, 25]);
+    const p3 = paginateTranscripts(list, 3);
+    expect(p3.items).toHaveLength(10);
+    expect([p3.from, p3.to]).toEqual([51, 60]);
+  });
+
+  it('página fora do intervalo é corrigida (clamp) e lista vazia não quebra', () => {
+    const list = Array.from({ length: 30 }, (_, i) => item({ id: `t${i}` }));
+    expect(paginateTranscripts(list, 99).page).toBe(2);
+    expect(paginateTranscripts(list, 0).page).toBe(1);
+    const empty = paginateTranscripts([], 5);
+    expect([empty.items.length, empty.page, empty.pageCount, empty.from, empty.to]).toEqual([0, 1, 1, 0, 0]);
+  });
+
+  it('escala: 3.000 históricos resumem, filtram e paginam sem listar tudo', () => {
+    const list = Array.from({ length: 3000 }, (_, i) => item({
+      id: `t${i}`, enrollment: `9${String(i).padStart(7, '0')}`,
+      studentName: `Aluno ${i}`, pendingCount: i % 5 === 0 ? 1 : 0,
+      courseId: i % 2 ? 'c2' : 'c1', courseName: i % 2 ? 'Administração' : 'Direito',
+      matrixId: i % 2 ? 'm3' : 'm1',
+    }));
+    const s = summarizeTranscripts(list);
+    expect(s.total).toBe(3000);
+    expect(s.studentsWithPendencies).toBe(600);
+    const pending = filterTranscripts(list, { ...EMPTY_TRANSCRIPT_FILTERS, onlyPending: true });
+    expect(pending).toHaveLength(600);
+    const page = paginateTranscripts(list, 1);
+    expect(page.items).toHaveLength(25);
+    expect(page.pageCount).toBe(120);
+  });
+});

@@ -1,0 +1,157 @@
+// @vitest-environment jsdom
+import React, { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import HistoricosAluno from './HistoricosAluno';
+
+const api = vi.hoisted(() => ({
+  list: vi.fn(), get: vi.fn(), import: vi.fn(),
+  decide: vi.fn(), revert: vi.fn(), readPdf: vi.fn(),
+}));
+vi.mock('@/lib/historicos-aluno-api', () => ({
+  listTranscripts: api.list,
+  getTranscript: api.get,
+  importTranscript: api.import,
+  decidePendency: api.decide,
+  revertMatch: api.revert,
+  readTranscriptPdf: api.readPdf,
+}));
+
+// Massa sintética: 60 históricos — 40 de Direito (matriz m1) e 20 de
+// Administração (matriz m2); pendência quando i % 3 === 0; reprovação
+// quando i % 4 === 0. Nomes e matrículas fictícios.
+const summary = (i: number) => {
+  const adm = i >= 40;
+  return {
+    id: `t${i}`, matrixId: adm ? 'm2' : 'm1', courseId: adm ? 'c2' : 'c1',
+    courseName: adm ? 'Administração' : 'Direito',
+    matrixLabel: adm ? 'Grade 06' : 'Grade 02', matrixVersion: 1,
+    studentName: `Aluno ${String(i + 1).padStart(3, '0')}`,
+    enrollment: `9000${String(i + 1).padStart(4, '0')}`,
+    entrySemester: '2024/1', entryMode: 'Vestibular', declaredCompletedHours: 300,
+    entryCount: 12, pendingCount: i % 3 === 0 ? 2 : 0, createdAt: '2026-12-19T00:00:00Z',
+    classGroup: null, overallAverage: 8.5, failureCount: i % 4 === 0 ? 1 : 0,
+    enrollmentSemesters: 4,
+  };
+};
+const ALL = Array.from({ length: 60 }, (_, i) => summary(i));
+
+let host: HTMLDivElement;
+let root: Root;
+
+beforeEach(() => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  api.list.mockReset().mockResolvedValue({ canWrite: false, transcripts: ALL });
+  api.get.mockReset().mockImplementation(async (_institutionId: string, id: string) => {
+    const t = ALL.find(x => x.id === id)!;
+    return { canWrite: false, transcript: t, entries: [], components: [], enrichmentProposals: [], auditEvents: [] };
+  });
+  host = document.createElement('div');
+  document.body.append(host);
+  root = createRoot(host);
+});
+afterEach(() => { act(() => root.unmount()); host.remove(); vi.restoreAllMocks(); });
+
+async function render() {
+  await act(async () => root.render(<HistoricosAluno institutionId="i1" matrices={[]} canWrite={false} />));
+}
+
+function setValue(el: HTMLInputElement | HTMLSelectElement, value: string) {
+  const proto = el instanceof HTMLSelectElement ? HTMLSelectElement.prototype : HTMLInputElement.prototype;
+  Object.getOwnPropertyDescriptor(proto, 'value')!.set!.call(el, value);
+  el.dispatchEvent(new Event(el instanceof HTMLSelectElement ? 'change' : 'input', { bubbles: true }));
+}
+
+async function setControl(el: HTMLInputElement | HTMLSelectElement, value: string) {
+  await act(async () => setValue(el, value));
+}
+
+const cards = () => host.querySelectorAll('.m-card');
+const button = (text: string) => [...host.querySelectorAll('button')].find(b => b.textContent === text)!;
+
+describe('Históricos e trajetória — lista escalável', () => {
+  it('abre com resumo por curso/matriz e só a primeira página de 25 alunos', async () => {
+    await render();
+    expect(host.querySelector('[aria-label="Resumo dos históricos"]')).toBeTruthy();
+    expect(host.textContent).toContain('Alunos com pendências');
+    // Tabela por curso e matriz: 2 linhas (Direito/Grade 02 e Administração/Grade 06).
+    const rows = host.querySelectorAll('table[aria-label="Históricos por curso e matriz"] tbody tr');
+    expect(rows).toHaveLength(2);
+    expect(rows[0].textContent).toContain('Administração');
+    expect(rows[1].textContent).toContain('Direito');
+    // Paginação: 25 cartões, nunca os 60 de uma vez.
+    expect(cards()).toHaveLength(25);
+    expect(host.textContent).toContain('Mostrando 1–25 de 60');
+    expect(host.textContent).toContain('Página 1 de 3');
+  });
+
+  it('navega pelas páginas sem perder o total', async () => {
+    await render();
+    await act(async () => button('Próxima').click());
+    expect(cards()).toHaveLength(25);
+    expect(host.textContent).toContain('Mostrando 26–50 de 60');
+    expect(host.textContent).toContain('Página 2 de 3');
+    await act(async () => button('Próxima').click());
+    expect(cards()).toHaveLength(10);
+    expect(host.textContent).toContain('Mostrando 51–60 de 60');
+    expect(button('Próxima').disabled).toBe(true);
+    await act(async () => button('Anterior').click());
+    expect(host.textContent).toContain('Página 2 de 3');
+  });
+
+  it('busca por matrícula e por nome recorta a lista e volta à página 1', async () => {
+    await render();
+    await act(async () => button('Próxima').click());
+    const search = host.querySelector<HTMLInputElement>('input[type="search"]')!;
+    await setControl(search, ALL[59].enrollment);
+    expect(cards()).toHaveLength(1);
+    expect(host.textContent).toContain(ALL[59].enrollment);
+    await setControl(search, 'aluno 007');
+    expect(cards()).toHaveLength(1);
+    expect(host.textContent).toContain(ALL[6].enrollment);
+  });
+
+  it('filtra por curso, por matriz e pelo chip de pendências', async () => {
+    await render();
+    const course = host.querySelector<HTMLSelectElement>('select[aria-label="Filtrar por curso"]')!;
+    await setControl(course, 'c2');
+    expect(cards()).toHaveLength(20);
+    expect(host.textContent).toContain('Mostrando 1–20 de 20');
+    await setControl(course, '');
+    const matrix = host.querySelector<HTMLSelectElement>('select[aria-label="Filtrar por matriz"]')!;
+    await setControl(matrix, 'm1');
+    expect(cards()).toHaveLength(25);
+    expect(host.textContent).toContain('de 40 histórico(s)');
+    await setControl(matrix, '');
+    await act(async () => button('Com pendências').click());
+    // i % 3 === 0 em 0..59 → 20 alunos com pendência.
+    expect(cards()).toHaveLength(20);
+    expect(host.textContent).toContain('Mostrando 1–20 de 20');
+  });
+
+  it('filtro de situação usa as reprovações do snapshot', async () => {
+    await render();
+    const situation = host.querySelector<HTMLSelectElement>('select[aria-label="Filtrar por situação"]')!;
+    await setControl(situation, 'com_reprovacoes');
+    // i % 4 === 0 em 0..59 → 15 alunos.
+    expect(cards()).toHaveLength(15);
+  });
+
+  it('abre a trajetória do aluno a partir do cartão paginado', async () => {
+    await render();
+    const first = cards()[0];
+    const open = [...first.querySelectorAll('button')].find(b => b.textContent === 'Trajetória e o que falta')!;
+    await act(async () => open.click());
+    expect(api.get).toHaveBeenCalledWith('i1', 't0');
+    expect(host.textContent).toContain('Integralizada');
+    expect(host.textContent).toContain('Nenhuma pendência.');
+  });
+
+  it('sem históricos, mostra o estado vazio sem resumo nem paginação', async () => {
+    api.list.mockResolvedValue({ canWrite: false, transcripts: [] });
+    await render();
+    expect(host.textContent).toContain('Nenhum histórico importado ainda.');
+    expect(host.querySelector('[aria-label="Resumo dos históricos"]')).toBeNull();
+    expect(cards()).toHaveLength(0);
+  });
+});

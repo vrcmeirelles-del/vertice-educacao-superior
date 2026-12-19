@@ -8,6 +8,10 @@ import {
   decidePendency, getTranscript, importTranscript, listTranscripts, readTranscriptPdf, revertMatch,
   type TranscriptDetail, type TranscriptSummary,
 } from '@/lib/historicos-aluno-api';
+import {
+  filterTranscripts, paginateTranscripts, summarizeTranscripts,
+  type SituationFilter,
+} from '@/lib/historicos-lista';
 
 /** Históricos em PDF e trajetória do aluno (aba do módulo Matrizes 360°). */
 export default function HistoricosAluno({ institutionId, matrices, canWrite }: {
@@ -26,6 +30,12 @@ export default function HistoricosAluno({ institutionId, matrices, canWrite }: {
   const [notice, setNotice] = useState('');
   const [justification, setJustification] = useState('');
   const [linkChoice, setLinkChoice] = useState<Record<string, string>>({});
+  const [query, setQuery] = useState('');
+  const [courseFilter, setCourseFilter] = useState('');
+  const [matrixFilter, setMatrixFilter] = useState('');
+  const [onlyPending, setOnlyPending] = useState(false);
+  const [situation, setSituation] = useState<SituationFilter>('todas');
+  const [page, setPage] = useState(1);
 
   const reload = useCallback(async () => {
     try { setList((await listTranscripts(institutionId)).transcripts); }
@@ -38,6 +48,16 @@ export default function HistoricosAluno({ institutionId, matrices, canWrite }: {
     try { setNotice(await fn()); } catch (e) { setError(e instanceof Error ? e.message : 'Operação recusada.'); }
     finally { setBusy(false); }
   }
+  const summary = useMemo(() => (list ? summarizeTranscripts(list) : null), [list]);
+  const courseOptions = useMemo(() => (summary ? summary.byCourse : []), [summary]);
+  const matrixOptions = useMemo(() => (summary
+    ? summary.byMatrix.filter(m => !courseFilter || m.courseId === courseFilter) : []), [summary, courseFilter]);
+  const filtered = useMemo(() => (list ? filterTranscripts(list, {
+    query, courseId: courseFilter, matrixId: matrixFilter, onlyPending, situation,
+  }) : []), [list, query, courseFilter, matrixFilter, onlyPending, situation]);
+  const pageData = useMemo(() => paginateTranscripts(filtered, page), [filtered, page]);
+  const applyFilter = (apply: () => void) => { apply(); setPage(1); };
+
   const trajectory = useMemo(() => {
     if (!detail) return null;
     const components = detail.components.map((c, idx) => ({ ...c, kind: c.kind as never, sortOrder: idx + 1, prerequisites: c.prerequisites.map(p => ({
@@ -52,7 +72,8 @@ export default function HistoricosAluno({ institutionId, matrices, canWrite }: {
     <div>
       <h3>Históricos e trajetória do aluno</h3>
       <p className="m-soft">Importe o histórico em PDF (texto nativo), confira a pré-visualização e confirme o vínculo
-        com a matriz publicada. Casamento lógico entra automático com auditoria; divergência vira pendência.</p>
+        com a matriz publicada. Casamento lógico entra automático com auditoria; divergência vira pendência.
+        A lista de alunos abre resumida por curso e matriz e é paginada — use a busca e os filtros para chegar ao aluno.</p>
       {notice && <p role="status" className="m-notice">{notice}</p>}
       {error && <p role="alert" className="m-error">{error}</p>}
 
@@ -130,7 +151,66 @@ export default function HistoricosAluno({ institutionId, matrices, canWrite }: {
       <h4 style={{ marginTop: 20 }}>Alunos com histórico</h4>
       {list === null && !error && <p role="status">Carregando históricos…</p>}
       {list?.length === 0 && <p className="m-empty">Nenhum histórico importado ainda.</p>}
-      {list?.map(t => (
+      {summary && list && list.length > 0 && (
+        <>
+          <div className="m-summary" aria-label="Resumo dos históricos">
+            <div className="m-stat info"><b>{summary.total}</b><span>Históricos</span></div>
+            <div className="m-stat warn"><b>{summary.studentsWithPendencies}</b><span>Alunos com pendências</span></div>
+            <div className="m-stat bad"><b>{summary.pendingCount}</b><span>Pendências</span></div>
+            <div className="m-stat"><b>{summary.courseCount}</b><span>Cursos</span></div>
+          </div>
+          <h4>Por curso e matriz</h4>
+          <div className="m-scroll"><table aria-label="Históricos por curso e matriz">
+            <thead><tr><th>Curso</th><th>Matriz</th><th>Históricos</th><th>Alunos com pendência</th><th>Pendências</th></tr></thead>
+            <tbody>{summary.byMatrix.map(m => (
+              <tr key={m.matrixId}><td>{m.courseName}</td><td>{m.matrixLabel} v{m.matrixVersion}</td>
+                <td>{m.transcripts}</td><td>{m.studentsWithPendencies}</td><td>{m.pendingCount}</td></tr>))}
+            </tbody></table></div>
+
+          <div className="m-toolbar">
+            <label className="m-field">Buscar por nome ou matrícula
+              <input type="search" value={query} placeholder="Ex.: 02700337 ou parte do nome…"
+                onChange={e => applyFilter(() => setQuery(e.target.value))} />
+            </label>
+            <label className="m-field">Curso
+              <select value={courseFilter} aria-label="Filtrar por curso"
+                onChange={e => applyFilter(() => { setCourseFilter(e.target.value); setMatrixFilter(''); })}>
+                <option value="">Todos os cursos</option>
+                {courseOptions.map(c => <option key={c.courseId} value={c.courseId}>{c.courseName}</option>)}
+              </select>
+            </label>
+            <label className="m-field">Matriz/grade
+              <select value={matrixFilter} aria-label="Filtrar por matriz"
+                onChange={e => applyFilter(() => setMatrixFilter(e.target.value))}>
+                <option value="">Todas as matrizes</option>
+                {matrixOptions.map(m => <option key={m.matrixId} value={m.matrixId}>{m.courseName} · {m.matrixLabel} v{m.matrixVersion}</option>)}
+              </select>
+            </label>
+            <label className="m-field">Situação (reprovações)
+              <select value={situation} aria-label="Filtrar por situação"
+                onChange={e => applyFilter(() => setSituation(e.target.value as SituationFilter))}>
+                <option value="todas">Todas</option>
+                <option value="com_reprovacoes">Com reprovações</option>
+                <option value="sem_reprovacoes">Sem reprovações</option>
+              </select>
+            </label>
+            <div className="m-field">Pendências
+              <div className="m-chips" role="group" aria-label="Filtrar por pendências">
+                <button type="button" className="m-chip" aria-pressed={!onlyPending}
+                  onClick={() => applyFilter(() => setOnlyPending(false))}>Todos</button>
+                <button type="button" className="m-chip" aria-pressed={onlyPending}
+                  onClick={() => applyFilter(() => setOnlyPending(true))}>Com pendências</button>
+              </div>
+            </div>
+          </div>
+          {filtered.length === 0
+            ? <p role="status" className="m-empty">Nenhum histórico neste recorte. Ajuste a busca/filtros.</p>
+            : <p className="m-soft" role="status">
+                Mostrando {pageData.from}–{pageData.to} de {pageData.total} histórico(s) neste recorte · {summary.total} no total.
+              </p>}
+        </>
+      )}
+      {pageData.items.map(t => (
         <article key={t.id} className="m-card">
           <div className="m-card-main">
             <div className="m-card-title">{t.studentName} <span className="m-soft">· {t.enrollment}</span></div>
@@ -151,6 +231,15 @@ export default function HistoricosAluno({ institutionId, matrices, canWrite }: {
           </div>
         </article>
       ))}
+      {summary && pageData.pageCount > 1 && (
+        <nav className="m-actions" aria-label="Paginação dos históricos" style={{ marginTop: 12, marginLeft: 0, alignItems: 'center' }}>
+          <button type="button" className="m-btn" disabled={pageData.page <= 1}
+            onClick={() => setPage(pageData.page - 1)}>Anterior</button>
+          <span className="m-soft">Página {pageData.page} de {pageData.pageCount}</span>
+          <button type="button" className="m-btn" disabled={pageData.page >= pageData.pageCount}
+            onClick={() => setPage(pageData.page + 1)}>Próxima</button>
+        </nav>
+      )}
 
       {detail && trajectory && (
         <div className="m-panel">
