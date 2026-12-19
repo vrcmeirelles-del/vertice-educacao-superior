@@ -15,6 +15,15 @@ import {
 import { extractPdfText, extractPdfTextByPosition } from '@/lib/historicos-aluno';
 import { parseEorbitMatrixText } from '@/lib/eorbit-matriz';
 
+/**
+ * Origem registrada da matriz (coluna source_kind). 'eorbit' é a matriz
+ * oficial importada do e-ORBIT em PDF — só nela código repetido da fonte
+ * publica como pendência. 'word' são as grades em Word; 'manual'/null,
+ * criação ou edição manual na plataforma: nessas, código repetido segue
+ * impedindo a publicação.
+ */
+export type MatrixSourceKind = 'eorbit' | 'word' | 'manual';
+
 export interface MatrixSummary {
   id: string;
   courseId: string;
@@ -29,6 +38,7 @@ export interface MatrixSummary {
   totalHoursDeclared: number | null;
   sourceFilename: string | null;
   sourceSha256: string | null;
+  sourceKind: MatrixSourceKind | null;
   publishedAt: string | null;
   updatedAt: string;
   componentCount: number;
@@ -62,6 +72,8 @@ export interface MatrixDraftInput {
   totalHoursDeclared?: number;
   sourceFilename?: string;
   sourceSha256?: string;
+  /** Origem declarada pelo fluxo de importação; omitida na edição manual. */
+  sourceKind?: MatrixSourceKind;
   components: MatrixComponentInput[];
   groups: RequirementGroupInput[];
 }
@@ -109,6 +121,8 @@ export async function publishMatrix(
       adjustment: number; acHoursBefore: number; acHoursAfter: number;
       createdComponentCode: string | null; justification: string;
     } | null;
+    /** Códigos repetidos da fonte oficial publicados como pendência (só 'eorbit'). */
+    duplicateCodes: string[];
   }>(institutionId, null, 'publish', { matrixId, ...options });
 }
 

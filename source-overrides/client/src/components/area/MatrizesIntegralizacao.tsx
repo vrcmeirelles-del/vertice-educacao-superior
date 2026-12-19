@@ -132,6 +132,8 @@ interface ImportState {
   filename: string;
   sha256: string;
   grids: ParsedCourseGrid[];
+  /** Fluxo que leu o arquivo: 'eorbit' (PDF oficial) ou 'word' (grades .docx). */
+  sourceKind: 'eorbit' | 'word';
 }
 
 export default function MatrizesIntegralizacao({
@@ -212,7 +214,7 @@ export default function MatrizesIntegralizacao({
     setBusy(true);
     try {
       const { courses: grids, sha256 } = await readGradesDocx(file);
-      setImported({ filename: file.name, sha256, grids });
+      setImported({ filename: file.name, sha256, grids, sourceKind: 'word' });
       setNotice(`Pré-visualização pronta: ${grids.length} curso(s) lidos de ${file.name}. Nada foi salvo ainda.`);
     } catch (e) {
       setImported(null);
@@ -229,7 +231,7 @@ export default function MatrizesIntegralizacao({
     setBusy(true);
     try {
       const { courses: grids, sha256 } = await readEorbitMatrixPdf(file);
-      setImported({ filename: file.name, sha256, grids });
+      setImported({ filename: file.name, sha256, grids, sourceKind: 'eorbit' });
       const grid = grids[0];
       setNotice(grid.courseName
         ? `Pré-visualização pronta: matriz oficial do e-ORBIT de ${grid.courseName} — ${grid.components.length} componentes com código, ${matrixHoursSum(grid.components)}h somadas. Nada foi salvo ainda.`
@@ -460,6 +462,7 @@ export default function MatrizesIntegralizacao({
           imported={imported}
           courses={courses}
           busy={busy}
+          officialSource={imported.sourceKind === 'eorbit'}
           onSave={async (grid, meta) => {
             // Sem o `run` genérico: a falha precisa PROPAGAR para a prévia
             // exibir o erro junto ao botão de salvar (o `run` só escrevia
@@ -481,6 +484,7 @@ export default function MatrizesIntegralizacao({
                 totalHoursDeclared: grid.totalHoursDeclared,
                 sourceFilename: imported.filename,
                 sourceSha256: imported.sha256,
+                sourceKind: imported.sourceKind,
                 components: meta.components,
                 groups: grid.groups,
               });
@@ -521,9 +525,13 @@ export default function MatrizesIntegralizacao({
             setBusy(true);
             try {
               const r = await publishMatrix(institutionId, m.id, options);
-              setNotice(r.adjustment
+              const dup = r.duplicateCodes ?? [];
+              const pendency = dup.length > 0
+                ? ` Pendência da fonte oficial registrada para conferência: código(s) repetido(s) ${dup.join(', ')}.`
+                : '';
+              setNotice((r.adjustment
                 ? `Publicada com ajuste nas Atividades Complementares (${r.adjustment.acHoursBefore}h → ${r.adjustment.acHoursAfter}h): ${m.label} v${r.version}, ${r.componentCount} componentes, ${r.hoursSum}h.`
-                : `Publicada: ${m.label} v${r.version}, ${r.componentCount} componentes, ${r.hoursSum}h.`);
+                : `Publicada: ${m.label} v${r.version}, ${r.componentCount} componentes, ${r.hoursSum}h.`) + pendency);
               setConfirming(null);
               await reload();
               return '';
@@ -676,6 +684,18 @@ function MatrixDetailView({ detail, onClose }: { detail: MatrixDetail; onClose: 
     }
     return [...groups.entries()].sort((a, b) => a[0] - b[0]);
   }, [detail.components]);
+  // Códigos repetidos presentes na matriz (exibição fiel às linhas da fonte).
+  const duplicateCodes = useMemo(() => {
+    const counts = new Map<string, { code: string; count: number }>();
+    for (const c of detail.components) {
+      const key = c.code.trim().toLowerCase();
+      const entry = counts.get(key) ?? { code: c.code, count: 0 };
+      entry.count += 1;
+      counts.set(key, entry);
+    }
+    return [...counts.values()].filter(e => e.count > 1).map(e => `${e.code} (×${e.count})`);
+  }, [detail.components]);
+  const officialDuplicates = m.sourceKind === 'eorbit' && duplicateCodes.length > 0;
   return (
     <div className="m-panel">
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'start', gap: 12, flexWrap: 'wrap' }}>
@@ -695,6 +715,15 @@ function MatrixDetailView({ detail, onClose }: { detail: MatrixDetail; onClose: 
         </div>
         <button type="button" className="m-btn" onClick={onClose}>Fechar</button>
       </div>
+      {officialDuplicates && (
+        <div className="m-warnbox" role="note">
+          <strong>Pendência da fonte oficial (e-ORBIT):</strong> esta matriz traz
+          código(s) de componente repetido(s) na fonte — {duplicateCodes.join(', ')}.
+          {m.status === 'published'
+            ? ' A matriz foi publicada com a pendência registrada em auditoria para conferência da curadoria (decisão de 2026-12-18); as linhas estão preservadas como vieram da fonte, sem deduplicar nem renomear.'
+            : ' Na publicação, a pendência fica registrada em auditoria para conferência da curadoria; as linhas estão preservadas como vieram da fonte, sem deduplicar nem renomear.'}
+        </div>
+      )}
       {(detail.auditEvents?.length ?? 0) > 0 && (
         <div className="m-warnbox">
           <strong>Auditoria:</strong>
@@ -705,6 +734,10 @@ function MatrixDetailView({ detail, onClose }: { detail: MatrixDetail; onClose: 
                 {ev.action === 'ac_adjustment' && (
                   <>: Atividades Complementares {String(ev.details.acHoursBefore)}h → {String(ev.details.acHoursAfter)}h
                   {' '}({String(ev.details.justification ?? '')})</>
+                )}
+                {ev.action === 'duplicate_codes_pendency' && (
+                  <>: código(s) repetido(s) da fonte oficial publicado(s) como pendência —{' '}
+                  {Array.isArray(ev.details.codes) ? (ev.details.codes as string[]).join(', ') : ''}</>
                 )}
               </li>
             ))}
@@ -770,11 +803,14 @@ function ImportPreview({
   imported,
   courses,
   busy,
+  officialSource,
   onSave,
 }: {
   imported: ImportState;
   courses: Course[];
   busy: boolean;
+  /** Matriz oficial do e-ORBIT: código repetido é pendência, não impeditivo. */
+  officialSource: boolean;
   onSave: (grid: ParsedCourseGrid, meta: DraftMeta) => Promise<void>;
 }) {
   const [selected, setSelected] = useState(0);
@@ -809,8 +845,8 @@ function ImportPreview({
   }
 
   const issues = useMemo(
-    () => validateMatrixDraft(components, grid.totalHoursDeclared, grid.periodTotalsDeclared),
-    [components, grid],
+    () => validateMatrixDraft(components, grid.totalHoursDeclared, grid.periodTotalsDeclared, { officialSource }),
+    [components, grid, officialSource],
   );
   const errors = issues.filter(i => i.level === 'error');
   const warnings = issues.filter(i => i.level === 'warning');

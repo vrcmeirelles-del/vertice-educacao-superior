@@ -27,7 +27,7 @@ let root: Root;
 const matrix = (over: Record<string, unknown> = {}) => ({
   id: 'm1', courseId: 'c1', courseName: 'Direito', label: 'Grade site UNITOP (a confirmar)',
   shift: 'Noturno', modality: 'Presencial', validFromSemester: '2026/1', validToSemester: null,
-  status: 'draft', version: 1, totalHoursDeclared: 4200, sourceFilename: null, sourceSha256: null,
+  status: 'draft', version: 1, totalHoursDeclared: 4200, sourceFilename: null, sourceSha256: null, sourceKind: null,
   publishedAt: null, updatedAt: '2026-12-17T00:00:00Z', componentCount: 87, hoursSum: 4140, ...over,
 });
 
@@ -212,12 +212,14 @@ describe('Matrizes e Integralização — salvar rascunho da matriz do e-ORBIT',
     return panel;
   }
 
-  it('salva o rascunho com códigos repetidos, sem deduplicar — e a publicação segue apontada como bloqueada', async () => {
+  it('salva o rascunho com códigos repetidos, sem deduplicar — na fonte oficial, o repetido é pendência a conferir, não impeditivo', async () => {
     api.save.mockResolvedValue({ matrixId: 'm9', status: 'draft', version: 1 });
     const panel = await renderPreview();
-    // A prévia classifica o repetido como "Impede publicar", não como
-    // impedimento para salvar o rascunho.
-    expect(panel.textContent).toContain('Impede publicar (corrija na curadoria)');
+    // A prévia é da importação oficial do e-ORBIT: o repetido entra como
+    // "Conferir antes de publicar" (pendência), NÃO como "Impede publicar"
+    // — decisão de Virgilio, 2026-12-18.
+    expect(panel.textContent).toContain('Conferir antes de publicar');
+    expect(panel.textContent).not.toContain('Impede publicar');
     expect(panel.textContent).toContain('Código de componente repetido: A131.');
     const saveBtn = [...panel.querySelectorAll('button')]
       .find(b => b.textContent?.startsWith('Salvar como rascunho')) as HTMLButtonElement;
@@ -228,6 +230,9 @@ describe('Matrizes e Integralização — salvar rascunho da matriz do e-ORBIT',
     // As 5 linhas vão distintas, com os códigos exatamente como na fonte.
     expect(payload.components.map((c: { code: string }) => c.code))
       .toEqual(['A131', 'A131', 'A126', 'A126', 'A101']);
+    // A origem oficial acompanha o salvamento: é ela que libera a
+    // publicação com pendência no servidor.
+    expect(payload.sourceKind).toBe('eorbit');
     expect(host.textContent).toContain('Rascunho salvo: ADMINISTRAÇÃO');
   });
 
@@ -238,8 +243,8 @@ describe('Matrizes e Integralização — salvar rascunho da matriz do e-ORBIT',
       .find(b => b.textContent?.startsWith('Salvar como rascunho')) as HTMLButtonElement;
     await act(async () => saveBtn.click());
     expect(api.save).toHaveBeenCalledTimes(1);
-    // Há outro role="alert" na prévia (o bloco "Impede publicar"); o do
-    // salvamento é o que traz a mensagem da falha, junto ao botão.
+    // Há outros blocos na prévia; o alerta do salvamento é o que traz a
+    // mensagem da falha, junto ao botão.
     const alert = [...panel.querySelectorAll('[role="alert"]')]
       .find(a => a.textContent?.includes('Não foi possível salvar o rascunho'))!;
     expect(alert).toBeTruthy();
@@ -326,5 +331,69 @@ describe('Matrizes e Integralização — matriz do e-ORBIT sem curso no arquivo
     expect(api.save).toHaveBeenCalledTimes(1);
     expect(api.save.mock.calls[0][1]).toMatchObject({ courseId: 'c2' });
     expect(host.textContent).toContain('Rascunho salvo: Administração');
+  });
+});
+
+describe('Matrizes e Integralização — matriz oficial com código repetido: publica com pendência', () => {
+  const dupComponents = [
+    { id: 'k1', code: 'A131', name: 'CIÊNCIAS POLÍTICA', period: 3, kind: 'obrigatoria', hoursTotal: 68, hoursTheory: null, hoursPractice: null, hoursExtension: null, credits: null, repeatable: false, sortOrder: 1, prerequisites: [] },
+    { id: 'k2', code: 'A131', name: 'PESQUISA OPERACIONAL', period: 7, kind: 'obrigatoria', hoursTotal: 68, hoursTheory: null, hoursPractice: null, hoursExtension: null, credits: null, repeatable: false, sortOrder: 2, prerequisites: [] },
+    { id: 'k3', code: 'A101', name: 'COMUNICAÇÃO E EXPRESSÃO', period: 1, kind: 'obrigatoria', hoursTotal: 68, hoursTheory: null, hoursPractice: null, hoursExtension: null, credits: null, repeatable: false, sortOrder: 3, prerequisites: [] },
+  ];
+  const officialDraft = {
+    ...matrix({ id: 'm-of', courseId: 'c2', label: 'Matriz oficial e-ORBIT — grade 06 (nativa)', totalHoursDeclared: 204 }),
+    sourceFilename: 'administracao-grade-06.pdf', sourceKind: 'eorbit' as const,
+  };
+
+  it('publicar oficial com duplicados conclui e o aviso registra a pendência', async () => {
+    api.list.mockResolvedValue({ canWrite: true, matrices: [officialDraft] });
+    api.get.mockResolvedValue({
+      canWrite: true,
+      matrix: { ...officialDraft, componentsCount: 3, hoursSum: 204 },
+      components: dupComponents, groups: [], auditEvents: [],
+    });
+    api.publish.mockResolvedValue({
+      matrixId: 'm-of', status: 'published', version: 1,
+      componentCount: 3, hoursSum: 204, adjustment: null, duplicateCodes: ['A131'],
+    });
+    await act(async () => root.render(
+      <MatrizesIntegralizacao institutionId="i1" role="coordenador"
+        courses={[{ id: 'c2', name: 'Administração' }]} />,
+    ));
+    const publishBtn = [...host.querySelectorAll('button')]
+      .find(b => b.textContent === 'Publicar') as HTMLButtonElement;
+    await act(async () => publishBtn.click());
+    const dialog = host.querySelector('[role="dialog"]')!;
+    const confirmBtn = [...dialog.querySelectorAll('button')]
+      .find(b => b.textContent === 'Publicar') as HTMLButtonElement;
+    await act(async () => confirmBtn.click());
+    expect(api.publish).toHaveBeenCalledTimes(1);
+    expect(host.textContent).toContain('Publicada:');
+    expect(host.textContent).toContain('Pendência da fonte oficial registrada para conferência');
+    expect(host.textContent).toContain('A131');
+  });
+
+  it('a tela da matriz oficial publicada exibe a pendência e o registro de auditoria', async () => {
+    api.list.mockResolvedValue({ canWrite: true, matrices: [{ ...officialDraft, status: 'published' }] });
+    api.get.mockResolvedValue({
+      matrix: { ...officialDraft, status: 'published', componentsCount: 3, hoursSum: 204 },
+      components: dupComponents,
+      groups: [],
+      auditEvents: [{
+        id: 'ev1', action: 'duplicate_codes_pendency', createdAt: '2026-12-18T20:00:00Z',
+        details: { codes: ['A131'], sourceKind: 'eorbit' },
+      }],
+    });
+    await act(async () => root.render(
+      <MatrizesIntegralizacao institutionId="i1" role="coordenador"
+        courses={[{ id: 'c2', name: 'Administração' }]} />,
+    ));
+    const detailBtn = [...host.querySelectorAll('button')]
+      .find(b => b.textContent === 'Conferir') as HTMLButtonElement;
+    await act(async () => detailBtn.click());
+    expect(host.textContent).toContain('Pendência da fonte oficial (e-ORBIT)');
+    expect(host.textContent).toContain('A131 (×2)');
+    expect(host.textContent).toContain('duplicate_codes_pendency');
+    expect(host.textContent).toContain('publicado(s) como pendência');
   });
 });

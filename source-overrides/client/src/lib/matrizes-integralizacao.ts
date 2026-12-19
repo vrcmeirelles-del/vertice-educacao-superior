@@ -302,6 +302,18 @@ export function parseGradesDocxXml(xml: string): ParsedCourseGrid[] {
   return courses;
 }
 
+export interface MatrixValidationOptions {
+  /**
+   * A origem é a matriz OFICIAL importada do e-ORBIT (matriz nativa).
+   * Nela, código de componente repetido é dado da fonte: vira pendência
+   * de conferência (warning), não erro — a publicação é admitida com a
+   * pendência registrada (decisão de Virgilio, 2026-12-18). Nas demais
+   * origens (grades em Word, matriz criada/editada manualmente), código
+   * repetido segue erro que impede publicar.
+   */
+  officialSource?: boolean;
+}
+
 /**
  * Validações de curadoria sobre um rascunho (importado ou editado).
  * Erro impede publicar; aviso exige conferência humana, não bloqueia salvar.
@@ -310,6 +322,7 @@ export function validateMatrixDraft(
   components: MatrixComponentInput[],
   totalHoursDeclared?: number,
   periodTotalsDeclared: Record<number, number> = {},
+  options: MatrixValidationOptions = {},
 ): ValidationIssue[] {
   const issues: ValidationIssue[] = [];
   if (components.length === 0) {
@@ -357,7 +370,14 @@ export function validateMatrixDraft(
   for (const c of components) {
     const code = c.code.trim().toLowerCase();
     if (codes.has(code)) {
-      issues.push({ level: 'error', code: 'codigo-repetido', message: `Código de componente repetido: ${c.code}.` });
+      issues.push({
+        // Matriz oficial do e-ORBIT: a repetição veio da fonte e é
+        // pendência de conferência (não impede publicar). Nas demais
+        // origens, segue erro impeditivo, como na curadoria manual.
+        level: options.officialSource ? 'warning' : 'error',
+        code: 'codigo-repetido',
+        message: `Código de componente repetido: ${c.code}.`,
+      });
     }
     codes.add(code);
   }
