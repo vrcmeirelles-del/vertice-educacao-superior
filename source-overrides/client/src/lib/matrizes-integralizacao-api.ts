@@ -111,9 +111,12 @@ export interface PublishMatrixOptions {
   /** CH declarada informada na publicação, só quando ainda não há uma registrada. */
   totalHoursDeclared?: number;
   /**
-   * Publica a matriz OFICIAL do e-ORBIT com a divergência de CH acima do
-   * teto das AC registrada como pendência, sem ajuste nas AC (validado no
-   * servidor; manual/Word seguem bloqueadas). Decisão de 2026-12-18.
+   * Publica a matriz OFICIAL do e-ORBIT com a divergência de CH
+   * registrada como pendência da fonte, sem ajuste nas AC — qualquer
+   * que seja o tamanho da divergência: a escolha entre ajustar as AC e
+   * registrar a pendência é de quem publica (decisão de Virgilio,
+   * 2026-12-19, que amplia a de 2026-12-18, restrita ao que excedia o
+   * teto das AC). Validado no servidor; manual/Word seguem bloqueadas.
    */
   registerChDivergencePendency?: boolean;
 }

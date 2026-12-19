@@ -619,6 +619,112 @@ describe('Matrizes e Integralização — caso real da grade 01: CH declarada di
   });
 });
 
+describe('Matrizes e Integralização — oficial com divergência PEQUENA: quem publica escolhe o plano (decisão de 2026-12-19)', () => {
+  // Miniatura fiel da Agronomia grade 01: soma 3.598h × 3.752h
+  // declaradas (divergência de −154h). O ajuste cabe nas AC (68h →
+  // 222h, teto de 376h), então o plano é 'ajustavel' — antes desta
+  // decisão o diálogo só oferecia o ajuste e a matriz ficou presa em
+  // rascunho; agora quem publica escolhe entre ajustar as AC e
+  // registrar a divergência como pendência da fonte.
+  const agroComponents = [
+    { id: 'k1', code: 'AGR01', name: 'INTRODUÇÃO À AGRONOMIA', period: 1, kind: 'obrigatoria', hoursTotal: 3530, hoursTheory: null, hoursPractice: null, hoursExtension: null, credits: null, repeatable: false, sortOrder: 1, prerequisites: [] },
+    { id: 'k2', code: 'AGR64', name: 'ATIVIDADES COMPLEMENTARES', period: 10, kind: 'atividades_complementares', hoursTotal: 68, hoursTheory: null, hoursPractice: null, hoursExtension: null, credits: null, repeatable: true, sortOrder: 2, prerequisites: [] },
+  ];
+  const agroDraft = {
+    ...matrix({
+      id: 'm-agro', courseId: 'c1', courseName: 'Agronomia',
+      label: 'Matriz oficial e-ORBIT — grade 01 (nativa)',
+      totalHoursDeclared: 3752, hoursSum: 3598, componentCount: 64,
+    }),
+    sourceFilename: 'agronomia-grade-01-matriz-eorbit.pdf', sourceKind: 'eorbit' as const,
+  };
+
+  async function openDialog(draft: Record<string, unknown>) {
+    api.list.mockResolvedValue({ canWrite: true, matrices: [draft] });
+    api.get.mockResolvedValue({
+      canWrite: true, matrix: { ...draft }, components: agroComponents, groups: [], auditEvents: [],
+    });
+    await render();
+    const publishBtn = [...host.querySelectorAll('button')].find(b => b.textContent === 'Publicar')!;
+    await act(async () => publishBtn.click());
+    return host.querySelector('[role="dialog"]')!;
+  }
+
+  it('mostra as duas opções e publica como pendência, sem ajuste e sem fundamento', async () => {
+    const dialog = await openDialog(agroDraft);
+    // As duas opções estão lá, com o ajuste pré-selecionado (padrão atual).
+    const radioAc = dialog.querySelector<HTMLInputElement>('input[type="radio"][value="ajuste-ac"]')!;
+    const radioPend = dialog.querySelector<HTMLInputElement>('input[type="radio"][value="pendencia-fonte"]')!;
+    expect(radioAc).toBeTruthy();
+    expect(radioPend).toBeTruthy();
+    expect(dialog.textContent).toContain('Registrar divergência como pendência da fonte e publicar');
+    expect(radioAc.checked).toBe(true);
+    expect(radioPend.checked).toBe(false);
+    expect(dialog.textContent).toContain('Fundamento da atribuição às Atividades Complementares');
+    // Quem publica escolhe a pendência: some o fundamento, entra a
+    // caixa de pendência e o botão volta a ser "Publicar".
+    await act(async () => radioPend.click());
+    expect(radioPend.checked).toBe(true);
+    expect(dialog.textContent).not.toContain('Fundamento da atribuição às Atividades Complementares');
+    expect(dialog.textContent).toContain('Pendência da fonte oficial (e-ORBIT)');
+    expect(dialog.textContent).toContain('sem ajuste nas Atividades Complementares');
+    expect(dialog.textContent).not.toContain('Ajuste nas AC');
+    api.publish.mockResolvedValue({
+      matrixId: 'm-agro', status: 'published', version: 1, componentCount: 64, hoursSum: 3598,
+      adjustment: null, duplicateCodes: [],
+      chDivergencePendency: {
+        hoursSum: 3598, totalHoursDeclared: 3752, divergence: -154,
+        divergencePercent: -4.1, sourceKind: 'eorbit',
+      },
+    });
+    const confirmBtn = [...dialog.querySelectorAll('button')]
+      .find(b => b.textContent === 'Publicar') as HTMLButtonElement;
+    expect(confirmBtn.disabled).toBe(false);
+    await act(async () => confirmBtn.click());
+    expect(api.publish).toHaveBeenCalledTimes(1);
+    expect(api.publish).toHaveBeenCalledWith('i1', 'm-agro', expect.objectContaining({
+      adjustComplementary: false, registerChDivergencePendency: true,
+    }));
+    expect(api.publish.mock.calls[0][2].justification).toBeUndefined();
+    expect(host.textContent).toContain('Publicada:');
+    expect(host.textContent).not.toContain('Publicada com ajuste');
+    expect(host.textContent).toContain('Pendência da fonte oficial registrada: soma dos componentes 3598h × CH declarada 3752h');
+  });
+
+  it('sem trocar a opção, publica com o ajuste nas AC e o fundamento (comportamento anterior)', async () => {
+    const dialog = await openDialog(agroDraft);
+    api.publish.mockResolvedValue({
+      matrixId: 'm-agro', status: 'published', version: 1, componentCount: 64, hoursSum: 3752,
+      adjustment: {
+        adjustment: 154, acHoursBefore: 68, acHoursAfter: 222,
+        createdComponentCode: null, justification: 'x',
+      },
+      duplicateCodes: [], chDivergencePendency: null,
+    });
+    const confirmBtn = [...dialog.querySelectorAll('button')]
+      .find(b => b.textContent === 'Ajustar AC e publicar') as HTMLButtonElement;
+    expect(confirmBtn).toBeTruthy();
+    await act(async () => confirmBtn.click());
+    expect(api.publish).toHaveBeenCalledWith('i1', 'm-agro', expect.objectContaining({
+      adjustComplementary: true,
+      justification: expect.stringContaining('Atividades Complementares'),
+    }));
+    expect(api.publish.mock.calls[0][2].registerChDivergencePendency).toBeUndefined();
+    expect(host.textContent).toContain('Publicada com ajuste nas Atividades Complementares (68h → 222h)');
+  });
+
+  it('matriz de Word com a MESMA divergência pequena não mostra a opção de pendência', async () => {
+    const wordDraft = { ...agroDraft, id: 'm-agro-w', sourceKind: 'word' as const, sourceFilename: 'grades-site.docx' };
+    const dialog = await openDialog(wordDraft);
+    expect(dialog.querySelectorAll('input[type="radio"]')).toHaveLength(0);
+    expect(dialog.textContent).not.toContain('Registrar divergência como pendência da fonte');
+    const confirmBtn = [...dialog.querySelectorAll('button')]
+      .find(b => b.textContent === 'Ajustar AC e publicar') as HTMLButtonElement;
+    expect(confirmBtn).toBeTruthy();
+    expect(confirmBtn.disabled).toBe(false);
+  });
+});
+
 describe('Matrizes e Integralização — matriz oficial com código repetido: publica com pendência', () => {
   const dupComponents = [
     { id: 'k1', code: 'A131', name: 'CIÊNCIAS POLÍTICA', period: 3, kind: 'obrigatoria', hoursTotal: 68, hoursTheory: null, hoursPractice: null, hoursExtension: null, credits: null, repeatable: false, sortOrder: 1, prerequisites: [] },

@@ -62,6 +62,10 @@ const MAT360_CSS = `
 .mat360 .m-field{display:flex;flex-direction:column;gap:4px;font-size:13px;font-weight:600;color:var(--m-soft)}
 .mat360 input,.mat360 select{font:inherit;color:var(--m-ink);background:#fff;border:1px solid #b6c2d6;border-radius:8px;padding:8px 10px;min-height:40px;max-width:100%}
 .mat360 input[type="checkbox"]{min-height:auto;width:18px;height:18px;accent-color:var(--m-accent)}
+.mat360 input[type="radio"]{min-height:auto;width:18px;height:18px;accent-color:var(--m-accent);flex:none;margin-top:2px}
+.mat360 .m-planos{display:flex;flex-direction:column;gap:8px;margin:10px 0}
+.mat360 .m-plano{display:flex;gap:8px;align-items:flex-start;background:#fff;border:1px solid var(--m-line);border-radius:10px;padding:10px 12px;font-size:14px;font-weight:500;color:var(--m-ink);cursor:pointer}
+.mat360 .m-plano small{display:block;color:var(--m-soft);font-weight:500}
 .mat360 .m-chips{display:flex;gap:6px;flex-wrap:wrap}
 .mat360 .m-chip{border:1px solid #b6c2d6;background:#fff;color:var(--m-soft);font:inherit;font-weight:600;padding:7px 14px;border-radius:999px;cursor:pointer;min-height:38px}
 .mat360 .m-chip[aria-pressed="true"]{background:var(--m-ink);border-color:var(--m-ink);color:#fff}
@@ -601,6 +605,7 @@ function ConfirmDialog({ state, busy, onClose, onArchive, onPublish }: {
   const [justification, setJustification] = useState(
     'Divergência atribuída às Atividades Complementares conforme validação da coordenação.');
   const [declaredInput, setDeclaredInput] = useState('');
+  const [planChoice, setPlanChoice] = useState<'ajuste-ac' | 'pendencia-fonte'>('ajuste-ac');
   const [error, setError] = useState('');
 
   const detail = state.kind === 'publish' ? state.detail : null;
@@ -611,8 +616,19 @@ function ConfirmDialog({ state, busy, onClose, onArchive, onPublish }: {
     })
     : null;
   const blocked = state.kind === 'publish' && (!plan || plan.status === 'bloqueado' || plan.status === 'sem-declarada');
-  const needsJustification = plan?.status === 'ajustavel';
-  const isChPendency = plan?.status === 'pendencia-fonte';
+  // Matriz OFICIAL do e-ORBIT com divergência que CABE no ajuste das AC:
+  // quem publica escolhe entre ajustar as AC e registrar a divergência
+  // como pendência da fonte — a escolha é de quem publica, não do
+  // tamanho da divergência (decisão de Virgilio, 2026-12-19). Acima do
+  // teto, o plano já é 'pendencia-fonte' e nada muda. Manual/Word não
+  // têm a opção de pendência.
+  const canChoosePendency = detail?.matrix.sourceKind === 'eorbit' && plan?.status === 'ajustavel';
+  const isChPendency = plan?.status === 'pendencia-fonte'
+    || (canChoosePendency && planChoice === 'pendencia-fonte');
+  const needsJustification = plan?.status === 'ajustavel' && !isChPendency;
+  const pendencyReason = plan?.totalHoursDeclared
+    ? `Pendência da fonte oficial (e-ORBIT): a soma dos componentes (${plan.hoursSum.toLocaleString('pt-BR')}h) diverge da CH declarada (${plan.totalHoursDeclared.toLocaleString('pt-BR')}h) em ${(plan.divergence ?? 0).toLocaleString('pt-BR')}h; a matriz será publicada com a divergência registrada, sem ajuste nas Atividades Complementares.`
+    : '';
 
   useEffect(() => {
     cancelRef.current?.focus();
@@ -668,7 +684,7 @@ function ConfirmDialog({ state, busy, onClose, onArchive, onPublish }: {
               <dt>CH declarada</dt><dd>{plan.totalHoursDeclared ? `${plan.totalHoursDeclared}h` : 'a informar'}</dd>
               <dt>Atividades Complementares</dt>
               <dd>{plan.acComponentCount ? `${plan.acHours}h em ${plan.acComponentCount} componente(s)` : 'sem componente'}</dd>
-              {plan.status === 'ajustavel' && (<>
+              {plan.status === 'ajustavel' && !isChPendency && (<>
                 <dt>Ajuste nas AC</dt><dd>{plan.adjustment > 0 ? '+' : ''}{plan.adjustment}h → {plan.newAcHours}h</dd>
               </>)}
             </dl>
@@ -678,10 +694,32 @@ function ConfirmDialog({ state, busy, onClose, onArchive, onPublish }: {
                   onChange={e => setDeclaredInput(e.target.value)} placeholder="Ex.: 3200" />
               </label>
             )}
+            {canChoosePendency && (
+              <div className="m-planos" role="radiogroup" aria-label="Como tratar a divergência de carga horária">
+                <label className="m-plano">
+                  <input type="radio" name="mat360-plano-publicacao" value="ajuste-ac"
+                    checked={planChoice === 'ajuste-ac'}
+                    onChange={() => setPlanChoice('ajuste-ac')} />
+                  <span>Ajustar AC e publicar
+                    <small>Atribui a divergência às Atividades Complementares, com fundamento registrado em auditoria.</small>
+                  </span>
+                </label>
+                <label className="m-plano">
+                  <input type="radio" name="mat360-plano-publicacao" value="pendencia-fonte"
+                    checked={planChoice === 'pendencia-fonte'}
+                    onChange={() => setPlanChoice('pendencia-fonte')} />
+                  <span>Registrar divergência como pendência da fonte e publicar
+                    <small>Publica sem mexer nas Atividades Complementares; a divergência fica registrada como pendência da fonte oficial (e-ORBIT).</small>
+                  </span>
+                </label>
+              </div>
+            )}
             {plan.status === 'bloqueado' || plan.status === 'sem-declarada' ? (
               <p role="alert" className="m-error">Publicação bloqueada: {plan.reason}</p>
             ) : (
-              <p className={plan.status === 'ajustavel' || plan.status === 'pendencia-fonte' ? 'm-warnbox' : 'm-notice'}>{plan.reason}</p>
+              <p className={needsJustification || isChPendency ? 'm-warnbox' : 'm-notice'}>
+                {isChPendency && plan.status === 'ajustavel' ? pendencyReason : plan.reason}
+              </p>
             )}
             {needsJustification && (
               <label className="m-field">Fundamento da atribuição às Atividades Complementares (auditoria)
