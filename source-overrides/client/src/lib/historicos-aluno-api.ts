@@ -50,6 +50,43 @@ export const importTranscript = (institutionId: string, input: {
   entries: TranscriptEntryInput[];
 }) => call<{ transcriptId: string; automatic: number; pending: number; proposals: number }>(
   institutionId, 'import_confirm', { ...input });
+/** Resumo do curso para o Raio-X: agregados dos históricos importados,
+ * calculados no servidor pela ação 'course_summary' da mesma RPC
+ * (migração 20261220210000). Fonte única do bloco "Indicadores acadêmicos
+ * — Históricos importados (e-ORBIT)": substitui a extração avulsa de
+ * 07/12/2026 (vertice_eorbit_direito_raio_x) e os agregados de risco de
+ * v_course_raio_x nos cursos com históricos importados. */
+export interface CourseTranscriptSummary {
+  courseId: string; courseName: string;
+  /** Históricos importados do curso = matrículas analisadas. */
+  transcripts: number; totalEntries: number;
+  automaticEntries: number; validatedEntries: number; rejectedEntries: number;
+  pendingEntries: number; studentsWithPending: number;
+  /** Disciplinas sem casamento com a matriz (component_id nulo). */
+  unmatchedEntries: number;
+  /** Reprovações separadas como gravadas na importação: RF = por falta,
+   * RN = por nota (o RA do e-ORBIT entra como RN). */
+  failuresRf: number; failuresRn: number; studentsWithFailures: number;
+  /** Média das médias globais dos alunos com nota; null sem nenhuma nota. */
+  avgOverall: number | null; studentsWithAverage: number;
+  studentsNoAverage: number; studentsZeroAverage: number;
+  /** Jubilamento por aluno: vínculo × duração regular da matriz (limite
+   * × 1,5, parâmetro a confirmar pelo regimento). null defensivo. */
+  jubilamento: { regular: number; lastYear: number; exceeded: number; noData: number } | null;
+  coverageByPeriod: { period: number; entries: number; students: number }[];
+  /** Só disciplinas COM casamento com a matriz publicada. */
+  disciplines: { code: string; name: string; period: number; entries: number;
+    graded: number; avgGrade: number | null; rf: number; rn: number }[];
+  latestImportAt: string | null;
+}
+/** null quando a leitura falha — em especial enquanto a migração
+ * 20261220210000 não é aplicada e o servidor recusa a ação nova: o
+ * Raio-X mantém exatamente o comportamento anterior. */
+export async function getCourseTranscriptSummary(institutionId: string, courseId: string):
+  Promise<CourseTranscriptSummary | null> {
+  try { return await call<CourseTranscriptSummary>(institutionId, 'course_summary', { courseId }); }
+  catch { return null; }
+}
 export const decidePendency = (institutionId: string, entryId: string, componentId: string | null, justification: string) =>
   call<{ ok: boolean }>(institutionId, 'decide_pendency', { entryId, componentId, justification });
 export const revertMatch = (institutionId: string, entryId: string, justification: string) =>
