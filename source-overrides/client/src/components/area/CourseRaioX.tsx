@@ -7,6 +7,9 @@ import CardIndicadoresExternos from './CardIndicadoresExternos';
 import './egressos360.css';
 import { latestSemesterReports, readVerifiedReport, VerifiedIndicators, type VerifiedReport } from '../bi/VerifiedAcademicReport';
 import DireitoBIDashboard from '../bi/DireitoBIDashboard';
+import { getCourseTranscriptSummary, type CourseTranscriptSummary } from '@/lib/historicos-aluno-api';
+import { hasImportedTranscripts } from '@/lib/raiox-historicos';
+import RaioXHistoricosImportados from './RaioXHistoricosImportados';
 
 interface Props {
   institutionId: string;
@@ -88,6 +91,14 @@ function CourseRaioXDetails({ institutionId, courses, role, onNavigate, selected
 
   const [verifiedReport, setVerifiedReport] = useState<VerifiedReport | null>(null);
   const audit = verifiedReport?.courseId === selectedCourse ? verifiedReport : null;
+  // Indicadores dos históricos importados (e-ORBIT): quando o curso tem
+  // históricos importados, eles são a fonte do bloco acadêmico do Raio-X e
+  // substituem a extração avulsa de 07/12/2026 (audit) e os agregados de
+  // risco de v_course_raio_x. Sem importação (ou sem a migração
+  // 20261220210000 aplicada), tudo fica exatamente como antes.
+  const [histSummary, setHistSummary] = useState<CourseTranscriptSummary | null>(null);
+  const imported = hasImportedTranscripts(histSummary) ? histSummary : null;
+  const auditVisivel = imported ? null : audit;
   const course = courses.find(c => c.id === selectedCourse);
   const rosterLabels = course?.code === '027' ? [course.name, 'DIREITO'] : [course?.name ?? ''];
   const nav = (tab: string) => onNavigate?.(tab, selectedCourse);
@@ -184,6 +195,17 @@ function CourseRaioXDetails({ institutionId, courses, role, onNavigate, selected
     return () => { active = false; };
   }, [institutionId, selectedCourse, course?.code]);
 
+  // Resumo dos históricos importados do curso selecionado (Raio-X)
+  useEffect(() => {
+    if (!selectedCourse) return;
+    let active = true;
+    setHistSummary(null);
+    getCourseTranscriptSummary(institutionId, selectedCourse)
+      .then(s => { if (active) setHistSummary(s); })
+      .catch(() => { if (active) setHistSummary(null); });
+    return () => { active = false; };
+  }, [institutionId, selectedCourse]);
+
   // Load alunos em risco when tab selected
   useEffect(() => {
     if (viewMode !== 'alunos' || !selectedCourse || alunosRisco.length > 0) return;
@@ -254,6 +276,7 @@ function CourseRaioXDetails({ institutionId, courses, role, onNavigate, selected
       </div>
 
       {viewMode === 'raio-x' && <CourseFinancialSummary institutionId={institutionId} courseId={selectedCourse} />}
+      {viewMode === 'raio-x' && imported && <RaioXHistoricosImportados summary={imported} onOpenMatrizes={() => nav('matrizes-integralizacao')} />}
       {viewMode === 'bi' && <DireitoBIDashboard audit={audit} institutionId={institutionId} courseId={selectedCourse} courseCode={course?.code ?? ''} vacancies={vagasAutorizadas} />}
 
       {viewMode === 'alunos' && (
@@ -298,12 +321,12 @@ function CourseRaioXDetails({ institutionId, courses, role, onNavigate, selected
       )}
 
       {viewMode === 'raio-x' && (loading || !d ? <p className="alumni-loading">Carregando Raio-X…</p> : (<>
-        {audit && <VerifiedIndicators key={audit.courseId + audit.date} report={audit} />}
+        {auditVisivel && <VerifiedIndicators key={auditVisivel.courseId + auditVisivel.date} report={auditVisivel} />}
         <div className="alumni-kpis" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))' }}>
           <KPI label="Matriculados" value={matriculados} color="#2563eb" onClick={() => nav('visao')} />
           <KPI label="Vagas" value={vagas} sub={vagas > 0 ? `${Math.round(100 * matriculados / vagas)}% ocupação` : undefined} color="#7c3aed" />
           <KPI label="Docentes" value={d.docentes_total} sub={d.docentes_total > 0 ? `${pctDoc(d.docentes_doutores + d.docentes_mestres)} stricto` : undefined} color="#0891b2" />
-          {!audit && <KPI label="Em risco" value={d.alunos_risco} color="#dc2626" bad={d.alunos_risco > 0} onClick={() => nav('auditoria')} />}
+          {!auditVisivel && <KPI label="Em risco" value={d.alunos_risco} color="#dc2626" bad={d.alunos_risco > 0} onClick={() => nav('auditoria')} />}
           <KPI label="Egressos" value={d.egressos_total} color="#16a34a" onClick={() => nav('egressos')} />
         </div>
 
@@ -322,7 +345,7 @@ function CourseRaioXDetails({ institutionId, courses, role, onNavigate, selected
           </Block>
 
           <CardIndicadoresExternos institutionId={institutionId} courseId={selectedCourse} />
-          {!audit && <Block title="Risco Acadêmico" icon="⚠" onClick={() => nav('auditoria')}>
+          {!auditVisivel && <Block title="Risco Acadêmico" icon="⚠" onClick={() => nav('auditoria')}>
             <Row label="Alunos em risco" value={d.alunos_risco} bad={d.alunos_risco > 0} />
             <Row label="Reprovações totais" value={d.reprovacoes_total} />
             <Row label="Por falta" value={d.reprovacoes_falta} bad={d.reprovacoes_falta > d.reprovacoes_nota} />
