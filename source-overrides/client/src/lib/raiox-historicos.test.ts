@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import type { CourseTranscriptSummary } from '@/lib/historicos-aluno-api';
 import {
-  coveragePeriodsLabel, failuresTotal, hasImportedTranscripts,
-  jubilamentoAttention, jubilamentoCounts, latestImportLabel,
-  matchedEntries, topDisciplines,
+  coveragePeriodsLabel, DISCIPLINES_PREVIEW_COUNT, disciplineFailureRate,
+  disciplineFailures, disciplinesByFailures, failuresTotal,
+  hasDisciplineOutcomes, hasImportedTranscripts, jubilamentoAttention,
+  jubilamentoCounts, latestImportLabel, matchedEntries, topDisciplines,
 } from './raiox-historicos';
 
 const summary = (over: Partial<CourseTranscriptSummary> = {}): CourseTranscriptSummary => ({
@@ -68,5 +69,47 @@ describe('raiox-historicos — agregados', () => {
     expect(latestImportLabel(summary())).toMatch(/20\/12\/2026|19\/12\/2026/);
     expect(latestImportLabel(summary({ latestImportAt: null }))).toBeNull();
     expect(latestImportLabel(summary({ latestImportAt: 'não-é-data' }))).toBeNull();
+  });
+});
+
+describe('raiox-historicos — reprovações por disciplina', () => {
+  const withOutcomes = (over: Partial<CourseTranscriptSummary> = {}) => summary({
+    disciplines: [
+      { code: 'D10', name: 'Direito Civil I', period: 2, entries: 180, graded: 175, avgGrade: 6.9, rf: 30, rn: 12, students: 172, approved: 130, failureRate: 23.3 },
+      { code: 'D20', name: 'Direito Penal I', period: 3, entries: 150, graded: 148, avgGrade: 7.4, rf: 10, rn: 8, students: 150, approved: 132, failureRate: 12.0 },
+    ],
+    ...over,
+  });
+
+  it('detecta o payload novo (migração 20261221090000) e tolera o antigo', () => {
+    expect(hasDisciplineOutcomes(withOutcomes())).toBe(true);
+    // fixture base não tem students/approved/failureRate (pré-migração)
+    expect(hasDisciplineOutcomes(summary())).toBe(false);
+    expect(hasDisciplineOutcomes(withOutcomes({ disciplines: [] }))).toBe(false);
+    expect(hasDisciplineOutcomes(null)).toBe(false);
+    expect(hasDisciplineOutcomes(undefined)).toBe(false);
+  });
+
+  it('taxa de reprovação: prefere o servidor, calcula sem ele, null sem registros', () => {
+    const base = { code: 'X', name: 'X', period: 1, graded: 0, avgGrade: null };
+    expect(disciplineFailureRate({ ...base, entries: 5, rf: 1, rn: 1, failureRate: 40.0 })).toBe(40.0);
+    expect(disciplineFailureRate({ ...base, entries: 5, rf: 1, rn: 1, failureRate: null })).toBe(40);
+    expect(disciplineFailureRate({ ...base, entries: 3, rf: 2, rn: 0 })).toBe(66.7);
+    expect(disciplineFailureRate({ ...base, entries: 0, rf: 0, rn: 0, failureRate: null })).toBeNull();
+    expect(disciplineFailures({ ...base, entries: 9, rf: 4, rn: 5 })).toBe(9);
+  });
+
+  it('ordena por reprovações com desempate e sem mutar o resumo', () => {
+    const s = withOutcomes({
+      disciplines: [
+        { code: 'A', name: 'Beta', period: 1, entries: 50, graded: 50, avgGrade: 7, rf: 5, rn: 5, students: 50, approved: 40, failureRate: 20 },
+        { code: 'B', name: 'Alfa', period: 1, entries: 90, graded: 90, avgGrade: 7, rf: 6, rn: 4, students: 88, approved: 80, failureRate: 11.1 },
+        { code: 'C', name: 'Gama', period: 1, entries: 10, graded: 10, avgGrade: 7, rf: 20, rn: 0, students: 10, approved: 0, failureRate: 200 },
+      ],
+    });
+    const ordered = disciplinesByFailures(s);
+    expect(ordered.map(d => d.code)).toEqual(['C', 'B', 'A']);
+    expect(s.disciplines.map(d => d.code)).toEqual(['A', 'B', 'C']);
+    expect(DISCIPLINES_PREVIEW_COUNT).toBe(15);
   });
 });
