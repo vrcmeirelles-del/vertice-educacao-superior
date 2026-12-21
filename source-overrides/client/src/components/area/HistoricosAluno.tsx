@@ -5,9 +5,19 @@ import {
   type MatchResult, type ParsedTranscript,
 } from '@/lib/historicos-aluno';
 import {
-  decidePendency, getTranscript, importTranscript, listTranscripts, readTranscriptPdf, revertMatch,
-  type TranscriptDetail, type TranscriptSummary,
+  applyRematch, decidePendency, getTranscript, importTranscript, listTranscripts, previewRematch, readTranscriptPdf, revertMatch,
+  type RematchPreview, type RematchRule, type TranscriptDetail, type TranscriptSummary,
 } from '@/lib/historicos-aluno-api';
+
+const REMATCH_RULE_LABEL: Record<RematchRule, string> = {
+  codigo_exato: 'Código exato único',
+  code_period: 'Código duplicado → período cursado',
+  code_name: 'Código duplicado → nome + CH',
+};
+const MATCH_RULE_LABEL: Record<string, string> = {
+  codigo_exato: 'Código exato', nome_ch: 'Nome + CH',
+  code_period: 'Código + período', code_name: 'Código + nome/CH', divergente: 'Divergente',
+};
 import {
   filterTranscripts, paginateTranscripts, summarizeTranscripts,
   type SituationFilter,
@@ -36,6 +46,7 @@ export default function HistoricosAluno({ institutionId, matrices, canWrite }: {
   const [onlyPending, setOnlyPending] = useState(false);
   const [situation, setSituation] = useState<SituationFilter>('todas');
   const [page, setPage] = useState(1);
+  const [rematch, setRematch] = useState<RematchPreview | null>(null);
 
   const reload = useCallback(async () => {
     try { setList((await listTranscripts(institutionId)).transcripts); }
@@ -161,11 +172,64 @@ export default function HistoricosAluno({ institutionId, matrices, canWrite }: {
           </div>
           <h4>Por curso e matriz</h4>
           <div className="m-scroll"><table aria-label="Históricos por curso e matriz">
-            <thead><tr><th>Curso</th><th>Matriz</th><th>Históricos</th><th>Alunos com pendência</th><th>Pendências</th></tr></thead>
+            <thead><tr><th>Curso</th><th>Matriz</th><th>Históricos</th><th>Alunos com pendência</th><th>Pendências</th><th>Ações</th></tr></thead>
             <tbody>{summary.byMatrix.map(m => (
               <tr key={m.matrixId}><td>{m.courseName}</td><td>{m.matrixLabel} v{m.matrixVersion}</td>
-                <td>{m.transcripts}</td><td>{m.studentsWithPendencies}</td><td>{m.pendingCount}</td></tr>))}
+                <td>{m.transcripts}</td><td>{m.studentsWithPendencies}</td><td>{m.pendingCount}</td>
+                <td>{canWrite && m.pendingCount > 0
+                  ? <button type="button" className="m-btn" disabled={busy}
+                      onClick={() => void run(async () => {
+                        setRematch(await previewRematch(institutionId, m.matrixId));
+                        return `Prévia do recasamento de ${m.courseName} · ${m.matrixLabel} v${m.matrixVersion} pronta: confira antes de aplicar.`;
+                      })}>Recasar pendências</button>
+                  : '—'}</td></tr>))}
             </tbody></table></div>
+          {rematch && (
+            <div className="m-panel" aria-label="Prévia do recasamento">
+              <h4>Recasamento de pendências — {rematch.courseName} · {rematch.matrixLabel} v{rematch.matrixVersion}</h4>
+              <p className="m-soft">Prévia calculada no servidor, sem gravar nada. O recasamento reprocessa apenas as
+                disciplinas hoje em pendência desta matriz, nesta ordem: código exato único; código duplicado
+                desambiguado pelo período cursado; código duplicado desambiguado por nome exato + mesma CH.
+                O que continuar ambíguo segue como pendência de validação humana. Cada casamento aplicado fica
+                registrado na auditoria do histórico e pode ser revertido na trajetória do aluno.</p>
+              <div className="m-summary">
+                <div className="m-stat bad"><b>{rematch.totalPending}</b><span>Pendências na matriz</span></div>
+                <div className="m-stat ok"><b>{rematch.resolvable}</b><span>Resolvidas pelo recasamento</span></div>
+                <div className="m-stat warn"><b>{rematch.stillPending}</b><span>Seguem em pendência</span></div>
+              </div>
+              <div className="m-scroll"><table aria-label="Recasamento por regra">
+                <thead><tr><th>Regra</th><th>Disciplinas</th></tr></thead>
+                <tbody>{(Object.keys(REMATCH_RULE_LABEL) as RematchRule[]).map(rule => (
+                  <tr key={rule}><td>{REMATCH_RULE_LABEL[rule]}</td><td>{rematch.byRule[rule]}</td></tr>))}
+                </tbody></table></div>
+              {(Object.keys(REMATCH_RULE_LABEL) as RematchRule[]).some(rule => rematch.samples[rule].length > 0) && (
+                <>
+                  <h4 style={{ marginTop: 16 }}>Amostras do que será casado</h4>
+                  <div className="m-scroll"><table aria-label="Amostras do recasamento">
+                    <thead><tr><th>Regra</th><th>Aluno</th><th>Disciplina do histórico</th><th>Componente da matriz</th></tr></thead>
+                    <tbody>{(Object.keys(REMATCH_RULE_LABEL) as RematchRule[]).flatMap(rule =>
+                      rematch.samples[rule].map((s, i) => (
+                        <tr key={`${rule}-${i}`}><td>{REMATCH_RULE_LABEL[rule]}</td>
+                          <td>{s.studentName} · {s.enrollment}</td>
+                          <td>{s.entryCode} · {s.entryName} ({s.entryPeriod}º · {s.entryHours}h)</td>
+                          <td>{s.componentCode} · {s.componentName} ({s.componentPeriod}º · {s.componentHours}h)</td></tr>)))}
+                    </tbody></table></div>
+                </>)}
+              <div className="m-actions" style={{ marginTop: 12 }}>
+                <button type="button" className="m-btn primary" disabled={busy || rematch.resolvable === 0}
+                  onClick={() => void run(async () => {
+                    const r = await applyRematch(institutionId, rematch.matrixId);
+                    setRematch(null); await reload();
+                    return `Recasamento aplicado: ${r.matched} disciplina(s) casada(s) `
+                      + `(${r.byRule.codigo_exato} por código exato, ${r.byRule.code_period} por período, `
+                      + `${r.byRule.code_name} por nome+CH), ${r.proposals} proposta(s) de enriquecimento da matriz, `
+                      + `${r.stillPending} pendência(s) restante(s) nesta matriz.`;
+                  })}>Aplicar recasamento</button>
+                <button type="button" className="m-btn ghost" disabled={busy}
+                  onClick={() => setRematch(null)}>Cancelar</button>
+              </div>
+            </div>
+          )}
 
           <div className="m-toolbar">
             <label className="m-field">Buscar por nome ou matrícula
@@ -309,7 +373,7 @@ export default function HistoricosAluno({ institutionId, matrices, canWrite }: {
             <thead><tr><th>Semestre</th><th>Disciplina</th><th>Média</th><th>Faltas</th><th>Situação</th><th>Componente</th><th>Regra</th><th>Ação</th></tr></thead>
             <tbody>{detail.entries.filter(e => e.componentCode).map(e => (
               <tr key={e.id}><td>{e.semester}</td><td>{e.code} · {e.name}</td><td>{e.grade ?? '—'}</td><td>{e.absences ?? '—'}</td>
-                <td>{situationLabel(e.situation)} ({entryCategory(e.situation)})</td><td>{e.componentCode}</td><td>{e.matchRule}</td>
+                <td>{situationLabel(e.situation)} ({entryCategory(e.situation)})</td><td>{e.componentCode}</td><td>{MATCH_RULE_LABEL[e.matchRule] ?? e.matchRule}</td>
                 <td>{canWrite && <button type="button" className="m-btn ghost" disabled={busy || justification.trim().length < 10}
                   onClick={() => void run(async () => { await revertMatch(institutionId, e.id, justification);
                     setDetail(await getTranscript(institutionId, detail.transcript.id)); await reload();
