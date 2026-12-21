@@ -92,6 +92,35 @@ export const decidePendency = (institutionId: string, entryId: string, component
 export const revertMatch = (institutionId: string, entryId: string, justification: string) =>
   call<{ ok: boolean }>(institutionId, 'revert_match', { entryId, justification });
 
+/** Recasamento de pendências por matriz (ações 'rematch_preview' e
+ * 'rematch_apply' da mesma RPC, migração 20261220230000): reprocessa SÓ as
+ * disciplinas em pendência dos históricos da matriz publicada, com as
+ * regras codigo_exato → code_period → code_name. A prévia é dry-run
+ * (nada é gravado); a aplicação grava auditoria por disciplina e pode ser
+ * desfeita disciplina a disciplina pelo revertMatch existente. */
+export type RematchRule = 'codigo_exato' | 'code_period' | 'code_name';
+export interface RematchSample {
+  enrollment: string; studentName: string;
+  entryCode: string; entryName: string; entryPeriod: number; entryHours: number;
+  componentCode: string; componentName: string; componentPeriod: number; componentHours: number;
+}
+export interface RematchPreview {
+  matrixId: string; courseId: string; courseName: string;
+  matrixLabel: string; matrixVersion: number;
+  totalPending: number; resolvable: number; stillPending: number;
+  byRule: Record<RematchRule, number>;
+  samples: Record<RematchRule, RematchSample[]>;
+}
+export interface RematchResult {
+  matrixId: string; matched: number;
+  byRule: Record<RematchRule, number>;
+  proposals: number; stillPending: number;
+}
+export const previewRematch = (institutionId: string, matrixId: string) =>
+  call<RematchPreview>(institutionId, 'rematch_preview', { matrixId });
+export const applyRematch = (institutionId: string, matrixId: string) =>
+  call<RematchResult>(institutionId, 'rematch_apply', { matrixId });
+
 /** Lê o PDF no navegador: pré-visualização + SHA-256. Nada vai ao servidor aqui. */
 export async function readTranscriptPdf(file: File): Promise<{ parsed: ParsedTranscript; sha256: string }> {
   if (!/\.pdf$/i.test(file.name)) throw new Error('Selecione o histórico em PDF.');

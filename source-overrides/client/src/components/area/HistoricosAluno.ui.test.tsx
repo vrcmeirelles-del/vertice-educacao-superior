@@ -7,6 +7,7 @@ import HistoricosAluno from './HistoricosAluno';
 const api = vi.hoisted(() => ({
   list: vi.fn(), get: vi.fn(), import: vi.fn(),
   decide: vi.fn(), revert: vi.fn(), readPdf: vi.fn(),
+  rematchPreview: vi.fn(), rematchApply: vi.fn(),
 }));
 vi.mock('@/lib/historicos-aluno-api', () => ({
   listTranscripts: api.list,
@@ -15,7 +16,28 @@ vi.mock('@/lib/historicos-aluno-api', () => ({
   decidePendency: api.decide,
   revertMatch: api.revert,
   readTranscriptPdf: api.readPdf,
+  previewRematch: api.rematchPreview,
+  applyRematch: api.rematchApply,
 }));
+
+const REMATCH_PREVIEW = {
+  matrixId: 'm1', courseId: 'c1', courseName: 'Direito',
+  matrixLabel: 'Grade 02', matrixVersion: 1,
+  totalPending: 28, resolvable: 22, stillPending: 6,
+  byRule: { codigo_exato: 3, code_period: 10, code_name: 9 },
+  samples: {
+    codigo_exato: [],
+    code_period: [{ enrollment: '90000004', studentName: 'Aluno 004',
+      entryCode: 'FONO17', entryName: 'Práticas de Extensão na Saúde', entryPeriod: 5, entryHours: 68,
+      componentCode: 'FONO17', componentName: 'Práticas de Extensão na Saúde', componentPeriod: 5, componentHours: 68 }],
+    code_name: [],
+  },
+};
+const MATRIX_M1 = {
+  id: 'm1', courseId: 'c1', courseName: 'Direito', label: 'Grade 02', shift: 'Noturno',
+  modality: 'Presencial', validFromSemester: '2026/1', validToSemester: null,
+  status: 'published', version: 1,
+} as never;
 
 // Massa sintética: 60 históricos — 40 de Direito (matriz m1) e 20 de
 // Administração (matriz m2); pendência quando i % 3 === 0; reprovação
@@ -153,5 +175,59 @@ describe('Históricos e trajetória — lista escalável', () => {
     expect(host.textContent).toContain('Nenhum histórico importado ainda.');
     expect(host.querySelector('[aria-label="Resumo dos históricos"]')).toBeNull();
     expect(cards()).toHaveLength(0);
+  });
+});
+
+describe('Históricos — recasamento de pendências (PR A)', () => {
+  async function renderWritable() {
+    await act(async () => root.render(
+      <HistoricosAluno institutionId="i1" matrices={[MATRIX_M1]} canWrite />));
+  }
+  const matrixRow = (name: string) =>
+    [...host.querySelectorAll('table[aria-label="Históricos por curso e matriz"] tbody tr')]
+      .find(r => r.textContent!.includes(name))!;
+  const rowButton = (name: string, text: string) =>
+    [...matrixRow(name).querySelectorAll('button')].find(b => b.textContent === text)!;
+
+  beforeEach(() => {
+    api.rematchPreview.mockReset().mockResolvedValue(REMATCH_PREVIEW);
+    api.rematchApply.mockReset().mockResolvedValue({
+      matrixId: 'm1', matched: 22,
+      byRule: { codigo_exato: 3, code_period: 10, code_name: 9 },
+      proposals: 1, stillPending: 6,
+    });
+  });
+
+  it('sem permissão de escrita, a tabela por matriz não oferece recasamento', async () => {
+    await render();
+    expect(rowButton('Direito', 'Recasar pendências')).toBeUndefined();
+  });
+
+  it('prévia mostra contagens por regra e amostras, sem aplicar', async () => {
+    await renderWritable();
+    await act(async () => rowButton('Direito', 'Recasar pendências').click());
+    expect(api.rematchPreview).toHaveBeenCalledWith('i1', 'm1');
+    expect(api.rematchApply).not.toHaveBeenCalled();
+    const panel = host.querySelector('[aria-label="Prévia do recasamento"]')!;
+    expect(panel.textContent).toContain('Recasamento de pendências — Direito · Grade 02 v1');
+    expect(panel.textContent).toContain('Código duplicado → período cursado');
+    expect(panel.textContent).toContain('Aluno 004');
+    expect(panel.textContent).toContain('Práticas de Extensão na Saúde');
+    // Cancelar fecha a prévia sem aplicar nada.
+    await act(async () => button('Cancelar').click());
+    expect(host.querySelector('[aria-label="Prévia do recasamento"]')).toBeNull();
+    expect(api.rematchApply).not.toHaveBeenCalled();
+  });
+
+  it('aplicar chama o servidor, avisa o resultado e recarrega a lista', async () => {
+    await renderWritable();
+    const callsBefore = api.list.mock.calls.length;
+    await act(async () => rowButton('Direito', 'Recasar pendências').click());
+    await act(async () => button('Aplicar recasamento').click());
+    expect(api.rematchApply).toHaveBeenCalledWith('i1', 'm1');
+    expect(host.textContent).toContain('Recasamento aplicado: 22 disciplina(s) casada(s)');
+    expect(host.textContent).toContain('6 pendência(s) restante(s) nesta matriz');
+    expect(host.querySelector('[aria-label="Prévia do recasamento"]')).toBeNull();
+    expect(api.list.mock.calls.length).toBeGreaterThan(callsBefore);
   });
 });

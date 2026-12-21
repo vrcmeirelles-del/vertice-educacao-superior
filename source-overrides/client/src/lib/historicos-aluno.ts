@@ -1193,6 +1193,44 @@ export function matchEntries(entries: TranscriptEntryInput[], components: Matrix
   });
 }
 
+export type RematchRuleName = 'codigo_exato' | 'code_period' | 'code_name' | 'divergente';
+export interface RematchDecision {
+  entryIndex: number; rule: RematchRuleName;
+  componentId: string | null; componentCode: string | null; evidence: string;
+}
+/**
+ * Espelho puro das regras do recasamento no servidor (ações
+ * rematch_preview/rematch_apply da RPC, migração 20261220230000): dado o
+ * conjunto de disciplinas EM PENDÊNCIA e os componentes da matriz
+ * publicada (com id), decide o que o servidor casaria, nesta ordem:
+ * código exato único → código duplicado desambiguado pelo período
+ * cursado → código duplicado desambiguado por nome exato + mesma CH.
+ * O servidor é a autoridade; esta função é a especificação executável
+ * usada pelos testes e por quem lê o código.
+ */
+export function planRematch(
+  entries: readonly { code: string; name: string; hours: number; period: number }[],
+  components: readonly { id: string; code: string; name: string; period: number; hoursTotal: number }[],
+): RematchDecision[] {
+  return entries.map((e, i) => {
+    const byCode = components.filter(c => c.code.trim().toUpperCase() === e.code.trim().toUpperCase());
+    if (byCode.length === 1) return { entryIndex: i, rule: 'codigo_exato', componentId: byCode[0].id,
+      componentCode: byCode[0].code, evidence: 'Recasamento: código exato único na matriz publicada.' };
+    if (byCode.length > 1) {
+      const byPeriod = byCode.filter(c => c.period === e.period);
+      if (byPeriod.length === 1) return { entryIndex: i, rule: 'code_period', componentId: byPeriod[0].id,
+        componentCode: byPeriod[0].code,
+        evidence: `Recasamento: código duplicado na matriz; o período cursado (${e.period}º) aponta um único candidato.` };
+      const byName = byCode.filter(c => normalizeName(c.name) === normalizeName(e.name) && c.hoursTotal === e.hours);
+      if (byName.length === 1) return { entryIndex: i, rule: 'code_name', componentId: byName[0].id,
+        componentCode: byName[0].code,
+        evidence: 'Recasamento: código duplicado na matriz; nome exato e mesma CH apontam um único candidato.' };
+    }
+    return { entryIndex: i, rule: 'divergente', componentId: null, componentCode: null,
+      evidence: 'Recasamento não resolve: sem candidato único por código, período ou nome+CH.' };
+  });
+}
+
 export interface Trajectory {
   matrixTotalHours: number; completedHours: number; remainingHours: number; percent: number;
   byCategory: Record<string,{count:number;hours:number}>;

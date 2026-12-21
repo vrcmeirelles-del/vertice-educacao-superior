@@ -1,0 +1,121 @@
+import { describe, expect, it } from 'vitest';
+import { matchEntries, planRematch } from '@/lib/historicos-aluno';
+import type { MatrixComponentInput } from '@/lib/matrizes-integralizacao';
+
+/**
+ * Recasamento de pendências (PR A): espelho puro das regras do servidor
+ * (rematch_preview/rematch_apply, migração 20261220230000). Padrões reais
+ * das importações do e-ORBIT: Fonoaudiologia (FONO17 duplicado),
+ * Farmácia (códigos E repetidos entre grades), duplicado ambíguo.
+ */
+const comp = (id: string, code: string, name: string, period: number, hoursTotal: number) =>
+  ({ id, code, name, period, hoursTotal });
+const entry = (code: string, name: string, period: number, hours: number) =>
+  ({ code, name, period, hours });
+
+// Fonoaudiologia, grade 01: FONO17 existe em dois períodos com nomes
+// distintos; FONO10 idem. Matriz real tem ainda FONO16/FONO20/FONO27 ×2.
+const FONO = [
+  comp('f17a', 'FONO17', 'Fonoaudiologia no 1º Ciclo de Vida', 3, 68),
+  comp('f17b', 'FONO17', 'Práticas de Extensão na Saúde', 5, 68),
+  comp('f10a', 'FONO10', 'Estudos Linguísticos I', 2, 34),
+  comp('f10b', 'FONO10', 'Fundamentos em Psicologia Aplicados ao Desenvolvimento', 2, 68),
+];
+// Farmácia: códigos E herdados da Enfermagem, repetidos na mesma matriz
+// com nomes diferentes (e às vezes no mesmo período).
+const FARM = [
+  comp('e12a', 'E12', 'Bioquímica', 2, 34),
+  comp('e12b', 'E12', 'Bioquímica Aplicada', 2, 68),
+  comp('e09a', 'E09', 'Anatomia Humana', 1, 68),
+  comp('e09b', 'E09', 'Anatomia Aplicada à Farmácia', 3, 68),
+];
+
+describe('planRematch — recasamento de pendências', () => {
+  it('código duplicado em períodos diferentes: o período cursado desambigua (code_period)', () => {
+    const [d] = planRematch([entry('FONO17', 'Práticas de Extensão na Saúde', 5, 68)], FONO);
+    expect(d.rule).toBe('code_period');
+    expect(d.componentId).toBe('f17b');
+    const [d3] = planRematch([entry('FONO17', 'Fonoaudiologia no 1º Ciclo de Vida', 3, 68)], FONO);
+    expect(d3.rule).toBe('code_period');
+    expect(d3.componentId).toBe('f17a');
+  });
+
+  it('período não casa com nenhum candidato: nome exato + mesma CH desambigua (code_name)', () => {
+    // Aluno cursou a disciplina em período diverso do da matriz atual
+    // (reorganização de grade): período 9 não existe entre os FONO17.
+    const [d] = planRematch([entry('FONO17', 'Práticas de Extensão na Saúde', 9, 68)], FONO);
+    expect(d.rule).toBe('code_name');
+    expect(d.componentId).toBe('f17b');
+  });
+
+  it('código duplicado no mesmo período, nomes diferentes: nome+CH desambigua (code_name)', () => {
+    const [d] = planRematch([entry('E12', 'Bioquímica Aplicada', 2, 68)], FARM);
+    expect(d.rule).toBe('code_name');
+    expect(d.componentId).toBe('e12b');
+    const [d2] = planRematch([entry('E12', 'Bioquímica', 2, 34)], FARM);
+    expect(d2.rule).toBe('code_name');
+    expect(d2.componentId).toBe('e12a');
+    // Mesmo nome do histórico com acento/caixa diferentes: normalização casa.
+    const [d3] = planRematch([entry('E12', 'BIOQUIMICA APLICADA', 2, 68)], FARM);
+    expect(d3.rule).toBe('code_name');
+    expect(d3.componentId).toBe('e12b');
+  });
+
+  it('código duplicado em períodos diferentes na Farmácia: período decide antes do nome', () => {
+    const [d] = planRematch([entry('E09', 'Anatomia Aplicada à Farmácia', 3, 68)], FARM);
+    expect(d.rule).toBe('code_period');
+    expect(d.componentId).toBe('e09b');
+  });
+
+  it('duplicado verdadeiramente ambíguo (mesmo período, mesmo nome, mesma CH) segue pendência', () => {
+    const matrix = [
+      comp('amb1', 'AMB1', 'Estágio Supervisionado', 9, 100),
+      comp('amb2', 'AMB1', 'Estágio Supervisionado', 9, 100),
+    ];
+    const [d] = planRematch([entry('AMB1', 'Estágio Supervisionado', 9, 100)], matrix);
+    expect(d.rule).toBe('divergente');
+    expect(d.componentId).toBeNull();
+  });
+
+  it('duplicado com período repetido e nome divergente de todos segue pendência', () => {
+    // FONO10 está duas vezes no 2º período; nome do histórico não é nenhum dos dois.
+    const [d] = planRematch([entry('FONO10', 'Psicologia do Desenvolvimento', 2, 68)], FONO);
+    expect(d.rule).toBe('divergente');
+    expect(d.componentId).toBeNull();
+  });
+
+  it('código único casa por codigo_exato; código ausente segue pendência', () => {
+    const matrix = [...FONO, comp('uni1', 'UNI1', 'Metodologia Científica', 1, 34)];
+    const [a, b] = planRematch([
+      entry('UNI1', 'Metodologia Científica', 1, 34),
+      entry('SEM1', 'Disciplina Externa', 4, 60),
+    ], matrix);
+    expect(a.rule).toBe('codigo_exato');
+    expect(a.componentId).toBe('uni1');
+    expect(b.rule).toBe('divergente');
+    expect(b.componentId).toBeNull();
+  });
+
+  it('regressão: matchEntries da importação não muda de comportamento', () => {
+    const components: MatrixComponentInput[] = [
+      { code: 'FONO17', name: 'Fonoaudiologia no 1º Ciclo de Vida', period: 3, kind: 'obrigatoria', hoursTotal: 68, repeatable: false, sortOrder: 1, prerequisites: [] },
+      { code: 'FONO17', name: 'Práticas de Extensão na Saúde', period: 5, kind: 'obrigatoria', hoursTotal: 68, repeatable: false, sortOrder: 2, prerequisites: [] },
+    ];
+    const [m] = matchEntries(
+      [{ period: 5, semester: '2025/1', code: 'FONO17', name: 'Práticas de Extensão na Saúde', hours: 68,
+         grade: 8, absences: 0, situation: 'AD', rawLine: 'linha' }],
+      components);
+    // Na importação, código duplicado continua pendência (nome+CH tem dois
+    // candidatos com códigos iguais — a regra nome_ch exige candidato
+    // único por nome+CH, e aqui há exatamente um; o servidor decide).
+    // O que este teste trava: matchEntries não ganhou as regras novas.
+    expect(m.rule).toBe('nome_ch');
+    expect(m.status).toBe('automatico');
+    const [dup] = matchEntries(
+      [{ period: 5, semester: '2025/1', code: 'FONO17', name: 'Nome Que Não Existe', hours: 68,
+         grade: 8, absences: 0, situation: 'AD', rawLine: 'linha' }],
+      components);
+    expect(dup.status).toBe('pendencia');
+    expect(dup.rule).toBe('divergente');
+  });
+});
