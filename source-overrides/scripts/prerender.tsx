@@ -132,12 +132,13 @@ for (const path of demos) {
   mkdirSync(folder, { recursive: true });
   writeFileSync(resolve(folder, "index.html"), html);
 }
-const exclude = demos
-  .flatMap(path => [`Disallow: /${path}\n`, `Disallow: /${path}.html\n`])
-  .join("");
+// robots.txt NÃO é controle de acesso: listar aqui as rotas internas só
+// publicava o mapa das áreas sensíveis (auditoria de 21/12/2026 — achado E2).
+// As páginas de demonstração acima seguem geradas com noindex, mas não são
+// mais nomeadas neste arquivo; a proteção real é autenticação + RLS/RPC.
 writeFileSync(
   resolve(dir, "robots.txt"),
-  `User-agent: *\nAllow: /\nDisallow: /api/\n${exclude}${origin ? `Sitemap: ${origin}/sitemap.xml\n` : ""}`
+  `User-agent: *\nAllow: /\nDisallow: /api/\n${origin ? `Sitemap: ${origin}/sitemap.xml\n` : ""}`
 );
 if (origin)
   writeFileSync(

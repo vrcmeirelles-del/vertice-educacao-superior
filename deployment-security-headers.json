@@ -1,10 +1,1 @@
-{
-  "service": "srv-dbdrnl3ncjis73d9dtq0",
-  "configured_via": "Render dashboard / Headers",
-  "rules": [
-    {"path":"/*","name":"Content-Security-Policy","value":"frame-ancestors 'self'"},
-    {"path":"/*","name":"X-Frame-Options","value":"SAMEORIGIN"},
-    {"path":"/*","name":"Strict-Transport-Security","value":"max-age=31536000"}
-  ],
-  "note": "Registro da configuração aplicada no serviço. Este JSON não é um mecanismo automático de deploy de cabeçalhos. O CSP em HTML continua restringindo fontes; a regra HTTP de ancestrais preserva o iframe do mesmo domínio."
-}
+{"configured_via":"render.yaml (Blueprint, campo headers) — ver nota","note":"Registro da configuração de cabeçalhos. Até 21/12/2026 havia apenas 3 regras aplicadas via painel do Render (CSP só frame-ancestors, X-Frame-Options e HSTS básico). A partir do PR da camada de borda (auditoria de segurança de 21/12/2026, achado H1), o conjunto completo acima está declarado no render.yaml do repositório. Se o serviço não estiver sincronizado ao Blueprint, aplicar as MESMAS regras no painel do Render (Settings > Headers) — passo de painel pendente até essa confirmação. A CSP de header promove a política que já existia como <meta> no index.html (que permanece, como defesa dupla); no header, frame-src é 'self' porque header e meta se somam por interseção e a meta já restringe a 'none' em todas as páginas, exceto Aquisições (iframe do mesmo domínio). HSTS sem preload por decisão conservadora.","rules":[{"name":"Content-Security-Policy","path":"/*","value":"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' https://qvetbbmviatxxatzzuzc.supabase.co wss://qvetbbmviatxxatzzuzc.supabase.co https://www.fatoeordem.com.br https://api.github.com; img-src 'self' data: blob:; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-src 'self'; frame-ancestors 'self'; upgrade-insecure-requests"},{"name":"X-Content-Type-Options","path":"/*","value":"nosniff"},{"name":"X-Frame-Options","path":"/*","value":"SAMEORIGIN"},{"name":"Referrer-Policy","path":"/*","value":"no-referrer"},{"name":"Permissions-Policy","path":"/*","value":"camera=(), microphone=(), geolocation=()"},{"name":"Strict-Transport-Security","path":"/*","value":"max-age=31536000; includeSubDomains"}],"service":"srv-dbdrnl3ncjis73d9dtq0"}
