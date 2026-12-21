@@ -12,6 +12,35 @@ services:
       mkdir -p ../dist/public &&
       cp -a dist/public/. ../dist/public/
     staticPublishPath: dist/public
+    # Cabeçalhos de segurança HTTP (auditoria de 21/12/2026 — achado H1).
+    # A CSP abaixo promove a política que já existia só como <meta> no
+    # index.html, agora como header (vale também para respostas sem HTML e
+    # habilita frame-ancestors, ignorado em <meta>). Duas diferenças
+    # deliberadas em relação à meta: frame-ancestors 'self' entra, e
+    # frame-src fica 'self' no header porque header e meta se somam (vale a
+    # interseção) — a meta continua 'none' em todas as páginas, exceto
+    # Aquisições, onde o prerender troca a meta para 'self'; com 'none' no
+    # header essa exceção legítima seria bloqueada. HSTS sem preload
+    # (decisão conservadora: preload é difícil de reverter).
+    headers:
+      - path: /*
+        name: Content-Security-Policy
+        value: "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' https://qvetbbmviatxxatzzuzc.supabase.co wss://qvetbbmviatxxatzzuzc.supabase.co https://www.fatoeordem.com.br https://api.github.com; img-src 'self' data: blob:; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-src 'self'; frame-ancestors 'self'; upgrade-insecure-requests"
+      - path: /*
+        name: X-Content-Type-Options
+        value: nosniff
+      - path: /*
+        name: X-Frame-Options
+        value: SAMEORIGIN
+      - path: /*
+        name: Referrer-Policy
+        value: no-referrer
+      - path: /*
+        name: Permissions-Policy
+        value: "camera=(), microphone=(), geolocation=()"
+      - path: /*
+        name: Strict-Transport-Security
+        value: "max-age=31536000; includeSubDomains"
     envVars:
       - key: PUBLIC_SITE_ORIGIN
         value: https://www.verticesuperior.com.br
