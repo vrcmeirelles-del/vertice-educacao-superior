@@ -127,7 +127,7 @@ describe('Históricos e trajetória — lista escalável', () => {
   it('busca por matrícula e por nome recorta a lista e volta à página 1', async () => {
     await render();
     await act(async () => button('Próxima').click());
-    const search = host.querySelector<HTMLInputElement>('input[type="search"]')!;
+    const search = host.querySelector<HTMLInputElement>('input[aria-label="Buscar na lista por nome ou matrícula"]')!;
     await setControl(search, ALL[59].enrollment);
     expect(cards()).toHaveLength(1);
     expect(host.textContent).toContain(ALL[59].enrollment);
@@ -284,5 +284,78 @@ describe('Históricos — cursos sem alunos em 2026/2', () => {
   it('sem o cadastro de cursos (chamadas antigas), o chip não aparece', async () => {
     await render();
     expect([...host.querySelectorAll('button')].some(b => b.textContent === 'Sem alunos em 2026/2')).toBe(false);
+  });
+});
+
+describe('Históricos — busca direta da trajetória (atalho no topo da aba)', () => {
+  const lookupPanel = () => host.querySelector('[aria-label="Trajetória do aluno — busca direta"]')!;
+  const lookupInput = () => lookupPanel().querySelector<HTMLInputElement>('input[type="search"]')!;
+  let scrollSpy: ReturnType<typeof vi.fn>;
+
+  beforeEach(() => {
+    scrollSpy = vi.fn();
+    Object.defineProperty(HTMLElement.prototype, 'scrollIntoView',
+      { value: scrollSpy, configurable: true, writable: true });
+  });
+  afterEach(() => {
+    delete (HTMLElement.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+  });
+
+  async function submitLookup() {
+    const form = lookupPanel().querySelector('form')!;
+    await act(async () => {
+      form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    });
+  }
+
+  it('matrícula exata + enviar abre a trajetória direto e rola até o painel', async () => {
+    await render();
+    await setControl(lookupInput(), ALL[41].enrollment);
+    await submitLookup();
+    expect(api.get).toHaveBeenCalledWith('i1', ALL[41].id);
+    const panel = host.querySelector('[aria-label="Trajetória do aluno"]');
+    expect(panel).toBeTruthy();
+    expect(panel!.textContent).toContain(ALL[41].studentName);
+    expect(panel!.textContent).toContain('Integralizada');
+    expect(scrollSpy).toHaveBeenCalled();
+  });
+
+  it('nome parcial lista o aluno no bloco e o botão da linha abre a trajetória', async () => {
+    await render();
+    await setControl(lookupInput(), 'aluno 007');
+    const rows = lookupPanel().querySelectorAll('.m-card');
+    expect(rows).toHaveLength(1);
+    expect(rows[0].textContent).toContain(ALL[6].enrollment);
+    const open = [...rows[0].querySelectorAll('button')].find(b => b.textContent === 'Ver trajetória')!;
+    await act(async () => open.click());
+    expect(api.get).toHaveBeenCalledWith('i1', ALL[6].id);
+    expect(host.querySelector('[aria-label="Trajetória do aluno"]')).toBeTruthy();
+    expect(scrollSpy).toHaveBeenCalled();
+  });
+
+  it('vários casamentos sem matrícula exata não abrem nada no enviar — só listam', async () => {
+    await render();
+    await setControl(lookupInput(), 'aluno');
+    expect(lookupPanel().querySelectorAll('.m-card')).toHaveLength(8);
+    expect(lookupPanel().textContent).toContain('Mostrando 8 de 60');
+    await submitLookup();
+    expect(api.get).not.toHaveBeenCalled();
+  });
+
+  it('sem casamento, mostra o estado vazio da busca e não chama o detalhe', async () => {
+    await render();
+    await setControl(lookupInput(), 'zzz-ninguem');
+    expect(lookupPanel().textContent).toContain('Nenhum aluno encontrado');
+    expect(lookupPanel().querySelectorAll('.m-card')).toHaveLength(0);
+    expect(api.get).not.toHaveBeenCalled();
+  });
+
+  it('fechar a trajetória esconde o painel', async () => {
+    await render();
+    await setControl(lookupInput(), ALL[0].enrollment);
+    await submitLookup();
+    expect(host.querySelector('[aria-label="Trajetória do aluno"]')).toBeTruthy();
+    await act(async () => button('Fechar trajetória').click());
+    expect(host.querySelector('[aria-label="Trajetória do aluno"]')).toBeNull();
   });
 });

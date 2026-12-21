@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { MatrixSummary } from '@/lib/matrizes-integralizacao-api';
 import {
   computeJubilamentoControl, computeTrajectory, entryCategory, matchEntries, regularDurationSemesters, situationLabel,
@@ -21,7 +21,7 @@ const MATCH_RULE_LABEL: Record<string, string> = {
   name_cross_code: 'Nome + CH + período', divergente: 'Divergente',
 };
 import {
-  coursesWithoutTranscripts, filterTranscripts, paginateTranscripts, summarizeTranscripts,
+  coursesWithoutTranscripts, filterTranscripts, lookupStudents, paginateTranscripts, summarizeTranscripts,
   type EmptyCourseMatrixState, type SituationFilter,
 } from '@/lib/historicos-lista';
 
@@ -59,6 +59,8 @@ export default function HistoricosAluno({ institutionId, matrices, canWrite, cou
   const [situation, setSituation] = useState<SituationFilter>('todas');
   const [page, setPage] = useState(1);
   const [rematch, setRematch] = useState<RematchPreview | null>(null);
+  const [lookup, setLookup] = useState('');
+  const detailRef = useRef<HTMLDivElement>(null);
 
   const reload = useCallback(async () => {
     try { setList((await listTranscripts(institutionId)).transcripts); }
@@ -82,6 +84,37 @@ export default function HistoricosAluno({ institutionId, matrices, canWrite, cou
   }) : []), [list, query, courseFilter, matrixFilter, onlyPending, situation]);
   const pageData = useMemo(() => paginateTranscripts(filtered, page), [filtered, page]);
   const applyFilter = (apply: () => void) => { apply(); setPage(1); };
+  const lookupResult = useMemo(() => (list ? lookupStudents(list, lookup) : null), [list, lookup]);
+
+  /** Abre a trajetória de um aluno (busca direta, cartão da lista ou
+   * pós-importação) — um único caminho para a rolagem até o painel valer
+   * para todas as origens. */
+  const openTrajectory = useCallback((transcriptId: string) => {
+    void (async () => {
+      setBusy(true); setError('');
+      try { setDetail(await getTranscript(institutionId, transcriptId)); setNotice('Trajetória aberta.'); }
+      catch (e) { setError(e instanceof Error ? e.message : 'Falha ao abrir a trajetória.'); }
+      finally { setBusy(false); }
+    })();
+  }, [institutionId]);
+
+  /* O painel da trajetória fica no fim da página: sem rolar até ele, o
+   * clique parece não fazer nada. Ao abrir (ou trocar de aluno), rola o
+   * painel para a vista. */
+  useEffect(() => {
+    if (!detail) return;
+    const el = detailRef.current;
+    if (el && typeof el.scrollIntoView === 'function') {
+      try { el.scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch { /* ambiente sem rolagem */ }
+    }
+  }, [detail]);
+
+  const submitLookup = () => {
+    if (!lookupResult) return;
+    const target = lookupResult.exactEnrollment
+      ?? (lookupResult.totalMatches === 1 ? lookupResult.matches[0] : null);
+    if (target) openTrajectory(target.id);
+  };
 
   const trajectory = useMemo(() => {
     if (!detail) return null;
@@ -99,6 +132,56 @@ export default function HistoricosAluno({ institutionId, matrices, canWrite, cou
       <p className="m-soft">Importe o histórico em PDF (texto nativo), confira a pré-visualização e confirme o vínculo
         com a matriz publicada. Casamento lógico entra automático com auditoria; divergência vira pendência.
         A lista de alunos abre resumida por curso e matriz e é paginada — use a busca e os filtros para chegar ao aluno.</p>
+
+      <div className="m-panel" aria-label="Trajetória do aluno — busca direta" style={{ marginTop: 12, borderColor: 'var(--m-accent)' }}>
+        <h4>🎓 Trajetória do aluno</h4>
+        <p className="m-soft">Digite a matrícula ou o nome do aluno e abra a trajetória na hora — cumpridas,
+          o que falta, % integralizada, média e reprovações — sem passar pela lista completa.</p>
+        <form onSubmit={e => { e.preventDefault(); submitLookup(); }}>
+          <div className="m-toolbar" style={{ margin: '8px 0 0' }}>
+            <label className="m-field" style={{ flex: '1 1 280px' }}>Matrícula ou nome do aluno
+              <input type="search" value={lookup} placeholder="Ex.: 04300001 ou parte do nome…"
+                aria-label="Buscar aluno por matrícula ou nome"
+                onChange={e => setLookup(e.target.value)} disabled={list === null} />
+            </label>
+            <div className="m-actions" style={{ marginLeft: 0 }}>
+              <button type="submit" className="m-btn primary"
+                disabled={busy || list === null || !lookup.trim()}>Ver trajetória</button>
+            </div>
+          </div>
+        </form>
+        {list === null && !error && <p role="status" className="m-soft">Carregando históricos…</p>}
+        {list !== null && list.length === 0 && (
+          <p className="m-soft" role="status">Nenhum histórico importado ainda — importe o primeiro histórico abaixo para ver trajetórias.</p>
+        )}
+        {lookupResult && lookup.trim() && list !== null && list.length > 0 && (
+          lookupResult.totalMatches === 0 ? (
+            <p role="status" className="m-empty" style={{ marginTop: 10 }}>
+              Nenhum aluno encontrado para “{lookup.trim()}”. Confira a matrícula ou tente parte do nome.</p>
+          ) : (
+            <>
+              {lookupResult.matches.map(t => (
+                <article key={t.id} className="m-card">
+                  <div className="m-card-main">
+                    <div className="m-card-title">{t.studentName} <span className="m-soft">· {t.enrollment}</span></div>
+                    <div className="m-meta">{t.courseName} · {t.matrixLabel} v{t.matrixVersion}
+                      {t.overallAverage != null && <> · média global {t.overallAverage.toFixed(2)}</>}
+                      {t.pendingCount > 0 && <> · {t.pendingCount} pendência(s)</>}</div>
+                  </div>
+                  <div className="m-actions">
+                    <button type="button" className="m-btn primary" disabled={busy}
+                      onClick={() => openTrajectory(t.id)}>Ver trajetória</button>
+                  </div>
+                </article>
+              ))}
+              {lookupResult.totalMatches > lookupResult.matches.length && (
+                <p className="m-soft" role="status">Mostrando {lookupResult.matches.length} de {lookupResult.totalMatches} aluno(s) —
+                  refine a busca (matrícula completa abre direto).</p>
+              )}
+            </>
+          )
+        )}
+      </div>
       {notice && <p role="status" className="m-notice">{notice}</p>}
       {error && <p role="alert" className="m-error">{error}</p>}
 
@@ -253,6 +336,7 @@ export default function HistoricosAluno({ institutionId, matrices, canWrite, cou
           <div className="m-toolbar">
             <label className="m-field">Buscar por nome ou matrícula
               <input type="search" value={query} placeholder="Ex.: 02700337 ou parte do nome…"
+                aria-label="Buscar na lista por nome ou matrícula"
                 onChange={e => applyFilter(() => setQuery(e.target.value))} />
             </label>
             <label className="m-field">Curso
@@ -339,7 +423,7 @@ export default function HistoricosAluno({ institutionId, matrices, canWrite, cou
           </div>
           <div className="m-actions">
             <button type="button" className="m-btn" disabled={busy}
-              onClick={() => void run(async () => { setDetail(await getTranscript(institutionId, t.id)); return 'Trajetória aberta.'; })}>
+              onClick={() => openTrajectory(t.id)}>
               Trajetória e o que falta</button>
           </div>
         </article>
@@ -355,8 +439,11 @@ export default function HistoricosAluno({ institutionId, matrices, canWrite, cou
       )}
 
       {detail && trajectory && (
-        <div className="m-panel">
-          <h4>{detail.transcript.studentName} — {detail.transcript.courseName} · {detail.transcript.matrixLabel} v{detail.transcript.matrixVersion}</h4>
+        <div className="m-panel" ref={detailRef} tabIndex={-1} aria-label="Trajetória do aluno">
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, flexWrap: 'wrap' }}>
+            <h4>{detail.transcript.studentName} — {detail.transcript.courseName} · {detail.transcript.matrixLabel} v{detail.transcript.matrixVersion}</h4>
+            <button type="button" className="m-btn ghost" onClick={() => setDetail(null)}>Fechar trajetória</button>
+          </div>
           {detail.transcript.classGroup && <p className="m-soft">Turma/sala: {detail.transcript.classGroup}</p>}
           <div className="m-summary">
             <div className="m-stat ok"><b>{trajectory.completedHours}h</b><span>Integralizada</span></div>

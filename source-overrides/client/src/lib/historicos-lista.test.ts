@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  coursesWithoutTranscripts, EMPTY_TRANSCRIPT_FILTERS, filterTranscripts, paginateTranscripts, summarizeTranscripts,
+  coursesWithoutTranscripts, EMPTY_TRANSCRIPT_FILTERS, filterTranscripts, lookupStudents, paginateTranscripts,
+  STUDENT_LOOKUP_LIMIT, summarizeTranscripts,
   TRANSCRIPT_PAGE_SIZE, type TranscriptListItem,
 } from '@/lib/historicos-lista';
 
@@ -148,5 +149,46 @@ describe('cursos sem alunos (zero históricos importados)', () => {
     expect(coursesWithoutTranscripts([], matrices, list)).toEqual([]);
     const dup = coursesWithoutTranscripts([courses[1], courses[1]], matrices, list);
     expect(dup).toHaveLength(1);
+  });
+});
+
+describe('busca direta do aluno (atalho da trajetória)', () => {
+  const list = [
+    item({ id: 'a', studentName: 'José Ávila', enrollment: '04300001' }),
+    item({ id: 'b', studentName: 'Maria José Silva', enrollment: '04300002' }),
+    item({ id: 'c', studentName: 'Josefa Ramos', enrollment: '02700337' }),
+  ];
+
+  it('busca vazia não casa nada', () => {
+    expect(lookupStudents(list, '')).toEqual({ matches: [], totalMatches: 0, exactEnrollment: null });
+    expect(lookupStudents(list, '   ')).toEqual({ matches: [], totalMatches: 0, exactEnrollment: null });
+  });
+
+  it('matrícula exata vem marcada e em primeiro, apta a abrir direto', () => {
+    const r = lookupStudents(list, '04300002');
+    expect(r.exactEnrollment?.id).toBe('b');
+    expect(r.matches[0].id).toBe('b');
+    expect(r.totalMatches).toBe(1);
+  });
+
+  it('trecho de matrícula e nome sem acento casam como na lista', () => {
+    expect(lookupStudents(list, '2700').matches.map(t => t.id)).toEqual(['c']);
+    expect(lookupStudents(list, 'jose').totalMatches).toBe(3);
+    // Nome que COMEÇA com a busca vem antes de quem só contém o trecho.
+    expect(lookupStudents(list, 'jose').matches.map(t => t.id)).toEqual(['a', 'c', 'b']);
+    expect(lookupStudents(list, 'jose').exactEnrollment).toBeNull();
+  });
+
+  it('limita a exibição sem perder o total', () => {
+    const many = Array.from({ length: 12 }, (_, i) =>
+      item({ id: `t${i}`, studentName: `Aluno ${i}`, enrollment: `9000${String(i).padStart(4, '0')}` }));
+    const r = lookupStudents(many, 'aluno');
+    expect(r.totalMatches).toBe(12);
+    expect(r.matches).toHaveLength(STUDENT_LOOKUP_LIMIT);
+    expect(lookupStudents(many, 'aluno', 3).matches).toHaveLength(3);
+  });
+
+  it('sem casamento, devolve vazio (a tela mostra o estado vazio)', () => {
+    expect(lookupStudents(list, 'xyz')).toEqual({ matches: [], totalMatches: 0, exactEnrollment: null });
   });
 });
