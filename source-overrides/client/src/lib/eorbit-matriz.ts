@@ -75,8 +75,19 @@ export const CODE_SRC = '(?=[A-Za-z0-9.\\-]*\\d)[A-Za-z][A-Za-z0-9]*(?:[.\\-][A-
  * "03)" na seguinte — e a montagem da faixa junta as sub-linhas da
  * coluna com um espaço: "(G.C- 03)". A variante tolera UM espaço logo
  * após um separador; o código capturado é normalizado sem espaços em
- * rowsFromLines, voltando à forma da fonte ("G.C-03"). */
-const LINE_CODE_SRC = '(?=[A-Za-z0-9.\\-\\s]*\\d)[A-Za-z][A-Za-z0-9]*(?:[.\\-]\\s?[A-Za-z0-9]+)*\\.?';
+ * rowsFromLines, voltando à forma da fonte ("G.C-03").
+ * Dois acréscimos das formas de linha (a posição ancorada — parênteses
+ * logo após o nº da linha, com nome, período e CH na mesma linha — é
+ * quem separa código de sigla do nome, não o dígito):
+ * - UM espaço simples entre grupos do código ("PED EAD13", Pedagogia
+ *   EAD grade 03): no máximo um grupo após o espaço, para o código não
+ *   engolir o nome quando a quebra entremeia os dois (esse caso tem
+ *   forma própria, LINE_ROW_SPLIT_CODE_RE);
+ * - ramo SEM dígito, mas exigindo separador "." ou "-" entre grupos
+ *   ("LD.GN", Tec. Gestão Pública EAD grade 01): é a única ocorrência
+ *   do corpus sem sufixo numérico (cf. LD.GN.004, LD.GN.069.); sigla
+ *   sem separador e sem dígito ("(CE)", "(EAD)") continua fora. */
+const LINE_CODE_SRC = '(?:(?=[A-Za-z0-9.\\-\\s]*\\d)[A-Za-z][A-Za-z0-9]*(?:[.\\-]\\s?[A-Za-z0-9]+)*\\.?(?:\\s[A-Za-z0-9]+)?|[A-Za-z][A-Za-z0-9]*(?:[.\\-][A-Za-z0-9]+)+\\.?)';
 /** Código PURAMENTE NUMÉRICO da fonte: a Enfermagem cadastra parte das
  * disciplinas só com dígitos — (06) FISIOLOGIA, (07) IMUNOLOGIA e
  * (62)–(66) PROJETOS INTEGRADORES I–V. O formato que a fonte usa é
@@ -91,7 +102,15 @@ export const NUMERIC_CODE_SRC = '\\d{2}';
 /** Código da fonte, alfabético ou puramente numérico: vocabulário único
  * de matriz e histórico, como o CODE_SRC. */
 export const ANY_CODE_SRC = `(?:${CODE_SRC}|${NUMERIC_CODE_SRC})`;
-const LINE_ANY_CODE_SRC = `(?:${LINE_CODE_SRC}|${NUMERIC_CODE_SRC})`;
+/** Código numérico das formas de LINHA da matriz: a Gestão de Recursos
+ * Humanos presencial cadastra um componente com código numérico de
+ * TRÊS dígitos — (118) RESPONSABILIDADE SÓCIO-AMBIENTAL, grade 01 —
+ * e a linha era descartada em silêncio. Nas formas de linha a posição
+ * ancora (parênteses na coluna de código, nome/período/CH na linha),
+ * então 2–3 dígitos são aceitos; a constante compartilhada com os
+ * históricos segue em 2 dígitos, que é o formato confirmado lá. */
+const LINE_NUMERIC_CODE_SRC = '\\d{2,3}';
+const LINE_ANY_CODE_SRC = `(?:${LINE_CODE_SRC}|${LINE_NUMERIC_CODE_SRC})`;
 const CODE_TOKEN_RE = new RegExp(`^\\((${ANY_CODE_SRC})\\)$`);
 const NUMBER_TOKEN_RE = /^\d{1,3}$/;
 const PERIOD_TOKEN_RE = /^(\d{1,2})\s*[ºo°]\s*Per\.?$/i;
@@ -100,6 +119,21 @@ const OPTATIVA_TOKEN_RE = /^Optativa$/i;
 const HOURS_TOKEN_RE = /^\d{1,4}$/;
 const LINE_ROW_RE = new RegExp(`^(\\d{1,3})\\s+\\((${LINE_ANY_CODE_SRC})\\)\\s+(.+?)\\s+(\\d{1,2})\\s*[ºo°]\\s*Per\\.?\\s+(\\d{1,4})\\s*(.*)$`, 'i');
 const LINE_OPTATIVA_RE = new RegExp(`^(\\d{1,3})\\s+\\((${LINE_ANY_CODE_SRC})\\)\\s+(.+?)\\s+Optativa\\s+(\\d{1,4})\\s*(.*)$`, 'i');
+/** Código partido ao redor do nome (Pedagogia EAD grade 03, nº 15): a
+ * célula do código quebra em duas sub-linhas ("PED" / "EAD11") e a
+ * reconstrução por posição entremeia a 1ª linha do nome DENTRO dos
+ * parênteses — "(PED ENSINO DE CIÊNCIAS E MEIO  EAD11) AMBIENTE". O
+ * código é o primeiro grupo + o último (que tem dígito) de dentro dos
+ * parênteses; o nome é o miolo + a continuação após os parênteses.
+ * Tentada só quando as formas normais falham. */
+const LINE_ROW_SPLIT_CODE_RE = /^(\d{1,3})\s+\(([A-Za-z][A-Za-z0-9]*)\s+(.+?)\s+([A-Za-z]*\d[A-Za-z0-9]*)\)\s+(.+?)\s+(\d{1,2})\s*[ºo°]\s*Per\.?\s+(\d{1,4})\s*(.*)$/i;
+/** Linha de componente SEM nome na própria linha (Farmácia grade 03,
+ * nº 49): a célula do nome quebra e a reconstrução por posição põe a
+ * 1ª linha do nome ACIMA da linha do componente e a continuação
+ * ABAIXO — a linha sai como "49 (12) 8º Per. 90 (E61) (E39)". O nome
+ * é recuperado das linhas órfãs vizinhas em rowsFromLines; sem linha
+ * órfã vizinha, a linha continua descartada (nada é inventado). */
+const LINE_ROW_NO_NAME_RE = new RegExp(`^(\\d{1,3})\\s+\\((${LINE_ANY_CODE_SRC})\\)\\s+(\\d{1,2})\\s*[ºo°]\\s*Per\\.?\\s+(\\d{1,4})\\s*(.*)$`, 'i');
 const TABLE_HEADER_TOKENS = new Set(['nº', 'no', 'código', 'codigo', 'disciplina', 'período', 'periodo', 'c.h.', 'pré-', 'pre-', 'requisitos']);
 const PAGE_NOISE_RE = /^(centr|universit|ário|ario|itop|unitop|página|pagina|usuário|usuario|data\/hora)/i;
 
@@ -122,9 +156,26 @@ interface RawRow {
   optativa?: boolean;
 }
 
+/** Linha órfã de nome: fragmento da célula de disciplina que a leitura
+ * por posição separou da linha do componente (nome quebrado ao redor
+ * da linha — LINE_ROW_NO_NAME_RE). Não é linha de componente, não é
+ * cabeçalho/rodapé de página e não é derramamento de pré-requisitos
+ * (esses começam com "("). */
+function isOrphanNameLine(line: string): boolean {
+  if (!line || line.startsWith('(')) return false;
+  if (PAGE_NOISE_RE.test(line) || /GRADE\s*CURRICULAR/i.test(line)) return false;
+  if (TABLE_HEADER_TOKENS.has(line.split(' ')[0].toLowerCase())) return false;
+  if (LINE_ROW_RE.test(line) || LINE_OPTATIVA_RE.test(line)
+    || LINE_ROW_SPLIT_CODE_RE.test(line) || LINE_ROW_NO_NAME_RE.test(line)) return false;
+  return true;
+}
+
 function rowsFromLines(lines: string[]): RawRow[] {
   const rows: RawRow[] = [];
-  for (const line of lines) {
+  const consumed = new Set<number>();
+  for (let idx = 0; idx < lines.length; idx += 1) {
+    if (consumed.has(idx)) continue;
+    const line = lines[idx];
     const m = line.match(LINE_ROW_RE);
     if (m) {
       rows.push({
@@ -142,6 +193,41 @@ function rowsFromLines(lines: string[]): RawRow[] {
         sortOrder: Number(o[1]), code: o[2].toUpperCase().replace(/\s+/g, ''), name: o[3].trim(),
         period: 0, hours: Number(o[4]), prerequisiteRaw: o[5].trim(), optativa: true,
       });
+      continue;
+    }
+    const s = line.match(LINE_ROW_SPLIT_CODE_RE);
+    if (s) {
+      rows.push({
+        sortOrder: Number(s[1]),
+        code: `${s[2]}${s[4]}`.toUpperCase().replace(/\s+/g, ''),
+        name: `${s[3]} ${s[5]}`.replace(/\s+/g, ' ').trim(),
+        period: Number(s[6]), hours: Number(s[7]), prerequisiteRaw: s[8].trim(),
+      });
+      continue;
+    }
+    const n = line.match(LINE_ROW_NO_NAME_RE);
+    if (n) {
+      // Nome quebrado ao redor da linha: 1ª parte na linha órfã
+      // imediatamente anterior, continuação na linha órfã curta
+      // imediatamente seguinte. Sem as duas âncoras vizinhas, nada é
+      // inventado — a linha só entra com nome recuperado.
+      let name = '';
+      const prev = lines[idx - 1];
+      if (prev && !consumed.has(idx - 1) && isOrphanNameLine(prev)) {
+        name = prev;
+        consumed.add(idx - 1);
+      }
+      const next = lines[idx + 1];
+      if (next && isOrphanNameLine(next) && next.split(' ').length <= 4) {
+        name = `${name} ${next}`.replace(/\s+/g, ' ').trim();
+        consumed.add(idx + 1);
+      }
+      if (name) {
+        rows.push({
+          sortOrder: Number(n[1]), code: n[2].toUpperCase().replace(/\s+/g, ''), name,
+          period: Number(n[3]), hours: Number(n[4]), prerequisiteRaw: n[5].trim(),
+        });
+      }
     }
   }
   return rows;
