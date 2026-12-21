@@ -2,6 +2,7 @@ import {useEffect, useState, type FormEvent} from 'react';
 import {Link} from 'wouter';
 import {supabase} from '@/lib/supabase';
 import {mfaVerifyErrorMessage, selectVerifiedTotpFactorId} from '@/lib/mfa';
+import {withLoadTimeout, MASTER_LOAD_TIMEOUT_MS} from '@/lib/load-timeout';
 import type {Session} from '@supabase/supabase-js';
 import type {AcademicReport} from '@/components/AcademicReports';
 import {CourseView, InstitutionView, courseTotals, latestEnrollmentSnapshots, type Course, type Enrollment, type Institution} from '@/components/InstitutionArea';
@@ -45,6 +46,12 @@ export default function OwnerDashboard(){
  const currentInst=institutions.find(i=>i.id===route.inst);
  const currentCourse=courses.find(c=>c.id===route.course&&c.institution_id===route.inst);
  async function load(){
+  setLoading(true);setError('');
+  try{await withLoadTimeout(loadAll(),MASTER_LOAD_TIMEOUT_MS);}
+  catch{setError('Não foi possível consultar os dados protegidos. Tente novamente.');}
+  finally{setLoading(false);}
+ }
+ async function loadAll(){
   setLoading(true);setError('');
   try{
    const {data:{session:current}}=await supabase.auth.getSession();setSession(current);

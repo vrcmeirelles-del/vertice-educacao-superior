@@ -13,6 +13,7 @@ import {lazy, Suspense, useEffect, useRef, useState, type FormEvent} from 'react
 import {Link} from 'wouter';
 import {supabase} from '@/lib/supabase';
 import {mfaVerifyErrorMessage, selectVerifiedTotpFactorId} from '@/lib/mfa';
+import {withLoadTimeout, MASTER_LOAD_TIMEOUT_MS} from '@/lib/load-timeout';
 import type {Session} from '@supabase/supabase-js';
 import type {AcademicReport} from '@/components/AcademicReports';
 import {CourseView, InstitutionView, courseTotals, latestEnrollmentSnapshots, type Course, type Enrollment, type Institution} from '@/components/InstitutionArea';
@@ -304,6 +305,13 @@ export default function OwnerDashboard({institutionId, institutionPath, login}: 
   .filter(i=>!route.tierFilter||(i as unknown as Row).tier===route.tierFilter)
   .filter(i=>[i.name,(i as unknown as Row).acronym,(i as unknown as Row).cnpj].some(value=>String(value??'').toLocaleLowerCase('pt-BR').includes(institutionSearch.trim().toLocaleLowerCase('pt-BR'))));
  async function load(){
+  setLoading(true);setError('');
+  try{
+   await withLoadTimeout(loadAll(),MASTER_LOAD_TIMEOUT_MS);
+  }catch(loadErr){setError('Não foi possível consultar os dados protegidos. ' + ((loadErr as Error)?.message || 'Tente novamente.'));}
+  finally{setLoading(false);}
+ }
+ async function loadAll(){
   setLoading(true);setError('');
   try{
    const {data:{session:current}}=await supabase.auth.getSession();setSession(current);
