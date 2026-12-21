@@ -74,9 +74,19 @@ export interface CourseTranscriptSummary {
    * × 1,5, parâmetro a confirmar pelo regimento). null defensivo. */
   jubilamento: { regular: number; lastYear: number; exceeded: number; noData: number } | null;
   coverageByPeriod: { period: number; entries: number; students: number }[];
-  /** Só disciplinas COM casamento com a matriz publicada. */
+  /** Só disciplinas COM casamento com a matriz publicada. students,
+   * approved e failureRate vêm da migração 20261221090000 (reprovações
+   * por disciplina); enquanto ela não é aplicada, o servidor devolve a
+   * lista no formato anterior, sem esses campos — por isso opcionais:
+   * a tabela do Raio-X cai para o formato compacto, sem erro. */
   disciplines: { code: string; name: string; period: number; entries: number;
-    graded: number; avgGrade: number | null; rf: number; rn: number }[];
+    graded: number; avgGrade: number | null; rf: number; rn: number;
+    /** Alunos distintos que cursaram o componente. */
+    students?: number;
+    /** Registros aprovados (AD/AF/AC/EQ/TR). */
+    approved?: number;
+    /** (RF + RN) / registros × 100, uma casa decimal. */
+    failureRate?: number | null }[];
   latestImportAt: string | null;
 }
 /** null quando a leitura falha — em especial enquanto a migração

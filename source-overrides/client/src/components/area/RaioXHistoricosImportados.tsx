@@ -4,10 +4,12 @@
 // Integralização 360°, agregados no servidor (ação 'course_summary').
 // Substitui, nos cursos com históricos importados, a extração avulsa de
 // 07/12/2026 e os agregados de risco de v_course_raio_x.
+import { useState } from 'react';
 import type { CourseTranscriptSummary } from '@/lib/historicos-aluno-api';
 import {
-  coveragePeriodsLabel, failuresTotal, jubilamentoCounts, latestImportLabel,
-  matchedEntries, topDisciplines,
+  coveragePeriodsLabel, DISCIPLINES_PREVIEW_COUNT, disciplineFailureRate,
+  disciplinesByFailures, failuresTotal, hasDisciplineOutcomes,
+  jubilamentoCounts, latestImportLabel, matchedEntries, topDisciplines,
 } from '@/lib/raiox-historicos';
 
 interface Props {
@@ -17,12 +19,19 @@ interface Props {
 
 const fmt = (n: number) => n.toLocaleString('pt-BR');
 const fmtAvg = (n: number | null) => n === null ? '—' : n.toFixed(2).replace('.', ',');
+const fmtRate = (n: number | null) => n === null ? '—' : `${n.toFixed(1).replace('.', ',')}%`;
 
 export default function RaioXHistoricosImportados({ summary, onOpenMatrizes }: Props) {
   const j = jubilamentoCounts(summary);
   const failures = failuresTotal(summary);
   const importedAt = latestImportLabel(summary);
   const disciplines = topDisciplines(summary, 10);
+  // Reprovações por disciplina (migração 20261221090000): sem os campos
+  // novos no resumo, a tabela fica no formato compacto anterior.
+  const outcomes = hasDisciplineOutcomes(summary);
+  const byFailures = outcomes ? disciplinesByFailures(summary) : [];
+  const [showAll, setShowAll] = useState(false);
+  const visibleOutcomes = showAll ? byFailures : byFailures.slice(0, DISCIPLINES_PREVIEW_COUNT);
 
   return (
     <section aria-label="Indicadores acadêmicos dos históricos importados"
@@ -87,7 +96,48 @@ export default function RaioXHistoricosImportados({ summary, onOpenMatrizes }: P
         </div>
       </div>
 
-      {disciplines.length > 0 && (
+      {outcomes && byFailures.length > 0 ? (
+        <div style={{ marginTop: '1rem' }}>
+          <SubTitle>Reprovações por disciplina</SubTitle>
+          <div style={{ overflow: 'auto', maxHeight: 430 }}>
+            <table style={{ width: '100%', fontSize: '.75rem', borderCollapse: 'collapse' }}>
+              <thead><tr style={{ borderBottom: '2px solid var(--vx-border, #e2e8f0)' }}>
+                <th style={{ textAlign: 'left', padding: '4px 2px' }}>Disciplina</th>
+                <th style={{ textAlign: 'right', padding: '4px 2px' }}>Per.</th>
+                <th style={{ textAlign: 'right', padding: '4px 2px' }}>Cursaram</th>
+                <th style={{ textAlign: 'right', padding: '4px 2px' }}>Aprovados</th>
+                <th style={{ textAlign: 'right', padding: '4px 2px' }}>RF</th>
+                <th style={{ textAlign: 'right', padding: '4px 2px' }}>RN</th>
+                <th style={{ textAlign: 'right', padding: '4px 2px' }}>% reprov.</th>
+                <th style={{ textAlign: 'right', padding: '4px 2px' }}>Média</th>
+              </tr></thead>
+              <tbody>{visibleOutcomes.map((disc, i) => (
+                <tr key={`${disc.code}-${disc.period}-${disc.name}-${i}`} style={{ borderBottom: '1px solid var(--vx-border, #f1f5f9)' }}>
+                  <td style={{ padding: '3px 2px' }}><small style={{ color: 'var(--vx-muted, #94a3b8)' }}>{disc.code}</small> {disc.name}</td>
+                  <td style={{ textAlign: 'right', padding: '3px 2px' }}>{disc.period}º</td>
+                  <td style={{ textAlign: 'right', padding: '3px 2px' }}>{fmt(disc.students ?? disc.entries)}</td>
+                  <td style={{ textAlign: 'right', padding: '3px 2px' }}>{fmt(disc.approved ?? 0)}</td>
+                  <td style={{ textAlign: 'right', padding: '3px 2px', color: disc.rf > 0 ? '#dc2626' : undefined, fontWeight: disc.rf > 0 ? 600 : undefined }}>{fmt(disc.rf)}</td>
+                  <td style={{ textAlign: 'right', padding: '3px 2px', color: disc.rn > 0 ? '#dc2626' : undefined, fontWeight: disc.rn > 0 ? 600 : undefined }}>{fmt(disc.rn)}</td>
+                  <td style={{ textAlign: 'right', padding: '3px 2px', fontWeight: (disc.rf + disc.rn) > 0 ? 600 : undefined }}>{fmtRate(disciplineFailureRate(disc))}</td>
+                  <td style={{ textAlign: 'right', padding: '3px 2px' }}>{fmtAvg(disc.avgGrade)}</td>
+                </tr>
+              ))}</tbody>
+            </table>
+          </div>
+          {byFailures.length > DISCIPLINES_PREVIEW_COUNT && (
+            <button onClick={() => setShowAll(v => !v)}
+              style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--vx-accent, #2563eb)', fontSize: '.75rem', fontWeight: 600, padding: '4px 0 0' }}>
+              {showAll ? 'Mostrar menos' : `Mostrar todas as ${fmt(byFailures.length)} disciplinas`}
+            </button>
+          )}
+          <p style={{ fontSize: '.6875rem', color: 'var(--vx-muted, #94a3b8)', margin: '6px 0 0' }}>
+            Só entram disciplinas com casamento com a matriz publicada; {fmt(summary.unmatchedEntries)} registros sem casamento
+            (pendências de validação) ficam fora desta tabela. Cursaram = alunos distintos; aprovados, RF e RN contam
+            registros — quem cursou a disciplina mais de uma vez aparece mais de uma vez nos resultados.
+          </p>
+        </div>
+      ) : disciplines.length > 0 && (
         <div style={{ marginTop: '1rem' }}>
           <SubTitle>Disciplinas casadas com mais reprovações</SubTitle>
           <div style={{ overflowX: 'auto' }}>
