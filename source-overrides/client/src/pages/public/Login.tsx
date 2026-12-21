@@ -4,6 +4,7 @@ import { Link } from 'wouter';
 import { LockKeyhole, ShieldCheck } from 'lucide-react';
 import type { Session } from '@supabase/supabase-js';
 import { supabase } from '@/lib/supabase';
+import { hasUnverifiedOnlyTotpFactors, mfaVerifyErrorMessage, selectVerifiedTotpFactorId, MFA_SETUP_REQUIRED_MESSAGE } from '@/lib/mfa';
 import ResetPassword from './ResetPassword';
 
 export default function Login({institutionPath, institutionalOnly = false, extensionEntry = false}: {
@@ -55,10 +56,12 @@ export default function Login({institutionPath, institutionalOnly = false, exten
         setPassword(''); if(error) throw error;
         const {data, error: mfaError} = await supabase.auth.mfa.listFactors();
         if(mfaError) throw mfaError;
-        if(data.totp[0]) setFactor(data.totp[0].id);
+        const verifiedFactorId = selectVerifiedTotpFactorId(data.totp);
+        if(verifiedFactorId) setFactor(verifiedFactorId);
+        else if(hasUnverifiedOnlyTotpFactors(data.totp)) setMessage(MFA_SETUP_REQUIRED_MESSAGE);
       }
     } catch(error) {
-      setMessage(recovery ? 'Não foi possível solicitar a recuperação. Tente novamente mais tarde.' : factor ? 'Código não validado. Confira o aplicativo autenticador.' : 'E-mail ou senha não validados. Tente novamente ou use Esqueci minha senha.');
+      setMessage(recovery ? 'Não foi possível solicitar a recuperação. Tente novamente mais tarde.' : factor ? mfaVerifyErrorMessage(error) : 'E-mail ou senha não validados. Tente novamente ou use Esqueci minha senha.');
     }
     finally {setBusy(false);}
   }
