@@ -54,12 +54,29 @@ const HEADER_GLUE_RE = /GRADE\s*CURRICULAR\s*VERS[ÃA]O\s*(\d+)?\s*DO\s*CURSO\s*
  * era descartada em silêncio e a matriz entrava incompleta. Exigir ao
  * menos um dígito é o que separa o código de siglas entre parênteses
  * que fazem parte do nome (ex.: "(CE)", "(EAD)").
+ * A fonte também cadastra códigos com SEPARADORES "." e "-" entre os
+ * grupos de letras e dígitos: G.C-03 (Gestão Comercial EAD desativado —
+ * grade cujos 13 componentes o leitor recusava por inteiro, "Nenhuma
+ * matriz do e-ORBIT reconhecida"), LD.GE.164. e LD.GN.004 (códigos com
+ * ponto entre todos os grupos e até ponto final) e F-50 (Fisioterapia).
+ * O padrão aceita os grupos separados por "." ou "-", com ponto final
+ * opcional, e mantém a exigência de ao menos um dígito (o lookahead):
+ * sigla sem dígito continua fora. O corpo NÃO aceita espaço: código com
+ * espaço dentro é artefato da quebra da célula na leitura por posição e
+ * é tolerado só nas formas de linha da matriz (LINE_CODE_SRC).
  * Exportada e compartilhada com o parser de históricos
  * (historicos-aluno.ts): o vocabulário de códigos da fonte é um só para
  * matriz e histórico — uma constante única, para os dois leitores não
  * divergirem de novo (o teto de 4 letras existia nos dois e a LIBRA01
  * caía nos dois). */
-export const CODE_SRC = '[A-Za-z]+\\d{1,4}[A-Za-z]?';
+export const CODE_SRC = '(?=[A-Za-z0-9.\\-]*\\d)[A-Za-z][A-Za-z0-9]*(?:[.\\-][A-Za-z0-9]+)*\\.?';
+/** Variante das formas de LINHA da matriz: na leitura por posição, a
+ * célula estreita do código quebra no meio — "(G.C-" numa sub-linha e
+ * "03)" na seguinte — e a montagem da faixa junta as sub-linhas da
+ * coluna com um espaço: "(G.C- 03)". A variante tolera UM espaço logo
+ * após um separador; o código capturado é normalizado sem espaços em
+ * rowsFromLines, voltando à forma da fonte ("G.C-03"). */
+const LINE_CODE_SRC = '(?=[A-Za-z0-9.\\-\\s]*\\d)[A-Za-z][A-Za-z0-9]*(?:[.\\-]\\s?[A-Za-z0-9]+)*\\.?';
 /** Código PURAMENTE NUMÉRICO da fonte: a Enfermagem cadastra parte das
  * disciplinas só com dígitos — (06) FISIOLOGIA, (07) IMUNOLOGIA e
  * (62)–(66) PROJETOS INTEGRADORES I–V. O formato que a fonte usa é
@@ -74,14 +91,15 @@ export const NUMERIC_CODE_SRC = '\\d{2}';
 /** Código da fonte, alfabético ou puramente numérico: vocabulário único
  * de matriz e histórico, como o CODE_SRC. */
 export const ANY_CODE_SRC = `(?:${CODE_SRC}|${NUMERIC_CODE_SRC})`;
+const LINE_ANY_CODE_SRC = `(?:${LINE_CODE_SRC}|${NUMERIC_CODE_SRC})`;
 const CODE_TOKEN_RE = new RegExp(`^\\((${ANY_CODE_SRC})\\)$`);
 const NUMBER_TOKEN_RE = /^\d{1,3}$/;
 const PERIOD_TOKEN_RE = /^(\d{1,2})\s*[ºo°]\s*Per\.?$/i;
 const PERIOD_SPLIT_RE = /^(\d{1,2})\s*[ºo°]$/;
 const OPTATIVA_TOKEN_RE = /^Optativa$/i;
 const HOURS_TOKEN_RE = /^\d{1,4}$/;
-const LINE_ROW_RE = new RegExp(`^(\\d{1,3})\\s+\\((${ANY_CODE_SRC})\\)\\s+(.+?)\\s+(\\d{1,2})\\s*[ºo°]\\s*Per\\.?\\s+(\\d{1,4})\\s*(.*)$`, 'i');
-const LINE_OPTATIVA_RE = new RegExp(`^(\\d{1,3})\\s+\\((${ANY_CODE_SRC})\\)\\s+(.+?)\\s+Optativa\\s+(\\d{1,4})\\s*(.*)$`, 'i');
+const LINE_ROW_RE = new RegExp(`^(\\d{1,3})\\s+\\((${LINE_ANY_CODE_SRC})\\)\\s+(.+?)\\s+(\\d{1,2})\\s*[ºo°]\\s*Per\\.?\\s+(\\d{1,4})\\s*(.*)$`, 'i');
+const LINE_OPTATIVA_RE = new RegExp(`^(\\d{1,3})\\s+\\((${LINE_ANY_CODE_SRC})\\)\\s+(.+?)\\s+Optativa\\s+(\\d{1,4})\\s*(.*)$`, 'i');
 const TABLE_HEADER_TOKENS = new Set(['nº', 'no', 'código', 'codigo', 'disciplina', 'período', 'periodo', 'c.h.', 'pré-', 'pre-', 'requisitos']);
 const PAGE_NOISE_RE = /^(centr|universit|ário|ario|itop|unitop|página|pagina|usuário|usuario|data\/hora)/i;
 
@@ -110,7 +128,10 @@ function rowsFromLines(lines: string[]): RawRow[] {
     const m = line.match(LINE_ROW_RE);
     if (m) {
       rows.push({
-        sortOrder: Number(m[1]), code: m[2].toUpperCase(), name: m[3].trim(),
+        // Sem espaços: a leitura por posição pode entregar o código com
+        // um espaço após o separador ("G.C- 03"), artefato da quebra da
+        // célula — a forma da fonte é "G.C-03" (LINE_CODE_SRC).
+        sortOrder: Number(m[1]), code: m[2].toUpperCase().replace(/\s+/g, ''), name: m[3].trim(),
         period: Number(m[4]), hours: Number(m[5]), prerequisiteRaw: m[6].trim(),
       });
       continue;
@@ -118,7 +139,7 @@ function rowsFromLines(lines: string[]): RawRow[] {
     const o = line.match(LINE_OPTATIVA_RE);
     if (o) {
       rows.push({
-        sortOrder: Number(o[1]), code: o[2].toUpperCase(), name: o[3].trim(),
+        sortOrder: Number(o[1]), code: o[2].toUpperCase().replace(/\s+/g, ''), name: o[3].trim(),
         period: 0, hours: Number(o[4]), prerequisiteRaw: o[5].trim(), optativa: true,
       });
     }

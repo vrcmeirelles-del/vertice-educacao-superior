@@ -660,3 +660,97 @@ describe('matriz de Enfermagem do e-ORBIT — código puramente numérico', () =
     expect(grid!.components[1].prerequisites).toEqual([{ rawText: '(06)', kind: 'pre' }]);
   });
 });
+
+describe('matriz de Gestão Comercial EAD desativado do e-ORBIT — código com ponto e hífen', () => {
+  // A fonte cadastra os códigos desta grade com ponto E hífen entre os
+  // grupos: (G.C-03), (G.C-02), (G.C-01)… Com o padrão antigo (só
+  // letras+dígitos) NENHUMA linha casava e a importação era recusada por
+  // inteiro: "Nenhuma matriz do e-ORBIT reconhecida no PDF" (produção,
+  // 21/12/2026). Na leitura por posição, a célula estreita do código
+  // quebra no meio — "(G.C-" numa sub-linha, "03)" na seguinte — e a
+  // montagem da faixa entrega a linha com um espaço dentro do código:
+  // "(G.C- 03)". As linhas abaixo são exatamente as que a leitura por
+  // posição do PDF real entrega (13 componentes, 1.640h).
+  const GC_LINES = [
+    'GRADE CURRICULAR VERSÃO 01 DO CURSO DE TECNOLOGIA EM GESTÃO COMERCIAL - EAD - DESATIVADO',
+    'Nº Código Disciplina Período C.H. Pré-requisitos',
+    '01 (G.C- 03) CONTABILIDADE GERAL 1º Per. 140',
+    '02 (G.C- 02) EMPREENDEDORISMO 1º Per. 140',
+    '03 (G.C- 01) TEORIA GERAL DA ADMINISTRAÇÃO 1º Per. 120',
+    '04 (G.C- 05) ECONOMIA 2º Per. 120',
+    '05 (G.C- 04) GESTÃO POR COMPETÊNCIA 2º Per. 140',
+    '06 (G.C- 06) MATEMÁTICA FINANCEIRA 2º Per. 140',
+    '07 (G.C- 08) GESTÃO DE EQUIPES 3º Per. 140',
+    '08 (G.C- 07) NEGOCIAÇÃO 3º Per. 120',
+    '09 (G.C- 09) RELACIONAMENTO 3º Per. 140',
+    '10 (G.C- 10) COMPORTAMENTO DO CONSUMIDOR 4º Per. 120',
+    '11 (G.C- 12) CRESCIMENTO E EXPANSÃO 4º Per. 140',
+    '12 (G.C- 11) MARKETING 4º Per. 140',
+    '13 (G.C- 00) LIBRAS Optativa 40',
+  ].join('\n');
+
+  it('lê os 13 componentes e soma 1.640h; o espaço da quebra da célula sai do código', () => {
+    const grid = parseEorbitMatrixText(GC_LINES);
+    expect(grid).not.toBeNull();
+    expect(grid!.components).toHaveLength(13);
+    expect(matrixHoursSum(grid!.components)).toBe(1640);
+    expect(grid!.components.map(c => c.code)).toEqual([
+      'G.C-03', 'G.C-02', 'G.C-01', 'G.C-05', 'G.C-04', 'G.C-06', 'G.C-08',
+      'G.C-07', 'G.C-09', 'G.C-10', 'G.C-12', 'G.C-11', 'G.C-00',
+    ]);
+    expect(grid!.components[0]).toMatchObject({ code: 'G.C-03', name: 'CONTABILIDADE GERAL', period: 1, hoursTotal: 140 });
+    expect(grid!.components[12]).toMatchObject({ code: 'G.C-00', name: 'LIBRAS', kind: 'optativa', hoursTotal: 40 });
+  });
+
+  it('aceita o código com ponto e hífen também sem o espaço da quebra', () => {
+    const text = [
+      'GRADE CURRICULAR VERSÃO 01 DO CURSO DE TECNOLOGIA EM GESTÃO COMERCIAL - EAD - DESATIVADO',
+      'Nº Código Disciplina Período C.H. Pré-requisitos',
+      '01 (G.C-03) CONTABILIDADE GERAL 1º Per. 140',
+    ].join('\n');
+    const grid = parseEorbitMatrixText(text);
+    expect(grid).not.toBeNull();
+    expect(grid!.components).toEqual([
+      expect.objectContaining({ code: 'G.C-03', name: 'CONTABILIDADE GERAL', hoursTotal: 140 }),
+    ]);
+  });
+
+  it('código só com hífen (F-50, Fisioterapia) entra na forma de linha', () => {
+    const text = [
+      'GRADE CURRICULAR VERSÃO 02 DO CURSO DE FISIOTERAPIA',
+      'Nº Código Disciplina Período C.H. Pré-requisitos',
+      '01 (F-50) ESTÁGIO SUPERVISIONADO I 9º Per. 200',
+    ].join('\n');
+    const grid = parseEorbitMatrixText(text);
+    expect(grid).not.toBeNull();
+    expect(grid!.components[0]).toMatchObject({ code: 'F-50', name: 'ESTÁGIO SUPERVISIONADO I', period: 9, hoursTotal: 200 });
+  });
+
+  it('código com ponto entre todos os grupos e ponto final (LD.GE.164.) entra no fluxo de fragmentos', () => {
+    // Pedagogia Semipresencial e os cursos LD.*: o código é
+    // "(LD.GE.164.)" — grupos separados por ponto, com ponto final.
+    const fragments = [
+      'GRADE CURRICULARVERS', 'ÃO 01 DO CURSO DE PEDAGOGIA',
+      'Nº', 'Código', 'Disciplina', 'Período', 'C.H.', 'Pré-', 'requisitos',
+      '01', '(LD.GE.164.)', 'LIBRAS', 'Optativa', '100',
+      '02', '(LD.GN.004)', 'METODOLOGIA CIENTÍFICA', '1º Per.', '100',
+    ].join('\n');
+    const grid = parseEorbitMatrixText(fragments);
+    expect(grid).not.toBeNull();
+    expect(grid!.components).toHaveLength(2);
+    expect(grid!.components[0]).toMatchObject({ code: 'LD.GE.164.', name: 'LIBRAS', kind: 'optativa', hoursTotal: 100 });
+    expect(grid!.components[1]).toMatchObject({ code: 'LD.GN.004', name: 'METODOLOGIA CIENTÍFICA', period: 1, hoursTotal: 100 });
+  });
+
+  it('guarda: sigla com ponto e sem dígito (E.A.D) continua fora — não vira código', () => {
+    const text = [
+      'GRADE CURRICULAR VERSÃO 01 DO CURSO DE TECNOLOGIA EM GESTÃO COMERCIAL - EAD - DESATIVADO',
+      'Nº Código Disciplina Período C.H. Pré-requisitos',
+      '01 (G.C-03) CONTABILIDADE GERAL (E.A.D) 1º Per. 140',
+    ].join('\n');
+    const grid = parseEorbitMatrixText(text);
+    expect(grid).not.toBeNull();
+    expect(grid!.components).toHaveLength(1);
+    expect(grid!.components[0]).toMatchObject({ code: 'G.C-03', name: 'CONTABILIDADE GERAL (E.A.D)' });
+  });
+});
