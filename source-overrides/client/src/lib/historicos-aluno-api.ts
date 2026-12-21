@@ -97,6 +97,54 @@ export async function getCourseTranscriptSummary(institutionId: string, courseId
   try { return await call<CourseTranscriptSummary>(institutionId, 'course_summary', { courseId }); }
   catch { return null; }
 }
+/** Ensalamento — demanda e dimensionamento (Etapa 1): ação
+ * 'course_demand' da mesma RPC (migração 20261221100000). Por matriz
+ * PUBLICADA do curso com históricos importados: alunos da matriz e,
+ * por componente, quantos já aprovaram (disciplina casada em situação
+ * AD/AF/AC/EQ), quantos reprovaram sem aprovar (RF/RN casado e nenhuma
+ * aprovação), quantos não cursaram, a demanda (alunos − aprovaram) e
+ * as turmas necessárias ao tamanho ideal. Atividades Complementares
+ * não formam turma: vêm à parte em `complementary`, fora dos totais de
+ * turmas. É demanda POTENCIAL derivada dos históricos — não é a
+ * oferta oficial do semestre. */
+export interface CourseDemandComponent {
+  componentId: string; code: string; name: string; period: number; kind: string;
+  hoursTotal: number; approved: number; failed: number; notTaken: number;
+  demand: number; classesNeeded: number;
+}
+export interface CourseDemandComplementary {
+  componentId: string; code: string; name: string; period: number;
+  hoursTotal: number; approved: number;
+}
+export interface CourseDemandMatrixTotals {
+  approved: number; failed: number; notTaken: number;
+  demand: number; classesNeeded: number;
+}
+export interface CourseDemandMatrix {
+  matrixId: string; matrixLabel: string; matrixVersion: number; students: number;
+  components: CourseDemandComponent[];
+  complementary: CourseDemandComplementary[];
+  totals: CourseDemandMatrixTotals;
+}
+export interface CourseDemand {
+  courseId: string; courseName: string;
+  /** Tamanho ideal aplicado PELO SERVIDOR nesta leitura (o do payload
+   * ou o padrão documentado de 35). A tela recalcula as turmas com o
+   * parâmetro exibido, pela mesma fórmula (lib ensalamento-demanda). */
+  idealClassSize: number;
+  matrices: CourseDemandMatrix[];
+  totals: { students: number; demand: number; classesNeeded: number };
+}
+/** null quando a leitura falha — em especial enquanto a migração
+ * 20261221100000 não é aplicada e o servidor recusa a ação nova: a aba
+ * Ensalamento mostra indisponibilidade, sem quebrar o módulo. */
+export async function getCourseDemand(institutionId: string, courseId: string, idealClassSize?: number):
+  Promise<CourseDemand | null> {
+  try {
+    return await call<CourseDemand>(institutionId, 'course_demand',
+      idealClassSize === undefined ? { courseId } : { courseId, idealClassSize });
+  } catch { return null; }
+}
 export const decidePendency = (institutionId: string, entryId: string, componentId: string | null, justification: string) =>
   call<{ ok: boolean }>(institutionId, 'decide_pendency', { entryId, componentId, justification });
 export const revertMatch = (institutionId: string, entryId: string, justification: string) =>
