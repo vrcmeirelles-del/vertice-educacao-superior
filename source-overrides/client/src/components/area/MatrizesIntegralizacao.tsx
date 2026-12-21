@@ -24,6 +24,7 @@ import {
 } from '@/lib/matrizes-integralizacao-api';
 import EquivalenciasMatrizes from '@/components/area/EquivalenciasMatrizes';
 import HistoricosAluno from '@/components/area/HistoricosAluno';
+import EnsalamentoDemanda from '@/components/area/EnsalamentoDemanda';
 
 type Course = { id: string; name: string; code?: string | null };
 
@@ -162,7 +163,7 @@ export default function MatrizesIntegralizacao({
   const [imported, setImported] = useState<ImportState | null>(null);
   const [importError, setImportError] = useState('');
   const [detail, setDetail] = useState<MatrixDetail | null>(null);
-  const [areaInterna, setAreaInterna] = useState<'matrizes' | 'equivalencias' | 'historicos'>('matrizes');
+  const [areaInterna, setAreaInterna] = useState<'matrizes' | 'equivalencias' | 'historicos' | 'ensalamento'>('matrizes');
   const [confirming, setConfirming] = useState<ConfirmState | null>(null);
   const [editing, setEditing] = useState<{ matrix: MatrixSummary; opener: HTMLElement } | null>(null);
 
@@ -295,6 +296,8 @@ export default function MatrizesIntegralizacao({
           onClick={() => setAreaInterna('equivalencias')}>Equivalências</button>
         <button type="button" aria-pressed={areaInterna === 'historicos'}
           onClick={() => setAreaInterna('historicos')}>Históricos e trajetória</button>
+        <button type="button" aria-pressed={areaInterna === 'ensalamento'}
+          onClick={() => setAreaInterna('ensalamento')}>Ensalamento</button>
       </nav>
 
       {areaInterna === 'historicos' ? (
@@ -303,6 +306,8 @@ export default function MatrizesIntegralizacao({
         ) : (
           <HistoricosAluno institutionId={institutionId} matrices={matrices ?? []} canWrite={canWrite} courses={courses} />
         )
+      ) : areaInterna === 'ensalamento' ? (
+        <EnsalamentoDemanda institutionId={institutionId} courses={courses} />
       ) : areaInterna === 'equivalencias' ? (
         matrices === null && !loadError ? (
           <p role="status">Carregando matrizes…</p>
