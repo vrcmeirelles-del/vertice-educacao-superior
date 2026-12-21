@@ -21,13 +21,22 @@ const MATCH_RULE_LABEL: Record<string, string> = {
   name_cross_code: 'Nome + CH + período', divergente: 'Divergente',
 };
 import {
-  filterTranscripts, paginateTranscripts, summarizeTranscripts,
-  type SituationFilter,
+  coursesWithoutTranscripts, filterTranscripts, paginateTranscripts, summarizeTranscripts,
+  type EmptyCourseMatrixState, type SituationFilter,
 } from '@/lib/historicos-lista';
 
+const EMPTY_COURSE_MATRIX_LABEL: Record<EmptyCourseMatrixState, string> = {
+  publicada: 'Matriz publicada',
+  rascunho: 'Matriz em rascunho',
+  arquivada: 'Só matriz arquivada',
+  sem_matriz: 'Sem matriz',
+};
+
 /** Históricos em PDF e trajetória do aluno (aba do módulo Matrizes 360°). */
-export default function HistoricosAluno({ institutionId, matrices, canWrite }: {
+export default function HistoricosAluno({ institutionId, matrices, canWrite, courses = [] }: {
   institutionId: string; matrices: MatrixSummary[]; canWrite: boolean;
+  /** Cadastro de cursos da instituição (para o recorte "sem alunos"). */
+  courses?: { id: string; name: string }[];
 }) {
   const published = useMemo(() => matrices.filter(m => m.status === 'published'), [matrices]);
   const [list, setList] = useState<TranscriptSummary[] | null>(null);
@@ -46,6 +55,7 @@ export default function HistoricosAluno({ institutionId, matrices, canWrite }: {
   const [courseFilter, setCourseFilter] = useState('');
   const [matrixFilter, setMatrixFilter] = useState('');
   const [onlyPending, setOnlyPending] = useState(false);
+  const [onlyEmptyCourses, setOnlyEmptyCourses] = useState(false);
   const [situation, setSituation] = useState<SituationFilter>('todas');
   const [page, setPage] = useState(1);
   const [rematch, setRematch] = useState<RematchPreview | null>(null);
@@ -62,6 +72,8 @@ export default function HistoricosAluno({ institutionId, matrices, canWrite }: {
     finally { setBusy(false); }
   }
   const summary = useMemo(() => (list ? summarizeTranscripts(list) : null), [list]);
+  const emptyCourses = useMemo(() => (list ? coursesWithoutTranscripts(courses, matrices, list) : []),
+    [list, courses, matrices]);
   const courseOptions = useMemo(() => (summary ? summary.byCourse : []), [summary]);
   const matrixOptions = useMemo(() => (summary
     ? summary.byMatrix.filter(m => !courseFilter || m.courseId === courseFilter) : []), [summary, courseFilter]);
@@ -273,15 +285,45 @@ export default function HistoricosAluno({ institutionId, matrices, canWrite }: {
                   onClick={() => applyFilter(() => setOnlyPending(true))}>Com pendências</button>
               </div>
             </div>
+            {courses.length > 0 && (
+              <div className="m-field">Alunos em 2026/2
+                <div className="m-chips" role="group" aria-label="Filtrar por alunos em 2026/2">
+                  <button type="button" className="m-chip" aria-pressed={!onlyEmptyCourses}
+                    onClick={() => applyFilter(() => setOnlyEmptyCourses(false))}>Com alunos</button>
+                  <button type="button" className="m-chip" aria-pressed={onlyEmptyCourses}
+                    onClick={() => applyFilter(() => setOnlyEmptyCourses(true))}>Sem alunos em 2026/2</button>
+                </div>
+              </div>
+            )}
           </div>
-          {filtered.length === 0
-            ? <p role="status" className="m-empty">Nenhum histórico neste recorte. Ajuste a busca/filtros.</p>
-            : <p className="m-soft" role="status">
-                Mostrando {pageData.from}–{pageData.to} de {pageData.total} histórico(s) neste recorte · {summary.total} no total.
-              </p>}
+          {onlyEmptyCourses
+            ? <p className="m-soft" role="status">
+                {emptyCourses.length} curso(s) sem alunos em 2026/2 — nenhum histórico importado no semestre.
+              </p>
+            : filtered.length === 0
+              ? <p role="status" className="m-empty">Nenhum histórico neste recorte. Ajuste a busca/filtros.</p>
+              : <p className="m-soft" role="status">
+                  Mostrando {pageData.from}–{pageData.to} de {pageData.total} histórico(s) neste recorte · {summary.total} no total.
+                </p>}
+          {onlyEmptyCourses && (
+            <>
+              <h4>Cursos sem alunos em 2026/2 ({emptyCourses.length})</h4>
+              <p className="m-soft">Cursos do cadastro da instituição sem nenhum histórico importado em 2026/2.
+                Matriz publicada com zero históricos indica o provável curso sem alunos no semestre;
+                “sem matriz” ou só com rascunho indica curso ainda não trabalhado nesta esteira.</p>
+              {emptyCourses.length === 0
+                ? <p className="m-empty">Todos os cursos da instituição têm históricos importados.</p>
+                : <div className="m-scroll"><table aria-label="Cursos sem alunos em 2026/2">
+                    <thead><tr><th>Curso</th><th>Matriz</th><th>Históricos</th></tr></thead>
+                    <tbody>{emptyCourses.map(c => (
+                      <tr key={c.courseId}><td>{c.courseName}</td>
+                        <td>{EMPTY_COURSE_MATRIX_LABEL[c.matrixState]}</td><td>0</td></tr>))}
+                    </tbody></table></div>}
+            </>
+          )}
         </>
       )}
-      {pageData.items.map(t => (
+      {!onlyEmptyCourses && pageData.items.map(t => (
         <article key={t.id} className="m-card">
           <div className="m-card-main">
             <div className="m-card-title">{t.studentName} <span className="m-soft">· {t.enrollment}</span></div>
@@ -302,7 +344,7 @@ export default function HistoricosAluno({ institutionId, matrices, canWrite }: {
           </div>
         </article>
       ))}
-      {summary && pageData.pageCount > 1 && (
+      {summary && !onlyEmptyCourses && pageData.pageCount > 1 && (
         <nav className="m-actions" aria-label="Paginação dos históricos" style={{ marginTop: 12, marginLeft: 0, alignItems: 'center' }}>
           <button type="button" className="m-btn" disabled={pageData.page <= 1}
             onClick={() => setPage(pageData.page - 1)}>Anterior</button>

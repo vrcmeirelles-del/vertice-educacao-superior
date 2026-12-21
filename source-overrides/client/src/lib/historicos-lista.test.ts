@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  EMPTY_TRANSCRIPT_FILTERS, filterTranscripts, paginateTranscripts, summarizeTranscripts,
+  coursesWithoutTranscripts, EMPTY_TRANSCRIPT_FILTERS, filterTranscripts, paginateTranscripts, summarizeTranscripts,
   TRANSCRIPT_PAGE_SIZE, type TranscriptListItem,
 } from '@/lib/historicos-lista';
 
@@ -103,5 +103,50 @@ describe('paginação da lista de históricos', () => {
     const page = paginateTranscripts(list, 1);
     expect(page.items).toHaveLength(25);
     expect(page.pageCount).toBe(120);
+  });
+});
+
+describe('cursos sem alunos (zero históricos importados)', () => {
+  const courses = [
+    { id: 'c1', name: 'Direito' },
+    { id: 'c2', name: 'Serviço Social' },
+    { id: 'c3', name: 'Psicologia' },
+    { id: 'c4', name: 'Arquitetura e Urbanismo' },
+    { id: 'c5', name: 'Medicina' },
+  ];
+  const matrices = [
+    { courseId: 'c2', status: 'published' },
+    { courseId: 'c3', status: 'draft' },
+    { courseId: 'c4', status: 'archived' },
+    { courseId: 'c5', status: 'draft' },
+    { courseId: 'c5', status: 'published' },
+  ];
+  const list = [item({ courseId: 'c1' })];
+
+  it('lista só os cursos sem nenhum histórico, com o estado da matriz de cada um', () => {
+    const empty = coursesWithoutTranscripts(courses, matrices, list);
+    expect(empty.map(c => [c.courseName, c.matrixState])).toEqual([
+      ['Arquitetura e Urbanismo', 'arquivada'],
+      ['Medicina', 'publicada'],
+      ['Psicologia', 'rascunho'],
+      ['Serviço Social', 'publicada'],
+    ]);
+  });
+
+  it('curso sem nenhuma matriz entra como sem_matriz; publicada vence rascunho', () => {
+    const empty = coursesWithoutTranscripts(
+      [...courses, { id: 'c6', name: 'Teologia' }], matrices, list);
+    expect(empty.find(c => c.courseId === 'c6')).toMatchObject({ matrixState: 'sem_matriz', matrixCount: 0 });
+    expect(empty.find(c => c.courseId === 'c5')).toMatchObject({ matrixState: 'publicada', matrixCount: 2 });
+  });
+
+  it('sem históricos importados, todos os cursos do cadastro aparecem', () => {
+    expect(coursesWithoutTranscripts(courses, matrices, [])).toHaveLength(5);
+  });
+
+  it('cadastro vazio ou ids duplicados não quebram nem repetem curso', () => {
+    expect(coursesWithoutTranscripts([], matrices, list)).toEqual([]);
+    const dup = coursesWithoutTranscripts([courses[1], courses[1]], matrices, list);
+    expect(dup).toHaveLength(1);
   });
 });
