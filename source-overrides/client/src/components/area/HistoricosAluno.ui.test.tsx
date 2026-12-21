@@ -240,3 +240,49 @@ describe('Históricos — recasamento de pendências (PR A + PR B)', () => {
     expect(api.list.mock.calls.length).toBeGreaterThan(callsBefore);
   });
 });
+
+describe('Históricos — cursos sem alunos em 2026/2', () => {
+  // Cadastro da instituição: Direito (c1) e Administração (c2) têm
+  // históricos na massa ALL; Serviço Social (c3) não tem matriz nem
+  // histórico; Psicologia (c4) tem só uma matriz em rascunho.
+  const COURSES = [
+    { id: 'c1', name: 'Direito' },
+    { id: 'c2', name: 'Administração' },
+    { id: 'c3', name: 'Serviço Social' },
+    { id: 'c4', name: 'Psicologia' },
+  ];
+  const MATRICES = [
+    MATRIX_M1,
+    { id: 'm9', courseId: 'c4', courseName: 'Psicologia', label: 'Grade 01', shift: 'Noturno',
+      modality: 'Presencial', validFromSemester: '2026/1', validToSemester: null,
+      status: 'draft', version: 1 } as never,
+  ];
+  async function renderWithCourses() {
+    await act(async () => root.render(
+      <HistoricosAluno institutionId="i1" matrices={MATRICES} canWrite={false} courses={COURSES} />));
+  }
+  const emptyTable = () => host.querySelector('table[aria-label="Cursos sem alunos em 2026/2"]');
+
+  it('o chip lista os cursos sem históricos, com o estado da matriz, e esconde os cartões', async () => {
+    await renderWithCourses();
+    expect(cards()).toHaveLength(25);
+    await act(async () => button('Sem alunos em 2026/2').click());
+    expect(cards()).toHaveLength(0);
+    expect(host.textContent).toContain('2 curso(s) sem alunos em 2026/2');
+    const rows = emptyTable()!.querySelectorAll('tbody tr');
+    expect(rows).toHaveLength(2);
+    expect(rows[0].textContent).toContain('Psicologia');
+    expect(rows[0].textContent).toContain('Matriz em rascunho');
+    expect(rows[1].textContent).toContain('Serviço Social');
+    expect(rows[1].textContent).toContain('Sem matriz');
+    // Voltar ao recorte normal restaura os cartões paginados.
+    await act(async () => button('Com alunos').click());
+    expect(emptyTable()).toBeNull();
+    expect(cards()).toHaveLength(25);
+  });
+
+  it('sem o cadastro de cursos (chamadas antigas), o chip não aparece', async () => {
+    await render();
+    expect([...host.querySelectorAll('button')].some(b => b.textContent === 'Sem alunos em 2026/2')).toBe(false);
+  });
+});

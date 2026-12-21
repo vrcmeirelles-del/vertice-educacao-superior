@@ -301,7 +301,7 @@ export default function MatrizesIntegralizacao({
         matrices === null && !loadError ? (
           <p role="status">Carregando matrizes…</p>
         ) : (
-          <HistoricosAluno institutionId={institutionId} matrices={matrices ?? []} canWrite={canWrite} />
+          <HistoricosAluno institutionId={institutionId} matrices={matrices ?? []} canWrite={canWrite} courses={courses} />
         )
       ) : areaInterna === 'equivalencias' ? (
         matrices === null && !loadError ? (

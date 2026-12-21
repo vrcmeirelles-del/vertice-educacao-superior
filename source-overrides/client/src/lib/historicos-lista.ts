@@ -75,6 +75,58 @@ export function summarizeTranscripts(list: readonly TranscriptListItem[]): Trans
   };
 }
 
+/** Curso do cadastro da instituição (o que o Workspace já carrega). */
+export interface InstitutionCourseRef {
+  id: string; name: string;
+}
+/** Referência mínima de matriz para dizer o estado da grade de um curso. */
+export interface MatrixStateRef {
+  courseId: string; status: string;
+}
+/** Estado da matriz de um curso sem históricos, do mais pronto ao menos:
+ * publicada vence rascunho, que vence arquivada; sem nenhuma, 'sem_matriz'. */
+export type EmptyCourseMatrixState = 'publicada' | 'rascunho' | 'arquivada' | 'sem_matriz';
+export interface CourseWithoutTranscripts {
+  courseId: string; courseName: string;
+  matrixState: EmptyCourseMatrixState; matrixCount: number;
+}
+
+/** Cursos da instituição com ZERO históricos importados — o recorte
+ * "sem alunos em 2026/2" do painel. A fonte é o cruzamento do cadastro
+ * de cursos (que inclui os cursos ainda sem matriz e sem histórico)
+ * com os resumos importados e as matrizes da instituição: curso com
+ * matriz publicada e nenhum histórico é o provável curso vazio no
+ * semestre; curso sem matriz (ou só com rascunho) é curso ainda não
+ * trabalhado na esteira. Ordenado pelo nome (pt-BR), ids duplicados
+ * do cadastro contam uma vez só. */
+export function coursesWithoutTranscripts(
+  courses: readonly InstitutionCourseRef[],
+  matrices: readonly MatrixStateRef[],
+  list: readonly TranscriptListItem[],
+): CourseWithoutTranscripts[] {
+  const withTranscripts = new Set(list.map(t => t.courseId));
+  const matricesByCourse = new Map<string, MatrixStateRef[]>();
+  for (const m of matrices) {
+    const arr = matricesByCourse.get(m.courseId) ?? [];
+    arr.push(m);
+    matricesByCourse.set(m.courseId, arr);
+  }
+  const seen = new Set<string>();
+  const result: CourseWithoutTranscripts[] = [];
+  for (const c of courses) {
+    if (seen.has(c.id) || withTranscripts.has(c.id)) continue;
+    seen.add(c.id);
+    const own = matricesByCourse.get(c.id) ?? [];
+    const matrixState: EmptyCourseMatrixState = own.some(m => m.status === 'published')
+      ? 'publicada'
+      : own.some(m => m.status === 'draft')
+        ? 'rascunho'
+        : own.length > 0 ? 'arquivada' : 'sem_matriz';
+    result.push({ courseId: c.id, courseName: c.name, matrixState, matrixCount: own.length });
+  }
+  return result.sort((a, b) => a.courseName.localeCompare(b.courseName, 'pt-BR'));
+}
+
 /** Situação derivada do snapshot disponível no resumo (reprovações). */
 export type SituationFilter = 'todas' | 'com_reprovacoes' | 'sem_reprovacoes';
 
