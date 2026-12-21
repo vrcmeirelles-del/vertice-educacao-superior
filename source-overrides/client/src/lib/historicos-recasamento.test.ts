@@ -165,6 +165,78 @@ describe('planRematch — recasamento de pendências', () => {
     expect(d.componentId).toBeNull();
   });
 
+  it('PR C: nome FUNDIDO do histórico casa por name_cross_code (comparação sem espaços)', () => {
+    // O parser do hisd perde espaços na extração: "ANATOMIAHUMANA",
+    // "FONOAUDIOLOGIAHOSPITALAR", "INTRODUÇÃO ÀANÁLISE…". A matriz tem
+    // o nome limpo. Sem a tolerância, nenhum desses casava.
+    const matrix = [
+      comp('f07', 'F07', 'Anatomia Humana', 1, 102),
+      comp('fh', 'FONO31', 'Fonoaudiologia Hospitalar', 6, 68),
+      comp('ia', 'FONO02', 'Introdução à Análise do Discurso', 2, 34),
+    ];
+    const [a] = planRematch([entry('FONO01', 'ANATOMIAHUMANA', 1, 102)], matrix);
+    expect(a.rule).toBe('name_cross_code');
+    expect(a.componentId).toBe('f07');
+    const [b] = planRematch([entry('FONO99', 'FONOAUDIOLOGIAHOSPITALAR', 6, 68)], matrix);
+    expect(b.rule).toBe('name_cross_code');
+    expect(b.componentId).toBe('fh');
+    const [c] = planRematch([entry('FONO98', 'INTRODUÇÃOÀANÁLISE DO DISCURSO', 2, 34)], matrix);
+    expect(c.rule).toBe('name_cross_code');
+    expect(c.componentId).toBe('ia');
+  });
+
+  it('PR C: nome fundido desambigua código duplicado por code_name', () => {
+    // E12 duplicado no mesmo período (2º): o período não desambigua;
+    // o nome fundido do histórico aponta a Bioquímica Aplicada.
+    const [d] = planRematch([entry('E12', 'BIOQUIMICAAPLICADA', 2, 68)], FARM);
+    expect(d.rule).toBe('code_name');
+    expect(d.componentId).toBe('e12b');
+    const [d2] = planRematch([entry('E12', 'Bioquímica', 2, 34)], FARM);
+    expect(d2.rule).toBe('code_name');
+    expect(d2.componentId).toBe('e12a');
+    // Período fora dos candidatos + nome fundido: também code_name.
+    const [d3] = planRematch([entry('E12', 'BIOQUIMICA APLICADA', 9, 68)], FARM);
+    expect(d3.rule).toBe('code_name');
+    expect(d3.componentId).toBe('e12b');
+  });
+
+  it('PR C: colisão de dois componentes na forma sem espaços segue pendência (name_cross_code)', () => {
+    // "Bio Física" e "Biofísica" são componentes distintos que colidem
+    // ao remover os espaços: a unicidade é avaliada na forma sem
+    // espaços, logo nenhum casamento é criado.
+    const matrix = [
+      comp('bf1', 'BF1', 'Bio Física', 2, 60),
+      comp('bf2', 'BF2', 'Biofísica', 2, 60),
+    ];
+    const [d] = planRematch([entry('XX9', 'BIOFISICA', 2, 60)], matrix);
+    expect(d.rule).toBe('divergente');
+    expect(d.componentId).toBeNull();
+    const [d2] = planRematch([entry('XX9', 'Bio Física', 2, 60)], matrix);
+    expect(d2.rule).toBe('divergente');
+    expect(d2.componentId).toBeNull();
+  });
+
+  it('PR C: colisão na forma sem espaços também bloqueia o code_name', () => {
+    const matrix = [
+      comp('dp1', 'DUP1', 'Bio Física', 1, 60),
+      comp('dp2', 'DUP1', 'Biofísica', 3, 60),
+    ];
+    // Período 9 não desambigua; o nome (mesmo limpo) colide nos dois.
+    const [d] = planRematch([entry('DUP1', 'Biofísica', 9, 60)], matrix);
+    expect(d.rule).toBe('divergente');
+    expect(d.componentId).toBeNull();
+  });
+
+  it('PR C: nome fundido com CH ou período divergentes segue pendência', () => {
+    const matrix = [comp('f07', 'F07', 'Anatomia Humana', 1, 102)];
+    const [ch] = planRematch([entry('FONO01', 'ANATOMIAHUMANA', 1, 68)], matrix);
+    expect(ch.rule).toBe('divergente');
+    expect(ch.componentId).toBeNull();
+    const [per] = planRematch([entry('FONO01', 'ANATOMIAHUMANA', 2, 102)], matrix);
+    expect(per.rule).toBe('divergente');
+    expect(per.componentId).toBeNull();
+  });
+
   it('regressão: matchEntries da importação não muda de comportamento', () => {
     const components: MatrixComponentInput[] = [
       { code: 'FONO17', name: 'Fonoaudiologia no 1º Ciclo de Vida', period: 3, kind: 'obrigatoria', hoursTotal: 68, repeatable: false, sortOrder: 1, prerequisites: [] },

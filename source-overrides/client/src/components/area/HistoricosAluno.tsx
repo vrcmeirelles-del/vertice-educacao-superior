@@ -191,9 +191,11 @@ export default function HistoricosAluno({ institutionId, matrices, canWrite }: {
               <h4>Recasamento de pendências — {rematch.courseName} · {rematch.matrixLabel} v{rematch.matrixVersion}</h4>
               <p className="m-soft">Prévia calculada no servidor, sem gravar nada. O recasamento reprocessa apenas as
                 disciplinas hoje em pendência desta matriz, nesta ordem: código exato único; código duplicado
-                desambiguado pelo período cursado; código duplicado desambiguado por nome exato + mesma CH;
-                código ausente na matriz com nome exato, mesma CH e mesmo período (codificação de outra
+                desambiguado pelo período cursado; código duplicado desambiguado por nome + mesma CH;
+                código ausente na matriz com nome, mesma CH e mesmo período (codificação de outra
                 geração — nas amostras dessa regra, o código do histórico e o do componente são diferentes).
+                Nas regras de nome, a comparação ignora os espaços, porque o histórico pode trazer o nome
+                com as palavras fundidas.
                 O que continuar ambíguo segue como pendência de validação humana. Cada casamento aplicado fica
                 registrado na auditoria do histórico e pode ser revertido na trajetória do aluno.</p>
               <div className="m-summary">

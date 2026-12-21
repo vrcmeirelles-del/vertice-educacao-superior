@@ -1199,16 +1199,30 @@ export interface RematchDecision {
   componentId: string | null; componentCode: string | null; evidence: string;
 }
 /**
+ * Chave de comparação de nome das regras de nome do recasamento
+ * (code_name e name_cross_code): a normalização usual com TODOS os
+ * espaços removidos. O parser do hisd funde palavras do nome gravado
+ * ("ANATOMIAHUMANA") e a matriz tem o nome limpo — comparar sem
+ * espaços casa os dois lados sem afrouxar nenhuma outra exigência
+ * (PR C, migração 20261220236000). A unicidade é avaliada sobre esta
+ * forma: dois componentes que só diferem por espaços colidem e a
+ * disciplina segue em pendência.
+ */
+const rematchNameKey = (name: string): string => normalizeName(name).replace(/ /g, '');
+
+/**
  * Espelho puro das regras do recasamento no servidor (ações
- * rematch_preview/rematch_apply da RPC, migrações 20261220230000 e
- * 20261220233000): dado o conjunto de disciplinas EM PENDÊNCIA e os
- * componentes da matriz publicada (com id), decide o que o servidor
- * casaria, nesta ordem: código exato único → código duplicado
- * desambiguado pelo período cursado → código duplicado desambiguado
- * por nome exato + mesma CH → código AUSENTE na matriz com nome exato
- * + mesma CH + mesmo período (name_cross_code, codificação de outra
- * geração). O servidor é a autoridade; esta função é a especificação
- * executável usada pelos testes e por quem lê o código.
+ * rematch_preview/rematch_apply da RPC, migrações 20261220230000,
+ * 20261220233000 e 20261220236000): dado o conjunto de disciplinas EM
+ * PENDÊNCIA e os componentes da matriz publicada (com id), decide o
+ * que o servidor casaria, nesta ordem: código exato único → código
+ * duplicado desambiguado pelo período cursado → código duplicado
+ * desambiguado por nome + mesma CH → código AUSENTE na matriz com
+ * nome + mesma CH + mesmo período (name_cross_code, codificação de
+ * outra geração). Nas duas regras de nome, a comparação é tolerante
+ * a espaços (ver rematchNameKey). O servidor é a autoridade; esta
+ * função é a especificação executável usada pelos testes e por quem
+ * lê o código.
  */
 export function planRematch(
   entries: readonly { code: string; name: string; hours: number; period: number }[],
@@ -1223,17 +1237,17 @@ export function planRematch(
       if (byPeriod.length === 1) return { entryIndex: i, rule: 'code_period', componentId: byPeriod[0].id,
         componentCode: byPeriod[0].code,
         evidence: `Recasamento: código duplicado na matriz; o período cursado (${e.period}º) aponta um único candidato.` };
-      const byName = byCode.filter(c => normalizeName(c.name) === normalizeName(e.name) && c.hoursTotal === e.hours);
+      const byName = byCode.filter(c => rematchNameKey(c.name) === rematchNameKey(e.name) && c.hoursTotal === e.hours);
       if (byName.length === 1) return { entryIndex: i, rule: 'code_name', componentId: byName[0].id,
         componentCode: byName[0].code,
-        evidence: 'Recasamento: código duplicado na matriz; nome exato e mesma CH apontam um único candidato.' };
+        evidence: 'Recasamento: código duplicado na matriz; nome (comparação sem espaços) e mesma CH apontam um único candidato.' };
     }
     if (byCode.length === 0) {
-      const byCross = components.filter(c => normalizeName(c.name) === normalizeName(e.name)
+      const byCross = components.filter(c => rematchNameKey(c.name) === rematchNameKey(e.name)
         && c.hoursTotal === e.hours && c.period === e.period);
       if (byCross.length === 1) return { entryIndex: i, rule: 'name_cross_code', componentId: byCross[0].id,
         componentCode: byCross[0].code,
-        evidence: `Recasamento: código do histórico não consta na matriz; nome exato, mesma CH e mesmo período cursado (${e.period}º) apontam um único candidato (codificação de outra geração).` };
+        evidence: `Recasamento: código do histórico não consta na matriz; nome (comparação sem espaços), mesma CH e mesmo período cursado (${e.period}º) apontam um único candidato (codificação de outra geração).` };
     }
     return { entryIndex: i, rule: 'divergente', componentId: null, componentCode: null,
       evidence: 'Recasamento não resolve: sem candidato único por código, período, nome+CH ou nome+CH+período.' };
