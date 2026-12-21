@@ -13,10 +13,12 @@ const REMATCH_RULE_LABEL: Record<RematchRule, string> = {
   codigo_exato: 'Código exato único',
   code_period: 'Código duplicado → período cursado',
   code_name: 'Código duplicado → nome + CH',
+  name_cross_code: 'Nome + CH + período (código de outra geração)',
 };
 const MATCH_RULE_LABEL: Record<string, string> = {
   codigo_exato: 'Código exato', nome_ch: 'Nome + CH',
-  code_period: 'Código + período', code_name: 'Código + nome/CH', divergente: 'Divergente',
+  code_period: 'Código + período', code_name: 'Código + nome/CH',
+  name_cross_code: 'Nome + CH + período', divergente: 'Divergente',
 };
 import {
   filterTranscripts, paginateTranscripts, summarizeTranscripts,
@@ -189,7 +191,9 @@ export default function HistoricosAluno({ institutionId, matrices, canWrite }: {
               <h4>Recasamento de pendências — {rematch.courseName} · {rematch.matrixLabel} v{rematch.matrixVersion}</h4>
               <p className="m-soft">Prévia calculada no servidor, sem gravar nada. O recasamento reprocessa apenas as
                 disciplinas hoje em pendência desta matriz, nesta ordem: código exato único; código duplicado
-                desambiguado pelo período cursado; código duplicado desambiguado por nome exato + mesma CH.
+                desambiguado pelo período cursado; código duplicado desambiguado por nome exato + mesma CH;
+                código ausente na matriz com nome exato, mesma CH e mesmo período (codificação de outra
+                geração — nas amostras dessa regra, o código do histórico e o do componente são diferentes).
                 O que continuar ambíguo segue como pendência de validação humana. Cada casamento aplicado fica
                 registrado na auditoria do histórico e pode ser revertido na trajetória do aluno.</p>
               <div className="m-summary">
@@ -222,7 +226,8 @@ export default function HistoricosAluno({ institutionId, matrices, canWrite }: {
                     setRematch(null); await reload();
                     return `Recasamento aplicado: ${r.matched} disciplina(s) casada(s) `
                       + `(${r.byRule.codigo_exato} por código exato, ${r.byRule.code_period} por período, `
-                      + `${r.byRule.code_name} por nome+CH), ${r.proposals} proposta(s) de enriquecimento da matriz, `
+                      + `${r.byRule.code_name} por nome+CH, ${r.byRule.name_cross_code} por nome+CH+período `
+                      + `com código de outra geração), ${r.proposals} proposta(s) de enriquecimento da matriz, `
                       + `${r.stillPending} pendência(s) restante(s) nesta matriz.`;
                   })}>Aplicar recasamento</button>
                 <button type="button" className="m-btn ghost" disabled={busy}

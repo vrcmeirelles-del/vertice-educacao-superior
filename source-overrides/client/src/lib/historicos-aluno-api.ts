@@ -93,12 +93,14 @@ export const revertMatch = (institutionId: string, entryId: string, justificatio
   call<{ ok: boolean }>(institutionId, 'revert_match', { entryId, justification });
 
 /** Recasamento de pendências por matriz (ações 'rematch_preview' e
- * 'rematch_apply' da mesma RPC, migração 20261220230000): reprocessa SÓ as
- * disciplinas em pendência dos históricos da matriz publicada, com as
- * regras codigo_exato → code_period → code_name. A prévia é dry-run
- * (nada é gravado); a aplicação grava auditoria por disciplina e pode ser
+ * 'rematch_apply' da mesma RPC, migrações 20261220230000 e
+ * 20261220233000): reprocessa SÓ as disciplinas em pendência dos
+ * históricos da matriz publicada, com as regras codigo_exato →
+ * code_period → code_name → name_cross_code (código ausente na matriz;
+ * nome exato + mesma CH + mesmo período). A prévia é dry-run (nada é
+ * gravado); a aplicação grava auditoria por disciplina e pode ser
  * desfeita disciplina a disciplina pelo revertMatch existente. */
-export type RematchRule = 'codigo_exato' | 'code_period' | 'code_name';
+export type RematchRule = 'codigo_exato' | 'code_period' | 'code_name' | 'name_cross_code';
 export interface RematchSample {
   enrollment: string; studentName: string;
   entryCode: string; entryName: string; entryPeriod: number; entryHours: number;
