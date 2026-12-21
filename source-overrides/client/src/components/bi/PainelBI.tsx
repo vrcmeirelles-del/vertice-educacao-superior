@@ -13,6 +13,7 @@ import { HelpLabel } from '@/components/ContextHelp';
 
 import React, { useEffect, useState, useCallback } from 'react';
 import type { AcademicReport } from '@/components/AcademicReports';
+import { useReportPayloads } from '@/lib/use-report-payloads';
 import type { CourseIndicatorPayload, ReprobationPeriod } from '@/components/CourseIndicators';
 import type { Session } from '@supabase/supabase-js';
 import type { Institution, Course, Enrollment } from '@/components/InstitutionArea';
@@ -417,7 +418,10 @@ const failureMetrics = [
 
 export type BIReport = AcademicReport & { institution_id?: string; course_id?: string | null };
 
-function ReprovacoesAnuais({ reports }: { reports: BIReport[] }) {
+function ReprovacoesAnuais({ reports: reportSummaries }: { reports: BIReport[] }) {
+  // Os relatórios chegam sem o payload jsonb (carga inicial do painel); a
+  // série de reprovações vive no payload, buscado aqui sob demanda.
+  const reports = useReportPayloads(reportSummaries);
   const [yearA, setYearA] = useState('');
   const [yearB, setYearB] = useState('');
   const periods = new Map<string, ReprobationPeriod>();
