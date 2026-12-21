@@ -24,13 +24,16 @@ const REMATCH_PREVIEW = {
   matrixId: 'm1', courseId: 'c1', courseName: 'Direito',
   matrixLabel: 'Grade 02', matrixVersion: 1,
   totalPending: 28, resolvable: 22, stillPending: 6,
-  byRule: { codigo_exato: 3, code_period: 10, code_name: 9 },
+  byRule: { codigo_exato: 3, code_period: 10, code_name: 5, name_cross_code: 4 },
   samples: {
     codigo_exato: [],
     code_period: [{ enrollment: '90000004', studentName: 'Aluno 004',
       entryCode: 'FONO17', entryName: 'Práticas de Extensão na Saúde', entryPeriod: 5, entryHours: 68,
       componentCode: 'FONO17', componentName: 'Práticas de Extensão na Saúde', componentPeriod: 5, componentHours: 68 }],
     code_name: [],
+    name_cross_code: [{ enrollment: '90000005', studentName: 'Aluno 005',
+      entryCode: 'FONO01', entryName: 'Anatomia Humana', entryPeriod: 1, entryHours: 102,
+      componentCode: 'F07', componentName: 'Anatomia Humana', componentPeriod: 1, componentHours: 102 }],
   },
 };
 const MATRIX_M1 = {
@@ -178,7 +181,7 @@ describe('Históricos e trajetória — lista escalável', () => {
   });
 });
 
-describe('Históricos — recasamento de pendências (PR A)', () => {
+describe('Históricos — recasamento de pendências (PR A + PR B)', () => {
   async function renderWritable() {
     await act(async () => root.render(
       <HistoricosAluno institutionId="i1" matrices={[MATRIX_M1]} canWrite />));
@@ -193,7 +196,7 @@ describe('Históricos — recasamento de pendências (PR A)', () => {
     api.rematchPreview.mockReset().mockResolvedValue(REMATCH_PREVIEW);
     api.rematchApply.mockReset().mockResolvedValue({
       matrixId: 'm1', matched: 22,
-      byRule: { codigo_exato: 3, code_period: 10, code_name: 9 },
+      byRule: { codigo_exato: 3, code_period: 10, code_name: 5, name_cross_code: 4 },
       proposals: 1, stillPending: 6,
     });
   });
@@ -213,6 +216,11 @@ describe('Históricos — recasamento de pendências (PR A)', () => {
     expect(panel.textContent).toContain('Código duplicado → período cursado');
     expect(panel.textContent).toContain('Aluno 004');
     expect(panel.textContent).toContain('Práticas de Extensão na Saúde');
+    // Regra nova (PR B): rótulo próprio e amostra com os códigos
+    // divergentes lado a lado (histórico FONO01 × componente F07).
+    expect(panel.textContent).toContain('Nome + CH + período (código de outra geração)');
+    expect(panel.textContent).toContain('FONO01 · Anatomia Humana');
+    expect(panel.textContent).toContain('F07 · Anatomia Humana');
     // Cancelar fecha a prévia sem aplicar nada.
     await act(async () => button('Cancelar').click());
     expect(host.querySelector('[aria-label="Prévia do recasamento"]')).toBeNull();
@@ -226,6 +234,7 @@ describe('Históricos — recasamento de pendências (PR A)', () => {
     await act(async () => button('Aplicar recasamento').click());
     expect(api.rematchApply).toHaveBeenCalledWith('i1', 'm1');
     expect(host.textContent).toContain('Recasamento aplicado: 22 disciplina(s) casada(s)');
+    expect(host.textContent).toContain('4 por nome+CH+período com código de outra geração');
     expect(host.textContent).toContain('6 pendência(s) restante(s) nesta matriz');
     expect(host.querySelector('[aria-label="Prévia do recasamento"]')).toBeNull();
     expect(api.list.mock.calls.length).toBeGreaterThan(callsBefore);

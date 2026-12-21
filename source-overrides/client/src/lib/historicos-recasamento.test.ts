@@ -96,6 +96,75 @@ describe('planRematch — recasamento de pendências', () => {
     expect(b.componentId).toBeNull();
   });
 
+  it('código ausente na matriz com nome+CH+período únicos casa (name_cross_code) — padrão Fono', () => {
+    // Matriz atual de Fonoaudiologia usa OUTRA codificação que os
+    // históricos antigos: FONO01 (histórico) é F07 (matriz), N07 é
+    // FONO27, FONO06 é A102 — mesma disciplina, nome, CH e período.
+    const matrix = [
+      comp('f07', 'F07', 'Anatomia Humana', 1, 102),
+      comp('fono27', 'FONO27', 'Histologia e Embriologia', 1, 68),
+      comp('a102', 'A102', 'Metodologia Científica', 1, 34),
+    ];
+    const [a] = planRematch([entry('FONO01', 'Anatomia Humana', 1, 102)], matrix);
+    expect(a.rule).toBe('name_cross_code');
+    expect(a.componentId).toBe('f07');
+    expect(a.componentCode).toBe('F07');
+    // Caixa/acento diferentes no nome do histórico: normalização casa.
+    const [b] = planRematch([entry('N07', 'HISTOLOGIA E EMBRIOLOGIA', 1, 68)], matrix);
+    expect(b.rule).toBe('name_cross_code');
+    expect(b.componentId).toBe('fono27');
+    const [c] = planRematch([entry('FONO06', 'Metodologia Cientifica', 1, 34)], matrix);
+    expect(c.rule).toBe('name_cross_code');
+    expect(c.componentId).toBe('a102');
+  });
+
+  it('name_cross_code exige mesma CH e mesmo período', () => {
+    const matrix = [comp('f07', 'F07', 'Anatomia Humana', 1, 102)];
+    const [chDiv] = planRematch([entry('FONO01', 'Anatomia Humana', 1, 68)], matrix);
+    expect(chDiv.rule).toBe('divergente');
+    expect(chDiv.componentId).toBeNull();
+    const [perDiv] = planRematch([entry('FONO01', 'Anatomia Humana', 2, 102)], matrix);
+    expect(perDiv.rule).toBe('divergente');
+    expect(perDiv.componentId).toBeNull();
+  });
+
+  it('nome repetido em dois períodos: a disciplina casa no componente do seu período', () => {
+    const matrix = [
+      comp('cur5', 'LEING01', 'Currículo', 5, 100),
+      comp('cur7', 'LP09', 'Currículo', 7, 100),
+    ];
+    const [d] = planRematch([entry('ZZ9', 'Currículo', 7, 100)], matrix);
+    expect(d.rule).toBe('name_cross_code');
+    expect(d.componentId).toBe('cur7');
+    // Período que não é nenhum dos dois: segue pendência.
+    const [fora] = planRematch([entry('ZZ9', 'Currículo', 3, 100)], matrix);
+    expect(fora.rule).toBe('divergente');
+    expect(fora.componentId).toBeNull();
+  });
+
+  it('nome repetido no MESMO período (mesma CH) segue pendência', () => {
+    const matrix = [
+      comp('amb01', 'AMB01', 'Estágio Supervisionado', 9, 100),
+      comp('amb02', 'AMB02', 'Estágio Supervisionado', 9, 100),
+    ];
+    const [d] = planRematch([entry('ZZ1', 'Estágio Supervisionado', 9, 100)], matrix);
+    expect(d.rule).toBe('divergente');
+    expect(d.componentId).toBeNull();
+  });
+
+  it('código que EXISTE na matriz nunca é tocado pela name_cross_code', () => {
+    // FONO17 está duplicado e ambíguo para esta disciplina; mesmo
+    // existindo um F07 com nome+CH+período idênticos, a regra nova só
+    // vale para código ausente — segue pendência para validação humana.
+    const matrix = [
+      ...FONO,
+      comp('f07', 'F07', 'Anatomia Humana', 1, 102),
+    ];
+    const [d] = planRematch([entry('FONO17', 'Anatomia Humana', 1, 102)], matrix);
+    expect(d.rule).toBe('divergente');
+    expect(d.componentId).toBeNull();
+  });
+
   it('regressão: matchEntries da importação não muda de comportamento', () => {
     const components: MatrixComponentInput[] = [
       { code: 'FONO17', name: 'Fonoaudiologia no 1º Ciclo de Vida', period: 3, kind: 'obrigatoria', hoursTotal: 68, repeatable: false, sortOrder: 1, prerequisites: [] },
