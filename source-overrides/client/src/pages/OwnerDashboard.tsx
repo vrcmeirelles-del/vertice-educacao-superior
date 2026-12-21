@@ -12,6 +12,7 @@ import {can, ROLE_LABEL} from "@/lib/area";
 import {lazy, Suspense, useEffect, useRef, useState, type FormEvent} from 'react';
 import {Link} from 'wouter';
 import {supabase} from '@/lib/supabase';
+import {mfaVerifyErrorMessage, selectVerifiedTotpFactorId} from '@/lib/mfa';
 import type {Session} from '@supabase/supabase-js';
 import type {AcademicReport} from '@/components/AcademicReports';
 import {CourseView, InstitutionView, courseTotals, latestEnrollmentSnapshots, type Course, type Enrollment, type Institution} from '@/components/InstitutionArea';
@@ -317,7 +318,7 @@ export default function OwnerDashboard({institutionId, institutionPath, login}: 
    }
    if(assurance.currentLevel!=='aal2'){
     const {data,error:fError}=await supabase.auth.mfa.listFactors();if(fError)throw fError;
-    setFactor(data.totp[0]?.id??'');
+    setFactor(selectVerifiedTotpFactorId(data.totp)??'');
     // Verificar se é admin (master) — se for, exigir MFA
     const {data:adminCheck}=await supabase.from('vertice_admins').select('user_id').eq('user_id',current.user.id);
     setMaster(Boolean(adminCheck?.length));
@@ -372,7 +373,7 @@ export default function OwnerDashboard({institutionId, institutionPath, login}: 
  }catch{setError('Não foi possível iniciar o segundo fator. Tente novamente.');}finally{setBusy(false);}}
  async function verify(e:FormEvent){e.preventDefault();setBusy(true);setError('');try{
   const {error}=await supabase.auth.mfa.challengeAndVerify({factorId:factor,code});if(error)throw error;setCode('');setQr('');await load();
- }catch{setError('Código não validado. Confira o autenticador e tente novamente.');}finally{setBusy(false);}}
+ }catch(error){setError(mfaVerifyErrorMessage(error));}finally{setBusy(false);}}
  if(!loading && !session && login) return <>{login}</>;
  if(!loading && session && masterRoute && !master) return <main className="corp-container corp-section"><p role="alert">Acesso reservado aos administradores da Vértice.</p><a href="/entrar">Escolher acesso</a></main>;
  if(!loading && session && requestedInstitutionId && !currentInst && !master) return <main className="corp-container corp-section"><p role="alert">Sua conta não tem acesso a esta instituição.</p><button onClick={()=>supabase.auth.signOut()}>Sair</button></main>;

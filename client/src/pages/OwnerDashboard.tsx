@@ -1,6 +1,7 @@
 import {useEffect, useState, type FormEvent} from 'react';
 import {Link} from 'wouter';
 import {supabase} from '@/lib/supabase';
+import {mfaVerifyErrorMessage, selectVerifiedTotpFactorId} from '@/lib/mfa';
 import type {Session} from '@supabase/supabase-js';
 import type {AcademicReport} from '@/components/AcademicReports';
 import {CourseView, InstitutionView, courseTotals, latestEnrollmentSnapshots, type Course, type Enrollment, type Institution} from '@/components/InstitutionArea';
@@ -52,7 +53,7 @@ export default function OwnerDashboard(){
    setAal(assurance.currentLevel??'aal1');
    if(assurance.currentLevel!=='aal2'){
     const {data,error:fError}=await supabase.auth.mfa.listFactors();if(fError)throw fError;
-    setFactor(data.totp[0]?.id??'');return;
+    setFactor(selectVerifiedTotpFactorId(data.totp)??'');return;
    }
    await supabase.rpc('vertice_accept_invites').then(()=>undefined,()=>undefined);
    const results=await Promise.all([
@@ -85,7 +86,7 @@ export default function OwnerDashboard(){
  }catch{setError('Não foi possível iniciar o segundo fator. Tente novamente.');}finally{setBusy(false);}}
  async function verify(e:FormEvent){e.preventDefault();setBusy(true);setError('');try{
   const {error}=await supabase.auth.mfa.challengeAndVerify({factorId:factor,code});if(error)throw error;setCode('');setQr('');await load();
- }catch{setError('Código não validado. Confira o autenticador e tente novamente.');}finally{setBusy(false);}}
+ }catch(error){setError(mfaVerifyErrorMessage(error));}finally{setBusy(false);}}
  return <main className="corp-container corp-section"><h1>{master&&route.repositories?'Repositórios · visão master':master?'Painel Vértice':'Painel de gestão'}</h1>
  {loading?<p role="status">Verificando acesso…</p>:!session?<><p>Entre para acessar sua conta.</p><Link className="corp-button" href="/entrar">Entrar</Link></>:<>
  <p>Conectado como <strong>{session.user.email}</strong>.</p>
