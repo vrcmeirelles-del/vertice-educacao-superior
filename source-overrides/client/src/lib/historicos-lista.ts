@@ -166,6 +166,39 @@ export function filterTranscripts<T extends TranscriptListItem>(
   });
 }
 
+export interface StudentLookupResult<T> {
+  /** Resultados exibíveis (limitados), com o casamento exato de matrícula primeiro. */
+  matches: T[];
+  /** Total de alunos que casam com a busca, antes do limite de exibição. */
+  totalMatches: number;
+  /** Aluno cuja matrícula é EXATAMENTE a busca (apto a abrir direto), ou null. */
+  exactEnrollment: T | null;
+}
+
+export const STUDENT_LOOKUP_LIMIT = 8;
+
+/** Busca direta de aluno para o atalho "Trajetória do aluno": reaproveita
+ * o mesmo casamento da lista (nome sem acento/caixa ou trecho da
+ * matrícula), mas devolve poucos resultados ordenados para abrir a
+ * trajetória em 1–2 cliques — matrícula exata primeiro, depois nome que
+ * começa com a busca, depois os demais na ordem da lista. Busca vazia
+ * não casa nada (o atalho só age quando o usuário digita). */
+export function lookupStudents<T extends TranscriptListItem>(
+  list: readonly T[], query: string, limit: number = STUDENT_LOOKUP_LIMIT,
+): StudentLookupResult<T> {
+  const q = normalizeText(query);
+  if (!q) return { matches: [], totalMatches: 0, exactEnrollment: null };
+  const filtered = filterTranscripts(list, { ...EMPTY_TRANSCRIPT_FILTERS, query });
+  const exactEnrollment = filtered.find(t => normalizeText(t.enrollment) === q) ?? null;
+  const rank = (t: T): number => {
+    if (exactEnrollment && t.id === exactEnrollment.id) return 0;
+    if (normalizeText(t.studentName).startsWith(q)) return 1;
+    return 2;
+  };
+  const ordered = [...filtered].sort((a, b) => rank(a) - rank(b));
+  return { matches: ordered.slice(0, Math.max(1, limit)), totalMatches: filtered.length, exactEnrollment };
+}
+
 export const TRANSCRIPT_PAGE_SIZE = 25;
 
 export interface TranscriptPage<T> {
