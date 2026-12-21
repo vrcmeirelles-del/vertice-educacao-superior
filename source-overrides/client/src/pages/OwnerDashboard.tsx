@@ -12,6 +12,7 @@ import {can, ROLE_LABEL} from "@/lib/area";
 import {lazy, Suspense, useEffect, useRef, useState, type FormEvent} from 'react';
 import {Link} from 'wouter';
 import {supabase} from '@/lib/supabase';
+import {fetchAllSnapshots, fetchReportSummaries, type DashboardClient} from '@/lib/dashboard-data';
 import {mfaVerifyErrorMessage, selectVerifiedTotpFactorId} from '@/lib/mfa';
 import type {Session} from '@supabase/supabase-js';
 import type {AcademicReport} from '@/components/AcademicReports';
@@ -54,18 +55,9 @@ const Extensao360 = lazy(() => import('@/components/area/Extensao360'));
 const SapiensPanel = lazy(() => import('@/components/area/SapiensPanel'));
 
 type Membership={user_id:string;institution_id:string;role:string};
-const SNAPSHOT_COLUMNS='id,course_id,semester,class_label,enrolled,capacity,available,source_report_at,reported_total,student_status';
-async function fetchAllSnapshots(courseIds?: string[]){
- if(courseIds?.length===0)return [];
- const page=1000;const all:Enrollment[]=[];
- for(let from=0;;from+=page){
-  const query=supabase.from('vertice_enrollment_snapshots').select(SNAPSHOT_COLUMNS);
-  if(courseIds)query.in('course_id',courseIds);
-  const {data,error}=await query.order('source_report_at',{ascending:false}).order('id').range(from,from+page-1);
-  if(error)throw error;all.push(...(data as Enrollment[]));if(!data||data.length<page)break;
- }
- return all;
-}
+// As leituras pesadas (snapshots e relatórios) vivem em lib/dashboard-data:
+// paginação por cursor e relatórios sem o payload na carga inicial.
+const dashboardClient=supabase as unknown as DashboardClient;
 async function fetchDashboardRows(table:string,order:string,ascending=true,columns='*', scope?: { column: string; id: string }){
  const rows:Row[]=[];
  for(let from=0;;from+=1000){const query=supabase.from(table).select(columns);if(scope)query.eq(scope.column,scope.id);const {data,error}=await query.order(order,{ascending}).order('id').range(from,from+999);if(error)throw error;rows.push(...((data??[]) as unknown as Row[]));if(!data||data.length<1000)break;}
@@ -91,7 +83,7 @@ export function PortalBI({institutions,courses,enrollments,session}:{institution
  const [manual,setManual]=useState(['','','','']);
  const panel=useRef<HTMLElement>(null), dialog=useRef<HTMLDialogElement>(null);
  const [snapshots,setSnapshots]=useState(enrollments);
- useEffect(()=>{if(!tick)return;let active=true;void fetchAllSnapshots().then(rows=>{if(active)setSnapshots(latestEnrollmentSnapshots(rows));}).catch(()=>{});return()=>{active=false;};},[tick]);
+ useEffect(()=>{if(!tick)return;let active=true;void fetchAllSnapshots<Enrollment>(dashboardClient).then(rows=>{if(active)setSnapshots(latestEnrollmentSnapshots(rows));}).catch(()=>{});return()=>{active=false;};},[tick]);
  const [semester,setSemester]=useState('');
  const own=courses.filter(c=>c.institution_id===id);
  const semesters=[...new Set(snapshots.filter(e=>own.some(c=>c.id===e.course_id)&&isEnrolledStatus(e.student_status)).map(e=>e.semester))].sort().reverse();
@@ -276,6 +268,7 @@ export default function OwnerDashboard({institutionId, institutionPath, login}: 
  const acquisitionsRoute=/^\/master\/aquisicoes(?:\/|\.html)?$/.test(window.location.pathname);
  const [session,setSession]=useState<Session|null>(null);
  const [loading,setLoading]=useState(true),[busy,setBusy]=useState(false),[error,setError]=useState('');
+ const [partialError,setPartialError]=useState('');
  const [aal,setAal]=useState(''),[master,setMaster]=useState(false);
  const [factor,setFactor]=useState(''),[qr,setQr]=useState(''),[code,setCode]=useState('');
  const [institutions,setInstitutions]=useState<Institution[]>([]),[courses,setCourses]=useState<Course[]>([]),[members,setMembers]=useState<Membership[]>([]);
@@ -304,7 +297,7 @@ export default function OwnerDashboard({institutionId, institutionPath, login}: 
   .filter(i=>!route.tierFilter||(i as unknown as Row).tier===route.tierFilter)
   .filter(i=>[i.name,(i as unknown as Row).acronym,(i as unknown as Row).cnpj].some(value=>String(value??'').toLocaleLowerCase('pt-BR').includes(institutionSearch.trim().toLocaleLowerCase('pt-BR'))));
  async function load(){
-  setLoading(true);setError('');
+  setLoading(true);setError('');setPartialError('');
   try{
    const {data:{session:current}}=await supabase.auth.getSession();setSession(current);
    if(!current)return;
@@ -331,27 +324,37 @@ export default function OwnerDashboard({institutionId, institutionPath, login}: 
    const scope = institutionId ? {column:'institution_id',id:institutionId} : undefined;
    const memberships = supabase.from('vertice_memberships').select('user_id,institution_id,role');
    if(institutionId) memberships.eq('institution_id',institutionId).eq('user_id',current.user.id);
+   // Fase 1 — instituições primeiro: admins, instituições, cursos e vínculos
+   // liberam a tela. As cargas pesadas (snapshots e relatórios) NÃO entram
+   // aqui: uma falha nelas não pode mais esvaziar a lista de instituições.
    const results=await Promise.all([
     supabase.from('vertice_admins').select('user_id').eq('user_id',current.user.id),
     fetchDashboardRows('vertice_institutions','name',true,'*',institutionId ? {column:'id',id:institutionId} : undefined),
     fetchDashboardRows('vertice_courses','name',true,'*',scope),
-    memberships,
-    fetchDashboardRows('vertice_academic_reports','source_report_at',false,'*',scope)
+    memberships
    ]);
    const failedQuery=results.find(r=>r.error);
    if(failedQuery)throw new Error('data unavailable: '+(failedQuery.error as any)?.message);
    const scopedMembers = (results[3].data as Membership[]).filter(m => !institutionId || m.institution_id === institutionId);
    if(institutionId && !results[0].data?.length && !scopedMembers.some(m => m.user_id === current.user.id)) return;
-   const snapshots=await fetchAllSnapshots(institutionId ? results[2].data.map(row=>String(row.id)) : undefined);
    setMaster(Boolean(results[0].data?.length));setInstitutions((results[1].data as Institution[]).filter(i=>!institutionId || i.id===institutionId));setCourses(Array.from(new Map((results[2].data as Course[]).filter(c=>!institutionId || c.institution_id===institutionId).map(c=>[c.id,c])).values()));setMembers(scopedMembers);
-   setEnrollments(latestEnrollmentSnapshots(snapshots));
-   setReports(results[4].data as AcademicReport[]);
-   const [g,a,d]=await Promise.all([
+   setLoading(false);
+   // Fase 2 — cargas pesadas em segundo plano, cada uma isolada: a falha de
+   // uma vira aviso localizado (partialError) e não derruba a tela.
+   const failedParts:string[]=[];
+   const noteFailure=(label:string)=>{failedParts.push(label);setPartialError(`Parte dos dados não carregou agora (${failedParts.join(', ')}). Toque em “Atualizar dados” para tentar de novo.`);};
+   void fetchAllSnapshots<Enrollment>(dashboardClient,institutionId ? results[2].data.map(row=>String(row.id)) : undefined)
+    .then(rows=>setEnrollments(latestEnrollmentSnapshots(rows)))
+    .catch(()=>noteFailure('matrículas'));
+   void fetchReportSummaries(dashboardClient,scope)
+    .then(rows=>setReports(rows as unknown as AcademicReport[]))
+    .catch(()=>noteFailure('relatórios acadêmicos'));
+   void Promise.all([
     fetchDashboardRows('vertice_goals','id',true,'id,institution_id,status',scope),
     fetchDashboardRows('vertice_actions','id',true,'id,institution_id,status,due_date',scope),
     fetchDashboardRows('vertice_diagnosis_items','id',true,'id,institution_id,status,priority',scope)
-   ]);
-   setMgmt({goals:(g.data??[]) as Row[],actions:(a.data??[]) as Row[],diagnosis:(d.data??[]) as Row[]});
+   ]).then(([g,a,d])=>setMgmt({goals:(g.data??[]) as Row[],actions:(a.data??[]) as Row[],diagnosis:(d.data??[]) as Row[]}))
+    .catch(()=>noteFailure('metas, ações e diagnóstico'));
   }catch(loadErr){setError('Não foi possível consultar os dados protegidos. ' + ((loadErr as Error)?.message || 'Tente novamente.'));}
   finally{setLoading(false);}
  }
@@ -468,7 +471,7 @@ export default function OwnerDashboard({institutionId, institutionPath, login}: 
  <p className="master-data-note">Os dados desta área vêm do banco. Os exemplos da demonstração permanecem separados.</p><button className="corp-login-text-button" onClick={load}>Atualizar dados</button></>}
  </>}
  <button className="corp-login-text-button" onClick={async()=>{const {error}=await supabase.auth.signOut();if(error)setError('Não foi possível encerrar a sessão.');}}>Sair da conta</button></>}
- {error&&<p role="alert">{error}</p>}<p><Link href="/privacidade.html">Privacidade</Link> · <Link href="/">Voltar ao site</Link></p></main>;
+ {partialError&&<p role="status">{partialError}</p>}{error&&<p role="alert">{error}</p>}<p><Link href="/privacidade.html">Privacidade</Link> · <Link href="/">Voltar ao site</Link></p></main>;
  return masterRoute && session && master && aal === 'aal2' && !loading
    ? <MasterLayout>{dashboard}</MasterLayout>
    : dashboard;

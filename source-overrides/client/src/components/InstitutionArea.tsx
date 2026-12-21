@@ -12,6 +12,7 @@ const Discursiva360 = lazy(() => import('./area/Discursiva360'));
 const CoursePlanning = lazy(() => import('./area/CoursePlanning'));
 import type {Role} from '@/lib/area';
 import AcademicReports, {type AcademicReport} from '@/components/AcademicReports';
+import {useReportPayloads} from '@/lib/use-report-payloads';
 
 export type Institution={id:string;name:string;tier?:string};
 export type Course={id:string;institution_id:string;name:string;code:string|null;modality?:string|null;degree?:string|null};
@@ -106,7 +107,9 @@ export function CourseView({course,institution,enrollments,reports,onBack,onPlan
  const sem=semester||semesters[0]||'';
  const selected=rows.filter(r=>r.semester===sem);
  const {sum:rowTotal,reported:reportedTotal}=courseTotals(selected);
- const own=reports.filter(r=>r.course_id===course.id);
+ // A carga inicial do painel traz os relatórios sem o payload jsonb; aqui,
+ // na tela do curso que realmente os exibe, o payload é buscado sob demanda.
+ const own=useReportPayloads(reports.filter(r=>r.course_id===course.id));
  const metrics=own.find(r=>r.kind==='course_indicators');
  const displayRows=selected.filter(r=>r.class_label!=="__TOTAL_CURSO__");
  const series=own.find(r=>(r.kind as string)==='status_series');
