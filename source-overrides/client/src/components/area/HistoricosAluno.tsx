@@ -5,11 +5,11 @@ import {
   type MatchResult, type ParsedTranscript,
 } from '@/lib/historicos-aluno';
 import {
-  applyMatrixMigration, applyRematch, applyTranscriptRefresh, decidePendency, getTranscript, importTranscript, listTranscripts,
-  previewMatrixMigration, previewTranscriptRefresh, previewRematch, readTranscriptPdf, revertMatch,
+  applyMatrixMigration, applyRematch, applyTranscriptRefresh, applyTranscriptRelink, decidePendency, getTranscript, importTranscript, listTranscripts,
+  previewMatrixMigration, previewTranscriptRefresh, previewTranscriptRelink, previewRematch, readTranscriptPdf, revertMatch,
   type MatrixMigrationPreview, type RematchPreview, type RematchRule, type TranscriptDetail,
   type TranscriptRefreshInput, type TranscriptRefreshPreview, type TranscriptRefreshResult,
-  type TranscriptSummary,
+  type TranscriptRelinkPreview, type TranscriptSummary,
 } from '@/lib/historicos-aluno-api';
 import {
   classifyBatchFiles, classifyRefreshPreview, runBatchApply, summarizeBatch, summarizeBatchApply,
@@ -75,6 +75,10 @@ import {
   analyzeGhosts, filterGhostFindings, paginateGhostFindings, GHOST_CATEGORIES, GHOST_CATEGORY_META,
   type GhostCategoryId,
 } from '@/lib/historicos-fantasmas';
+import {
+  filterRelinkRows, paginateRelinkRows, relinkDestinationOptions, relinkOriginOptions,
+  summarizeRelinkRows, validateRelinkPair,
+} from '@/lib/historicos-revinculacao';
 
 const EMPTY_COURSE_MATRIX_LABEL: Record<EmptyCourseMatrixState, string> = {
   publicada: 'Matriz publicada',
@@ -116,6 +120,14 @@ export default function HistoricosAluno({ institutionId, matrices, canWrite, cou
   const [ghostPage, setGhostPage] = useState(1);
   const [rematch, setRematch] = useState<RematchPreview | null>(null);
   const [migration, setMigration] = useState<MatrixMigrationPreview | null>(null);
+  const [relinkFrom, setRelinkFrom] = useState('');
+  const [relinkTo, setRelinkTo] = useState('');
+  const [relink, setRelink] = useState<TranscriptRelinkPreview | null>(null);
+  /** Histórico da prévia individual de re-vinculação (null = lote). */
+  const [relinkSingleId, setRelinkSingleId] = useState<string | null>(null);
+  const [relinkQuery, setRelinkQuery] = useState('');
+  const [relinkOnlyAttention, setRelinkOnlyAttention] = useState(false);
+  const [relinkPage, setRelinkPage] = useState(1);
   const [refresh, setRefresh] = useState<TranscriptRefreshPreview | null>(null);
   const [refreshInput, setRefreshInput] = useState<TranscriptRefreshInput | null>(null);
   const [batchRows, setBatchRows] = useState<BatchRowState[] | null>(null);
@@ -161,6 +173,24 @@ export default function HistoricosAluno({ institutionId, matrices, canWrite, cou
   }, [summary, matrixRows, matrixStatusById]);
   const emptyCourses = useMemo(() => (list ? coursesWithoutTranscripts(courses, matrices, list) : []),
     [list, courses, matrices]);
+  /** Re-vinculação direta (erro de vínculo de grade): origem é matriz
+   * COM históricos; destino é matriz PUBLICADA do mesmo curso, de
+   * qualquer grade (lib historicos-revinculacao — o servidor valida de
+   * novo). O detalhe por histórico da prévia é paginado no cliente. */
+  const relinkOrigins = useMemo(() => relinkOriginOptions(matrixRows), [matrixRows]);
+  const relinkDestinations = useMemo(() => relinkDestinationOptions(matrices, relinkFrom),
+    [matrices, relinkFrom]);
+  const relinkPairError = useMemo(() => validateRelinkPair(
+    matrices.find(m => m.id === relinkFrom), matrices.find(m => m.id === relinkTo)),
+    [matrices, relinkFrom, relinkTo]);
+  const relinkFiltered = useMemo(() => (relink ? filterRelinkRows(relink.transcriptsDetail, {
+    query: relinkQuery, onlyAttention: relinkOnlyAttention,
+  }) : []), [relink, relinkQuery, relinkOnlyAttention]);
+  const relinkPageData = useMemo(() => paginateRelinkRows(relinkFiltered, relinkPage),
+    [relinkFiltered, relinkPage]);
+  const relinkDetailSummary = useMemo(() => (relink ? summarizeRelinkRows(relink.transcriptsDetail) : null),
+    [relink]);
+  const applyRelinkFilter = (apply: () => void) => { apply(); setRelinkPage(1); };
   const courseOptions = useMemo(() => (summary ? summary.byCourse : []), [summary]);
   const matrixOptions = useMemo(() => (summary
     ? summary.byMatrix.filter(m => !courseFilter || m.courseId === courseFilter) : []), [summary, courseFilter]);
@@ -230,7 +260,7 @@ export default function HistoricosAluno({ institutionId, matrices, canWrite, cou
   async function startBatch(files: File[]) {
     if (!list || files.length === 0) return;
     setError(''); setNotice('');
-    setRematch(null); setMigration(null); setRefresh(null); setRefreshInput(null);
+    setRematch(null); setMigration(null); setRelink(null); setRelinkSingleId(null); setRefresh(null); setRefreshInput(null);
     setBatchPhase('previa'); setBatchProgress(null); setBatchRows([]);
     const reads: BatchFileInput[] = [];
     for (const f of files) {
@@ -667,6 +697,164 @@ export default function HistoricosAluno({ institutionId, matrices, canWrite, cou
         )}
       </div>
 
+      {canWrite && (
+        <div className="m-panel" aria-label="Re-vinculação de históricos a outra matriz" style={{ marginTop: 12 }}>
+          <h4>Re-vinculação de históricos a outra matriz</h4>
+          <p className="m-soft">Para ERRO DE VÍNCULO de grade: o aluno foi vinculado a uma grade, mas as
+            disciplinas do histórico são as de OUTRA grade publicada do mesmo curso (ex.: históricos na
+            GRADE 01 de alunos que são da GRADE 02). A re-vinculação troca a matriz do histórico NO LUGAR —
+            nenhum histórico novo é criado — e refaz o casamento das disciplinas contra o destino, com a
+            classificação do recasamento. Não é a migração entre versões (que exige a mesma grade) nem o
+            conjunto de equivalências (que é aproveitamento entre currículos): aqui nenhum aproveitamento é
+            criado, só o vínculo é corrigido. Validação humana é preservada: disciplina validada remapeada
+            mantém a decisão; validada sem correspondente no destino vira pendência SINALIZADA, com a
+            decisão anterior registrada na auditoria; disciplina rejeitada não é tocada; e disciplina sem
+            correspondente NUNCA é apagada — segue pendência. Histórico cuja matrícula já tem registro no
+            destino é pulado (conflito): a re-vinculação nunca duplica nem funde registros. Tudo fica na
+            auditoria de cada histórico (eventos “matrix_relink”) e a reversão é a mesma operação no
+            sentido inverso, com a matriz de origem publicada.</p>
+          <div className="m-toolbar">
+            <label className="m-field">Matriz de origem (onde os históricos estão)
+              <select value={relinkFrom} aria-label="Matriz de origem da re-vinculação"
+                onChange={e => { setRelinkFrom(e.target.value); setRelinkTo(''); setRelink(null); setRelinkSingleId(null); }}>
+                <option value="">Selecione a origem…</option>
+                {relinkOrigins.map(m => (
+                  <option key={m.matrixId} value={m.matrixId}>
+                    {m.courseName} · {m.matrixLabel} v{m.matrixVersion} — {m.transcripts} histórico(s)
+                  </option>))}
+              </select>
+            </label>
+            <label className="m-field">Matriz de destino (publicada, mesmo curso)
+              <select value={relinkTo} aria-label="Matriz de destino da re-vinculação"
+                onChange={e => { setRelinkTo(e.target.value); setRelink(null); setRelinkSingleId(null); }}>
+                <option value="">Selecione o destino…</option>
+                {relinkDestinations.map(m => (
+                  <option key={m.id} value={m.id}>{m.label} v{m.version}</option>))}
+              </select>
+            </label>
+          </div>
+          {relinkFrom && relinkDestinations.length === 0 && (
+            <p className="m-soft" role="status">Nenhuma matriz publicada deste curso pode receber a
+              re-vinculação — publique a matriz de destino antes.</p>)}
+          {relinkPairError && (relinkFrom || relinkTo) && (
+            <p className="m-soft" role="status">{relinkPairError}</p>)}
+          <div className="m-actions" style={{ marginTop: 12, marginLeft: 0 }}>
+            <button type="button" className="m-btn" disabled={busy || !!relinkPairError}
+              onClick={() => void run(async () => {
+                setRelinkSingleId(null); setRelinkPage(1);
+                const p = await previewTranscriptRelink(institutionId, relinkFrom, relinkTo);
+                setRelink(p);
+                return `Prévia da re-vinculação de ${p.courseName} · ${p.fromLabel} v${p.fromVersion} → ${p.toLabel} v${p.toVersion} pronta: confira antes de aplicar.`;
+              })}>Calcular prévia</button>
+          </div>
+          {relink && (
+            <>
+              <h4 style={{ marginTop: 16 }}>
+                Prévia — {relink.courseName} · {relink.fromLabel} v{relink.fromVersion} → {relink.toLabel} v{relink.toVersion}
+                {relinkSingleId && <> · histórico {relink.transcriptsDetail[0]?.enrollment}</>}
+              </h4>
+              <p className="m-soft">Prévia calculada no servidor, sem gravar nada.</p>
+              <div className="m-summary" aria-label="Resumo da prévia da re-vinculação">
+                <div className="m-stat info"><b>{relink.transcripts}</b><span>Históricos na origem</span></div>
+                <div className="m-stat ok"><b>{relink.relinkable}</b><span>Re-vinculáveis</span></div>
+                <div className="m-stat warn"><b>{relink.conflicts}</b><span>Em conflito (já no destino)</span></div>
+                <div className="m-stat ok"><b>{relink.automaticKept + relink.validatedKept}</b><span>Casamentos mantidos</span></div>
+                <div className="m-stat warn"><b>{relink.automaticUnmatched + relink.validatedUnmatched}</b><span>Voltam a pendência</span></div>
+                <div className="m-stat bad"><b>{relink.pendingBefore}</b><span>Pendências hoje (no recorte)</span></div>
+                <div className="m-stat ok"><b>{relink.pendingResolved}</b><span>Pendências resolvidas</span></div>
+                <div className="m-stat warn"><b>{relink.pendingAfter}</b><span>Pendências após (no recorte)</span></div>
+                <div className="m-stat info"><b>{relink.coursePendingBefore} → {relink.coursePendingAfter}</b><span>Pendências do curso (projeção)</span></div>
+              </div>
+              {relink.validatedUnmatched > 0 && relinkDetailSummary && (
+                <p className="m-warnbox">{relink.validatedUnmatched} disciplina(s) validada(s) por decisão
+                  humana, em {relinkDetailSummary.transcriptsWithValidatedUnmatched} histórico(s), NÃO têm
+                  correspondente no destino: elas viram pendência sinalizada — a decisão anterior
+                  (componente, autor e justificativa) fica preservada na auditoria do histórico, para nova
+                  decisão. Confira as linhas marcadas no detalhe abaixo antes de aplicar.</p>)}
+              {(Object.keys(REMATCH_RULE_LABEL) as RematchRule[]).some(rule => relink.samples[rule].length > 0) && (
+                <>
+                  <h4 style={{ marginTop: 16 }}>Amostras das pendências que serão resolvidas</h4>
+                  <div className="m-scroll"><table aria-label="Amostras da re-vinculação">
+                    <thead><tr><th>Regra</th><th>Aluno</th><th>Disciplina do histórico</th><th>Componente do destino</th></tr></thead>
+                    <tbody>{(Object.keys(REMATCH_RULE_LABEL) as RematchRule[]).flatMap(rule =>
+                      relink.samples[rule].map((s, i) => (
+                        <tr key={`${rule}-${i}`}><td>{REMATCH_RULE_LABEL[rule]}</td>
+                          <td>{s.studentName} · {s.enrollment}</td>
+                          <td>{s.entryCode} · {s.entryName} ({s.entryPeriod}º · {s.entryHours}h)</td>
+                          <td>{s.componentCode} · {s.componentName} ({s.componentPeriod}º · {s.componentHours}h)</td></tr>)))}
+                    </tbody></table></div>
+                </>)}
+              <div className="m-toolbar">
+                <label className="m-field">Buscar por matrícula
+                  <input type="search" value={relinkQuery} placeholder="Ex.: 02700337…"
+                    aria-label="Buscar no detalhe da re-vinculação por matrícula"
+                    onChange={e => applyRelinkFilter(() => setRelinkQuery(e.target.value))} />
+                </label>
+                <div className="m-field">Detalhe por histórico
+                  <div className="m-chips" role="group" aria-label="Recorte do detalhe da re-vinculação">
+                    <button type="button" className="m-chip" aria-pressed={!relinkOnlyAttention}
+                      onClick={() => applyRelinkFilter(() => setRelinkOnlyAttention(false))}>Todos</button>
+                    <button type="button" className="m-chip" aria-pressed={relinkOnlyAttention}
+                      onClick={() => applyRelinkFilter(() => setRelinkOnlyAttention(true))}>Só os que pedem atenção</button>
+                  </div>
+                </div>
+              </div>
+              {relinkFiltered.length === 0
+                ? <p role="status" className="m-empty">Nenhum histórico neste recorte do detalhe.</p>
+                : <p className="m-soft" role="status">
+                    Mostrando {relinkPageData.from}–{relinkPageData.to} de {relinkPageData.total} histórico(s)
+                    no detalhe · “pedem atenção” = conflito ou validação humana sem correspondente no destino.</p>}
+              {relinkPageData.items.length > 0 && (
+                <div className="m-scroll"><table aria-label="Detalhe por histórico da re-vinculação">
+                  <thead><tr><th>Matrícula</th><th>Disciplinas</th><th>Casam no destino</th><th>Seguem pendência</th>
+                    <th>Validações mantidas</th><th>Validações sinalizadas</th><th>Rejeitadas preservadas</th><th>Situação</th></tr></thead>
+                  <tbody>{relinkPageData.items.map(r => (
+                    <tr key={r.transcriptId}>
+                      <td>{r.enrollment}</td><td>{r.entries}</td><td>{r.matched}</td><td>{r.stillPending}</td>
+                      <td>{r.validatedKept}</td><td>{r.validatedUnmatched}</td><td>{r.rejectedPreserved}</td>
+                      <td>{r.conflict
+                        ? 'Conflito — já tem histórico no destino (fica fora)'
+                        : relinkSingleId
+                          ? 'Prévia individual'
+                          : <button type="button" className="m-btn" disabled={busy}
+                              onClick={() => void run(async () => {
+                                setRelinkPage(1);
+                                const p = await previewTranscriptRelink(institutionId,
+                                  relink.fromMatrixId, relink.toMatrixId, r.transcriptId);
+                                setRelink(p); setRelinkSingleId(r.transcriptId);
+                                return `Prévia individual da matrícula ${r.enrollment} pronta: confira antes de aplicar.`;
+                              })}>Prévia individual</button>}</td>
+                    </tr>))}
+                  </tbody></table></div>)}
+              {relinkPageData.pageCount > 1 && (
+                <nav className="m-actions" aria-label="Paginação do detalhe da re-vinculação" style={{ marginTop: 12, marginLeft: 0, alignItems: 'center' }}>
+                  <button type="button" className="m-btn" disabled={relinkPageData.page <= 1}
+                    onClick={() => setRelinkPage(relinkPageData.page - 1)}>Anterior</button>
+                  <span className="m-soft">Página {relinkPageData.page} de {relinkPageData.pageCount}</span>
+                  <button type="button" className="m-btn" disabled={relinkPageData.page >= relinkPageData.pageCount}
+                    onClick={() => setRelinkPage(relinkPageData.page + 1)}>Próxima</button>
+                </nav>)}
+              <div className="m-actions" style={{ marginTop: 12 }}>
+                <button type="button" className="m-btn primary" disabled={busy || relink.relinkable === 0}
+                  onClick={() => void run(async () => {
+                    const r = await applyTranscriptRelink(institutionId,
+                      relink.fromMatrixId, relink.toMatrixId, relinkSingleId ?? undefined);
+                    setRelink(null); setRelinkSingleId(null); await reload();
+                    return `Re-vinculação aplicada: ${r.transcriptsRelinked} histórico(s) movido(s) de `
+                      + `${r.fromLabel} v${r.fromVersion} para ${r.toLabel} v${r.toVersion} `
+                      + `(${r.conflictsSkipped} pulado(s) por conflito), ${r.automaticKept + r.validatedKept} casamento(s) mantido(s), `
+                      + `${r.matched} pendência(s) resolvida(s), ${r.automaticUnmatched + r.validatedUnmatched} devolvida(s) a pendência `
+                      + `(${r.validatedUnmatched} validação(ões) sinalizada(s)), ${r.proposals} proposta(s) de enriquecimento, `
+                      + `${r.stillPending} pendência(s) restante(s) no destino e ${r.coursePendingAfter} no curso.`;
+                  })}>Aplicar re-vinculação{relinkSingleId ? ' deste histórico' : ''}</button>
+                <button type="button" className="m-btn ghost" disabled={busy}
+                  onClick={() => { setRelink(null); setRelinkSingleId(null); }}>Cancelar</button>
+              </div>
+            </>
+          )}
+        </div>
+      )}
+
       <h4 style={{ marginTop: 20 }}>Alunos com histórico</h4>
       {list === null && !error && <p role="status">Carregando históricos…</p>}
       {list?.length === 0 && <p className="m-empty">Nenhum histórico importado ainda.</p>}
@@ -693,7 +881,7 @@ export default function HistoricosAluno({ institutionId, matrices, canWrite, cou
                       {isPublished && m.pendingCount > 0 && (
                         <button type="button" className="m-btn" disabled={busy}
                           onClick={() => void run(async () => {
-                            setMigration(null); setRefresh(null); setRefreshInput(null);
+                            setMigration(null); setRelink(null); setRelinkSingleId(null); setRefresh(null); setRefreshInput(null);
                             setRematch(await previewRematch(institutionId, m.matrixId));
                             return `Prévia do recasamento de ${m.courseName} · ${m.matrixLabel} v${m.matrixVersion} pronta: confira antes de aplicar.`;
                           })}>Recasar pendências</button>)}
