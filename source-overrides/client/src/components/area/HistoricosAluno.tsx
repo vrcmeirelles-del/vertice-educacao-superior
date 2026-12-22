@@ -71,6 +71,10 @@ import {
   withMigrationTargetRows,
   type EmptyCourseMatrixState, type MatrixTranscriptSummary, type SituationFilter,
 } from '@/lib/historicos-lista';
+import {
+  analyzeGhosts, filterGhostFindings, paginateGhostFindings, GHOST_CATEGORIES, GHOST_CATEGORY_META,
+  type GhostCategoryId,
+} from '@/lib/historicos-fantasmas';
 
 const EMPTY_COURSE_MATRIX_LABEL: Record<EmptyCourseMatrixState, string> = {
   publicada: 'Matriz publicada',
@@ -105,6 +109,11 @@ export default function HistoricosAluno({ institutionId, matrices, canWrite, cou
   const [onlyEmptyCourses, setOnlyEmptyCourses] = useState(false);
   const [situation, setSituation] = useState<SituationFilter>('todas');
   const [page, setPage] = useState(1);
+  const [ghostQuery, setGhostQuery] = useState('');
+  const [ghostCategory, setGhostCategory] = useState<GhostCategoryId | ''>('');
+  const [ghostCourse, setGhostCourse] = useState('');
+  const [ghostMatrix, setGhostMatrix] = useState('');
+  const [ghostPage, setGhostPage] = useState(1);
   const [rematch, setRematch] = useState<RematchPreview | null>(null);
   const [migration, setMigration] = useState<MatrixMigrationPreview | null>(null);
   const [refresh, setRefresh] = useState<TranscriptRefreshPreview | null>(null);
@@ -161,6 +170,35 @@ export default function HistoricosAluno({ institutionId, matrices, canWrite, cou
   const pageData = useMemo(() => paginateTranscripts(filtered, page), [filtered, page]);
   const applyFilter = (apply: () => void) => { apply(); setPage(1); };
   const lookupResult = useMemo(() => (list ? lookupStudents(list, lookup) : null), [list, lookup]);
+  /** Fantasmas e anomalias: classificação somente leitura dos resumos já
+   * carregados (lib historicos-fantasmas). As opções de curso/matriz dos
+   * filtros saem dos próprios sinalizados — só cursos com achado têm o
+   * que filtrar. */
+  const ghostAnalysis = useMemo(() => (list ? analyzeGhosts(list) : null), [list]);
+  const ghostCourseOptions = useMemo(() => {
+    if (!ghostAnalysis) return [];
+    const seen = new Map<string, string>();
+    for (const f of ghostAnalysis.findings) if (!seen.has(f.courseId)) seen.set(f.courseId, f.courseName);
+    return [...seen.entries()].map(([courseId, courseName]) => ({ courseId, courseName }))
+      .sort((a, b) => a.courseName.localeCompare(b.courseName, 'pt-BR'));
+  }, [ghostAnalysis]);
+  const ghostMatrixOptions = useMemo(() => {
+    if (!ghostAnalysis) return [];
+    const seen = new Map<string, { matrixId: string; courseName: string; matrixLabel: string; matrixVersion: number }>();
+    for (const f of ghostAnalysis.findings) {
+      if (ghostCourse && f.courseId !== ghostCourse) continue;
+      if (!seen.has(f.matrixId)) seen.set(f.matrixId, {
+        matrixId: f.matrixId, courseName: f.courseName, matrixLabel: f.matrixLabel, matrixVersion: f.matrixVersion,
+      });
+    }
+    return [...seen.values()].sort((a, b) => a.courseName.localeCompare(b.courseName, 'pt-BR')
+      || a.matrixLabel.localeCompare(b.matrixLabel, 'pt-BR') || a.matrixVersion - b.matrixVersion);
+  }, [ghostAnalysis, ghostCourse]);
+  const ghostFiltered = useMemo(() => (ghostAnalysis ? filterGhostFindings(ghostAnalysis.findings, {
+    query: ghostQuery, category: ghostCategory, courseId: ghostCourse, matrixId: ghostMatrix,
+  }) : []), [ghostAnalysis, ghostQuery, ghostCategory, ghostCourse, ghostMatrix]);
+  const ghostPageData = useMemo(() => paginateGhostFindings(ghostFiltered, ghostPage), [ghostFiltered, ghostPage]);
+  const applyGhostFilter = (apply: () => void) => { apply(); setGhostPage(1); };
 
   /** Abre a trajetória de um aluno (busca direta, cartão da lista ou
    * pós-importação) — um único caminho para a rolagem até o painel valer
@@ -526,6 +564,108 @@ export default function HistoricosAluno({ institutionId, matrices, canWrite, cou
           })()}
         </div>
       )}
+
+      <div className="m-panel" aria-label="Fantasmas e anomalias" style={{ marginTop: 12 }}>
+        <h4>Fantasmas e anomalias</h4>
+        <p className="m-soft">Área SOMENTE DE LEITURA, calculada no navegador a partir dos históricos já
+          carregados nesta aba — nada aqui exclui, corrige ou altera registros. As categorias de sinal são
+          <b> candidatos</b>: aluno fantasma só se confirma cruzando frequência e financeiro, que não estão
+          nesta lista. “Matrícula anômala” é anomalia do formato do registro (tamanho diferente de 8
+          dígitos), não veredito sobre o aluno: pode ser duplicata de um registro correto ou o ÚNICO
+          histórico do aluno — é o caso do registro exibido como 2300021 (Biomedicina), cuja matrícula
+          real é 23000211; excluí-lo apagaria o histórico dela. Cada caso é conferido individualmente
+          (o botão de cada linha abre a trajetória, sem alterar nada).</p>
+        {list === null && !error && <p role="status" className="m-soft">Carregando históricos…</p>}
+        {ghostAnalysis && (
+          <>
+            <div className="m-summary" aria-label="Resumo de fantasmas e anomalias">
+              <div className="m-stat info"><b>{ghostAnalysis.totalRecords}</b><span>Históricos analisados</span></div>
+              <div className="m-stat bad"><b>{ghostAnalysis.counts.matricula_anomala}</b><span>Matrículas anômalas</span></div>
+              <div className="m-stat warn"><b>{ghostAnalysis.counts.sinal_forte}</b>
+                <span>Sinal forte — candidatos{ghostAnalysis.partialCategories.includes('sinal_forte') ? ' (parcial: só média 0,00)' : ''}</span></div>
+              <div className="m-stat bad"><b>{ghostAnalysis.unavailableCategories.includes('todas_rf') ? '—' : ghostAnalysis.counts.todas_rf}</b>
+                <span>Todas RF — candidatos</span></div>
+              <div className="m-stat"><b>{ghostAnalysis.unavailableCategories.includes('sinal_fraco') ? '—' : ghostAnalysis.counts.sinal_fraco}</b>
+                <span>Sinal fraco — candidatos</span></div>
+              <div className="m-stat warn"><b>{ghostAnalysis.counts.sem_disciplinas}</b><span>Sem disciplinas lidas (falha de leitura)</span></div>
+              <div className="m-stat info"><b>{ghostAnalysis.flagged}</b><span>Registros sinalizados</span></div>
+            </div>
+            {ghostAnalysis.unavailableCategories.length > 0 && (
+              <p className="m-soft" role="status">As categorias “Todas RF” e “Sinal fraco” — e o ramo “nenhuma
+                aprovada e nenhuma em curso” do sinal forte — dependem das contagens por situação de cada
+                histórico, que a lista de resumos não carrega nesta versão: aparecem como “—” (não
+                calculadas), não como zero. O sinal forte acima conta só o ramo da média global 0,00.
+                A categoria “mesmo CPF em 2 matrículas” também fica fora: o CPF do documento não é lido
+                para o registro nem devolvido nesta lista.</p>)}
+            <div className="m-toolbar">
+              <label className="m-field">Buscar por nome ou matrícula
+                <input type="search" value={ghostQuery} placeholder="Ex.: 0770021 ou parte do nome…"
+                  aria-label="Buscar entre os registros sinalizados"
+                  onChange={e => applyGhostFilter(() => setGhostQuery(e.target.value))} />
+              </label>
+              <label className="m-field">Categoria
+                <select value={ghostCategory} aria-label="Filtrar por categoria"
+                  onChange={e => applyGhostFilter(() => setGhostCategory(e.target.value as GhostCategoryId | ''))}>
+                  <option value="">Todas as categorias</option>
+                  {GHOST_CATEGORIES.map(c => <option key={c.id} value={c.id}>{c.label}</option>)}
+                </select>
+              </label>
+              <label className="m-field">Curso
+                <select value={ghostCourse} aria-label="Filtrar sinalizados por curso"
+                  onChange={e => applyGhostFilter(() => { setGhostCourse(e.target.value); setGhostMatrix(''); })}>
+                  <option value="">Todos os cursos</option>
+                  {ghostCourseOptions.map(c => <option key={c.courseId} value={c.courseId}>{c.courseName}</option>)}
+                </select>
+              </label>
+              <label className="m-field">Matriz/grade
+                <select value={ghostMatrix} aria-label="Filtrar sinalizados por matriz"
+                  onChange={e => applyGhostFilter(() => setGhostMatrix(e.target.value))}>
+                  <option value="">Todas as matrizes</option>
+                  {ghostMatrixOptions.map(m => <option key={m.matrixId} value={m.matrixId}>{m.courseName} · {m.matrixLabel} v{m.matrixVersion}</option>)}
+                </select>
+              </label>
+            </div>
+            {ghostFiltered.length === 0
+              ? <p role="status" className="m-empty">Nenhum registro sinalizado neste recorte.</p>
+              : <p className="m-soft" role="status">
+                  Mostrando {ghostPageData.from}–{ghostPageData.to} de {ghostPageData.total} registro(s)
+                  sinalizado(s) neste recorte · {ghostAnalysis.flagged} no total · um registro pode estar
+                  em mais de uma categoria.</p>}
+            {ghostPageData.items.map(f => (
+              <article key={f.id} className="m-card">
+                <div className="m-card-main">
+                  <div className="m-card-title">{f.studentName} <span className="m-soft">· {f.enrollment}</span></div>
+                  <div className="m-meta">{f.courseName} · {f.matrixLabel} v{f.matrixVersion}
+                    {f.overallAverage != null && <> · média global {f.overallAverage.toFixed(2)}</>}
+                    {f.failureCount != null && f.failureCount > 0 && <> · {f.failureCount} reprovação(ões)</>}</div>
+                  <div className="m-meta">{f.categories.map(c => GHOST_CATEGORY_META[c].label).join(' · ')}</div>
+                </div>
+                <div className="m-nums">
+                  <div><b>{f.entryCount}</b><span>Disciplinas</span></div>
+                </div>
+                <div className="m-actions">
+                  <button type="button" className="m-btn" disabled={busy}
+                    onClick={() => openTrajectory(f.id)}>
+                    Trajetória e o que falta</button>
+                </div>
+              </article>
+            ))}
+            {ghostPageData.pageCount > 1 && (
+              <nav className="m-actions" aria-label="Paginação de fantasmas e anomalias" style={{ marginTop: 12, marginLeft: 0, alignItems: 'center' }}>
+                <button type="button" className="m-btn" disabled={ghostPageData.page <= 1}
+                  onClick={() => setGhostPage(ghostPageData.page - 1)}>Anterior</button>
+                <span className="m-soft">Página {ghostPageData.page} de {ghostPageData.pageCount}</span>
+                <button type="button" className="m-btn" disabled={ghostPageData.page >= ghostPageData.pageCount}
+                  onClick={() => setGhostPage(ghostPageData.page + 1)}>Próxima</button>
+              </nav>
+            )}
+            <h4 style={{ marginTop: 16 }}>Como cada categoria é calculada</h4>
+            {GHOST_CATEGORIES.map(c => (
+              <p key={c.id} className="m-soft"><b>{c.label}.</b> {c.description}</p>
+            ))}
+          </>
+        )}
+      </div>
 
       <h4 style={{ marginTop: 20 }}>Alunos com histórico</h4>
       {list === null && !error && <p role="status">Carregando históricos…</p>}
