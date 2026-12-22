@@ -261,6 +261,71 @@ export const previewMatrixMigration = (institutionId: string, fromMatrixId: stri
 export const applyMatrixMigration = (institutionId: string, fromMatrixId: string, toMatrixId: string) =>
   call<MatrixMigrationResult>(institutionId, 'migrate_apply', { fromMatrixId, toMatrixId });
 
+/** Re-vinculação direta de históricos a OUTRA matriz do mesmo curso
+ * (ações 'relink_preview' e 'relink_apply' da mesma RPC, migração
+ * 20261222200000): corrige ERRO DE VÍNCULO de grade — o aluno está
+ * vinculado à GRADE 01, mas as disciplinas do histórico são as da
+ * GRADE 02 publicada do mesmo curso. Diferente da migração entre
+ * versões (mesmo curso E mesmo rótulo) e do conjunto de equivalências
+ * (aproveitamento entre currículos), aqui o rótulo é livre: só o
+ * curso precisa ser o mesmo e o destino precisa estar publicado.
+ * Re-vincula NO LUGAR e refaz o casamento contra o destino, com o
+ * mesmo tratamento da migração entre versões: pendência resolvida
+ * vira automática; automático/validado remapeado mantém o status (a
+ * decisão humana fica intacta); validado sem correspondente vira
+ * pendência SINALIZADA, com a decisão anterior preservada na
+ * auditoria; rejeitado não é tocado; disciplina não reencontrada
+ * NUNCA é apagada. Histórico cuja matrícula já tem registro no
+ * destino é pulado e contado em conflicts (no lote) ou recusa a
+ * aplicação (no modo individual, com transcriptId). A prévia é
+ * dry-run e traz o detalhe por histórico (só matrícula e contadores)
+ * e a projeção das pendências do curso inteiro. Sem a migração
+ * aplicada no servidor, as chamadas recebem "Operação inválida." e a
+ * tela mostra a mensagem, sem alterar nada. */
+export interface TranscriptRelinkDetailRow {
+  transcriptId: string; enrollment: string;
+  /** Matrícula já tem histórico no destino: fora da re-vinculação. */
+  conflict: boolean;
+  entries: number; matched: number; stillPending: number;
+  validatedKept: number; validatedUnmatched: number; rejectedPreserved: number;
+}
+export interface TranscriptRelinkPreview {
+  fromMatrixId: string; fromVersion: number; fromLabel: string;
+  toMatrixId: string; toVersion: number; toLabel: string;
+  courseId: string; courseName: string;
+  /** Históricos na origem (1 no modo individual); conflicts = pulados
+   * (matrícula já no destino); relinkable = os que a aplicação move. */
+  transcripts: number; conflicts: number; relinkable: number;
+  automaticKept: number; automaticUnmatched: number;
+  validatedKept: number; validatedUnmatched: number;
+  rejectedPreserved: number;
+  pendingBefore: number; pendingResolved: number; pendingAfter: number;
+  byRule: Record<RematchRule, number>;
+  samples: Record<RematchRule, RematchSample[]>;
+  transcriptsDetail: TranscriptRelinkDetailRow[];
+  /** Pendências de TODO o curso (todas as matrizes): hoje × projetadas. */
+  coursePendingBefore: number; coursePendingAfter: number;
+}
+export interface TranscriptRelinkResult {
+  fromMatrixId: string; fromVersion: number; fromLabel: string;
+  toMatrixId: string; toVersion: number; toLabel: string;
+  transcriptsRelinked: number; conflictsSkipped: number;
+  automaticKept: number; automaticUnmatched: number;
+  validatedKept: number; validatedUnmatched: number;
+  matched: number; byRule: Record<RematchRule, number>;
+  proposals: number; stillPending: number;
+  /** Pendências de TODO o curso depois da aplicação (contagem real). */
+  coursePendingAfter: number;
+}
+export const previewTranscriptRelink = (institutionId: string, fromMatrixId: string, toMatrixId: string,
+    transcriptId?: string) =>
+  call<TranscriptRelinkPreview>(institutionId, 'relink_preview',
+    transcriptId ? { fromMatrixId, toMatrixId, transcriptId } : { fromMatrixId, toMatrixId });
+export const applyTranscriptRelink = (institutionId: string, fromMatrixId: string, toMatrixId: string,
+    transcriptId?: string) =>
+  call<TranscriptRelinkResult>(institutionId, 'relink_apply',
+    transcriptId ? { fromMatrixId, toMatrixId, transcriptId } : { fromMatrixId, toMatrixId });
+
 /** Recuperação de leitura de histórico já importado (ações
  * 'refresh_preview' e 'refresh_apply' da mesma RPC, migração
  * 20261221230000): o cliente relê o PDF com o parser atual (PR #398 —
