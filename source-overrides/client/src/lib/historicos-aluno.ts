@@ -1356,6 +1356,111 @@ export function planMatrixMigration(
   });
 }
 
+export type RefreshStoredStatus = 'pendencia' | 'automatico' | 'validado' | 'rejeitado';
+export type RefreshAction =
+  /** Disciplina já gravada com decisão humana (validado/rejeitado):
+   * a atualização NÃO toca — a decisão é do coordenador, não do leitor. */
+  | 'preservada'
+  /** Disciplina já gravada (automático/pendência) reencontrada na nova
+   * leitura: a linha é mantida (mesmo id) e os campos de leitura e o
+   * casamento são recalculados pelo servidor. */
+  | 'mantida'
+  /** Disciplina que a leitura antiga DESCARTOU (ex.: código fatiado no
+   * fluxo do PDF, corrigido no PR #398) e a nova leitura traz: entra
+   * como disciplina nova do MESMO histórico, com o casamento da
+   * importação. */
+  | 'adicionada';
+export interface RefreshStoredEntry {
+  id: string; period: number; semester: string | null; code: string; name: string;
+  hours: number; rawLine: string; matchStatus: RefreshStoredStatus;
+}
+export interface RefreshDecision {
+  entryIndex: number; action: RefreshAction;
+  existingId: string | null; codeChanged: boolean;
+}
+export interface RefreshPlan {
+  decisions: RefreshDecision[];
+  /** Gravadas que a nova leitura não reencontrou: NUNCA apagadas —
+   * seguem no histórico e são só contadas/listadas para conferência. */
+  missing: RefreshStoredEntry[];
+  existing: number; read: number; kept: number; preservedHuman: number;
+  added: number; codeCorrections: number;
+}
+/**
+ * Espelho puro da recuperação de leitura de um histórico já importado
+ * (ações refresh_preview/refresh_apply da RPC, migração
+ * 20261221230000): dada a leitura NOVA do mesmo PDF (parser corrigido
+ * pelo PR #398) e as disciplinas JÁ GRAVADAS do histórico, decide o que
+ * a atualização faz com cada disciplina da nova leitura. O recasamento
+ * (rematch) NÃO recupera disciplina descartada na leitura original:
+ * ele só reprocessa linhas gravadas em pendência, e a disciplina
+ * descartada nunca virou linha (o servidor não guarda o payload bruto
+ * da importação — só as disciplinas lidas). E o import_confirm, embora
+ * substitua as linhas na MESMA matriz (upsert por (instituição,
+ * matrícula, matriz) + delete de todas as linhas), apaga junto as
+ * validações humanas já feitas. A recuperação é a terceira via:
+ * aditiva e corretiva, sem apagar nada.
+ *
+ * Identidade entre a disciplina gravada e a da nova leitura, nesta
+ * ordem, um-para-um (a k-ésima ocorrência de um lado casa com a
+ * k-ésima do outro — o documento-fonte tem linhas duplicadas exatas):
+ *   1. rawLine idêntica (a linha do documento é a mesma; o que o
+ *      leitor corrigiu foi a INTERPRETAÇÃO dela — código fatiado,
+ *      dígito migrado);
+ *   2. semestre + período + código + nome (sem espaços) + CH;
+ *   3. semestre + período + nome (sem espaços) + CH (o código pode ter
+ *      sido corrigido pela nova leitura: E1 → E11).
+ * O servidor é a autoridade; esta função é a especificação executável
+ * usada pelos testes e por quem lê o código.
+ */
+export function planTranscriptRefresh(
+  existing: readonly RefreshStoredEntry[],
+  entries: readonly TranscriptEntryInput[],
+): RefreshPlan {
+  const claimed = new Array<boolean>(existing.length).fill(false);
+  const paired = new Array<number>(entries.length).fill(-1);
+  const keyRaw = (rawLine: string) => rawLine.trim();
+  const keyFull = (x: { semester: string | null; period: number; code: string; name: string; hours: number }) =>
+    [x.semester ?? '', x.period, x.code.trim().toUpperCase(), nameKeyNoSpaces(x.name), x.hours].join('|');
+  const keyNoCode = (x: { semester: string | null; period: number; name: string; hours: number }) =>
+    [x.semester ?? '', x.period, nameKeyNoSpaces(x.name), x.hours].join('|');
+  const pairBy = (keyOf: (x: { semester: string | null; period: number; code: string; name: string; hours: number; rawLine: string }) => string) => {
+    const queues = new Map<string, number[]>();
+    existing.forEach((x, xi) => {
+      if (claimed[xi]) return;
+      const k = keyOf(x); const q = queues.get(k); if (q) q.push(xi); else queues.set(k, [xi]);
+    });
+    entries.forEach((e, i) => {
+      if (paired[i] >= 0) return;
+      const q = queues.get(keyOf(e));
+      if (q && q.length) { const xi = q.shift()!; claimed[xi] = true; paired[i] = xi; }
+    });
+  };
+  pairBy(x => keyRaw(x.rawLine));
+  pairBy(keyFull);
+  pairBy(keyNoCode);
+  const decisions: RefreshDecision[] = entries.map((e, i) => {
+    const xi = paired[i];
+    if (xi < 0) return { entryIndex: i, action: 'adicionada', existingId: null, codeChanged: false };
+    const old = existing[xi];
+    const codeChanged = old.code.trim().toUpperCase() !== e.code.trim().toUpperCase();
+    if (old.matchStatus === 'validado' || old.matchStatus === 'rejeitado')
+      return { entryIndex: i, action: 'preservada', existingId: old.id, codeChanged };
+    return { entryIndex: i, action: 'mantida', existingId: old.id, codeChanged };
+  });
+  const missing = existing.filter((_, xi) => !claimed[xi]);
+  return {
+    decisions, missing,
+    existing: existing.length, read: entries.length,
+    kept: decisions.filter(d => d.action === 'mantida').length,
+    preservedHuman: decisions.filter(d => d.action === 'preservada').length,
+    added: decisions.filter(d => d.action === 'adicionada').length,
+    /** Correção de código só acontece em disciplina MANTIDA: a
+     * preservada (decisão humana) não é tocada, nem no código. */
+    codeCorrections: decisions.filter(d => d.action === 'mantida' && d.codeChanged).length,
+  };
+}
+
 export interface Trajectory {
   matrixTotalHours: number; completedHours: number; remainingHours: number; percent: number;
   byCategory: Record<string,{count:number;hours:number}>;

@@ -223,6 +223,62 @@ export const previewMatrixMigration = (institutionId: string, fromMatrixId: stri
 export const applyMatrixMigration = (institutionId: string, fromMatrixId: string, toMatrixId: string) =>
   call<MatrixMigrationResult>(institutionId, 'migrate_apply', { fromMatrixId, toMatrixId });
 
+/** Recuperação de leitura de histórico já importado (ações
+ * 'refresh_preview' e 'refresh_apply' da mesma RPC, migração
+ * 20261221230000): o cliente relê o PDF com o parser atual (PR #398 —
+ * código fatiado) e manda as disciplinas lidas; o servidor confronta
+ * com as linhas JÁ GRAVADAS deste histórico. Disciplina descartada
+ * pela leitura antiga entra como nova DESTE histórico (adicionada);
+ * disciplina gravada é mantida no mesmo id com leitura e casamento
+ * recalculados; disciplina com decisão humana (validado/rejeitado) é
+ * preservada intocada; gravada não reencontrada NUNCA é apagada (só
+ * contada em missing). É a via segura que o recasamento não cobre
+ * (ele só reprocessa pendências gravadas) e que a reimportação
+ * simples destruiria (o import_confirm apaga todas as linhas do
+ * histórico, inclusive as validações humanas). A prévia é dry-run.
+ * Sem a migração aplicada no servidor, as chamadas recebem
+ * "Operação inválida." e a tela mostra a mensagem, sem alterar nada. */
+export interface TranscriptRefreshAddedSample {
+  code: string; name: string; period: number; semester: string | null;
+  hours: number; rule: 'codigo_exato' | 'nome_ch' | null;
+}
+export interface TranscriptRefreshCorrectedSample {
+  fromCode: string; toCode: string; name: string; period: number;
+}
+export interface TranscriptRefreshMissingSample {
+  code: string; name: string; period: number; semester: string | null;
+}
+export interface TranscriptRefreshPreview {
+  transcriptId: string; enrollment: string; studentName: string;
+  courseId: string; courseName: string;
+  matrixId: string; matrixLabel: string; matrixVersion: number;
+  existing: number; read: number; kept: number; preservedHuman: number;
+  added: number; addedAutomatic: number; addedPending: number;
+  codeCorrections: number; missing: number;
+  samples: { added: TranscriptRefreshAddedSample[];
+    corrected: TranscriptRefreshCorrectedSample[];
+    missing: TranscriptRefreshMissingSample[] };
+}
+export interface TranscriptRefreshResult {
+  transcriptId: string; existing: number; read: number; kept: number;
+  updated: number; codeCorrections: number; preservedHuman: number;
+  added: number; addedAutomatic: number; addedPending: number;
+  missing: number; proposals: number;
+}
+export interface TranscriptRefreshInput {
+  transcriptId: string; enrollment: string;
+  entrySemester?: string; entryMode?: string;
+  declaredCompletedHours?: number | null;
+  overallAverage?: number | null; failureCount?: number;
+  enrollmentSemesters?: number | null;
+  sourceFilename: string; sourceSha256: string;
+  entries: TranscriptEntryInput[];
+}
+export const previewTranscriptRefresh = (institutionId: string, input: TranscriptRefreshInput) =>
+  call<TranscriptRefreshPreview>(institutionId, 'refresh_preview', { ...input });
+export const applyTranscriptRefresh = (institutionId: string, input: TranscriptRefreshInput) =>
+  call<TranscriptRefreshResult>(institutionId, 'refresh_apply', { ...input });
+
 /** Lê o PDF no navegador: pré-visualização + SHA-256. Nada vai ao servidor aqui. */
 export async function readTranscriptPdf(file: File): Promise<{ parsed: ParsedTranscript; sha256: string }> {
   if (!/\.pdf$/i.test(file.name)) throw new Error('Selecione o histórico em PDF.');
