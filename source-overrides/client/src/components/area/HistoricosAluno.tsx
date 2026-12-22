@@ -8,8 +8,51 @@ import {
   applyMatrixMigration, applyRematch, applyTranscriptRefresh, decidePendency, getTranscript, importTranscript, listTranscripts,
   previewMatrixMigration, previewTranscriptRefresh, previewRematch, readTranscriptPdf, revertMatch,
   type MatrixMigrationPreview, type RematchPreview, type RematchRule, type TranscriptDetail,
-  type TranscriptRefreshInput, type TranscriptRefreshPreview, type TranscriptSummary,
+  type TranscriptRefreshInput, type TranscriptRefreshPreview, type TranscriptRefreshResult,
+  type TranscriptSummary,
 } from '@/lib/historicos-aluno-api';
+import {
+  classifyBatchFiles, classifyRefreshPreview, runBatchApply, summarizeBatch,
+  type BatchClassification, type BatchFileInput, type BatchPreviewItem,
+} from '@/lib/historicos-lote';
+
+/** Linha da prévia consolidada do lote: a classificação do arquivo
+ * (lib historicos-lote), a prévia do servidor quando há, e a fase da
+ * linha na tela (prévia em cálculo → pronta → aplicando → desfecho). */
+interface BatchRowState {
+  key: string;
+  item: BatchPreviewItem;
+  phase: 'previa' | 'pronto' | 'aplicando' | 'aplicado' | 'falhou' | 'pulado';
+  /** Motivo quando a prévia foi recusada ou o item falhou/foi pulado. */
+  message?: string;
+  result?: TranscriptRefreshResult;
+}
+const BATCH_KIND_LABEL: Record<Exclude<BatchClassification['kind'], 'unico'>, string> = {
+  erro_leitura: 'Erro de leitura',
+  sem_historico: 'Sem histórico — usar a importação normal',
+  ambiguo: 'Ambíguo — mais de um histórico com esta matrícula; tratar individualmente',
+  duplicado_lote: 'Matrícula repetida neste lote — um arquivo por matrícula',
+};
+function batchStatusLabel(row: BatchRowState): string {
+  if (row.phase === 'aplicado') {
+    return `Aplicado — ${row.result?.added ?? 0} recuperada(s), ${row.result?.codeCorrections ?? 0} código(s) corrigido(s)`;
+  }
+  if (row.phase === 'falhou') return `Falhou — ${row.message ?? 'operação recusada'}`;
+  if (row.phase === 'pulado') return row.message ?? 'Pulado';
+  if (row.phase === 'aplicando') return 'Aplicando…';
+  const c = row.item.classification;
+  if (c.kind !== 'unico') {
+    return c.kind === 'erro_leitura' ? `Erro de leitura — ${c.message}` : BATCH_KIND_LABEL[c.kind];
+  }
+  if (row.phase === 'previa') return 'Calculando prévia…';
+  if (row.message) return `Prévia recusada — ${row.message}`;
+  switch (row.item.previewStatus) {
+    case 'aplicavel': return 'Pronto para aplicar';
+    case 'ja_atualizado': return 'Já atualizado — nada a recuperar';
+    case 'bloqueado': return 'Bloqueado — disciplina(s) não reencontrada(s); conferir individualmente';
+    default: return '—';
+  }
+}
 
 const REMATCH_RULE_LABEL: Record<RematchRule, string> = {
   codigo_exato: 'Código exato único',
@@ -65,6 +108,9 @@ export default function HistoricosAluno({ institutionId, matrices, canWrite, cou
   const [migration, setMigration] = useState<MatrixMigrationPreview | null>(null);
   const [refresh, setRefresh] = useState<TranscriptRefreshPreview | null>(null);
   const [refreshInput, setRefreshInput] = useState<TranscriptRefreshInput | null>(null);
+  const [batchRows, setBatchRows] = useState<BatchRowState[] | null>(null);
+  const [batchPhase, setBatchPhase] = useState<'ocioso' | 'previa' | 'pronta' | 'aplicando' | 'concluido'>('ocioso');
+  const [batchProgress, setBatchProgress] = useState<{ done: number; total: number } | null>(null);
   const [lookup, setLookup] = useState('');
   const detailRef = useRef<HTMLDivElement>(null);
 
@@ -137,6 +183,78 @@ export default function HistoricosAluno({ institutionId, matrices, canWrite, cou
       try { el.scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch { /* ambiente sem rolagem */ }
     }
   }, [detail]);
+
+  /** Lote de atualização de leitura: lê todos os PDFs no navegador,
+   * classifica cada um contra os históricos gravados (lib
+   * historicos-lote) e calcula a prévia do servidor item a item,
+   * atualizando a tabela linha a linha. Nada é gravado nesta fase. */
+  async function startBatch(files: File[]) {
+    if (!list || files.length === 0) return;
+    setError(''); setNotice('');
+    setRematch(null); setMigration(null); setRefresh(null); setRefreshInput(null);
+    setBatchPhase('previa'); setBatchProgress(null); setBatchRows([]);
+    const reads: BatchFileInput[] = [];
+    for (const f of files) {
+      try {
+        const r = await readTranscriptPdf(f);
+        reads.push({ filename: f.name, read: { ok: true, parsed: r.parsed, sha256: r.sha256 } });
+      } catch (e) {
+        reads.push({ filename: f.name,
+          read: { ok: false, message: e instanceof Error ? e.message : 'Falha ao ler o PDF.' } });
+      }
+    }
+    let rows: BatchRowState[] = classifyBatchFiles(reads, list).map((c, i) => ({
+      key: `${i}-${c.filename}`, item: { classification: c },
+      phase: c.kind === 'unico' ? 'previa' : 'pronto',
+    }));
+    setBatchRows(rows);
+    for (let i = 0; i < rows.length; i++) {
+      const c = rows[i].item.classification;
+      if (c.kind !== 'unico') continue;
+      try {
+        const p = await previewTranscriptRefresh(institutionId, c.input);
+        const status = classifyRefreshPreview(p);
+        rows = rows.map((r, j) => (j === i
+          ? { ...r, item: { ...r.item, preview: p, previewStatus: status }, phase: 'pronto' } : r));
+      } catch (e) {
+        rows = rows.map((r, j) => (j === i
+          ? { ...r, phase: 'pronto', message: e instanceof Error ? e.message : 'Prévia recusada pelo servidor.' } : r));
+      }
+      setBatchRows(rows);
+    }
+    setBatchPhase('pronta');
+  }
+
+  /** Aplica o lote: só os itens aplicáveis (missing = 0 e com
+   * novidade), um a um via refresh_apply. A falha de um item fica
+   * registrada nele e não interrompe os demais. */
+  async function applyBatch() {
+    if (!batchRows || batchPhase !== 'pronta') return;
+    setBatchPhase('aplicando'); setError(''); setBatchProgress({ done: 0, total: batchRows.length });
+    const outcomes = await runBatchApply(batchRows.map(r => r.item),
+      item => applyTranscriptRefresh(institutionId, item.classification.input),
+      {
+        onStart: i => setBatchRows(prev => (prev
+          ? prev.map((r, j) => (j === i && r.item.previewStatus === 'aplicavel' ? { ...r, phase: 'aplicando' } : r))
+          : prev)),
+        onSettled: (i, outcome) => setBatchRows(prev => (prev
+          ? prev.map((r, j) => (j === i
+            ? { ...r, phase: outcome.status, message: outcome.message, result: outcome.result } : r))
+          : prev)),
+        onProgress: (done, total) => setBatchProgress({ done, total }),
+      });
+    const applied = outcomes.filter(o => o.status === 'aplicado');
+    const recovered = applied.reduce((acc, o) => acc + (o.result?.added ?? 0), 0);
+    const corrected = applied.reduce((acc, o) => acc + (o.result?.codeCorrections ?? 0), 0);
+    const failed = outcomes.filter(o => o.status === 'falhou').length;
+    const skipped = outcomes.filter(o => o.status === 'pulado').length;
+    setBatchPhase('concluido');
+    await reload();
+    setNotice(`Lote concluído: ${applied.length} histórico(s) com a leitura atualizada, `
+      + `${recovered} disciplina(s) recuperada(s), ${corrected} código(s) corrigido(s)`
+      + `${failed ? `, ${failed} falha(s)` : ''}${skipped ? `, ${skipped} pulado(s)` : ''}. `
+      + 'O resultado de cada item está na tabela do lote.');
+  }
 
   const submitLookup = () => {
     if (!lookupResult) return;
@@ -318,6 +436,82 @@ export default function HistoricosAluno({ institutionId, matrices, canWrite, cou
                     })}>Confirmar importação e vincular à matriz</button>
                 </div>
               </>);
+          })()}
+        </div>
+      )}
+
+      {canWrite && (
+        <div className="m-panel" aria-label="Atualização de leitura em lote" style={{ marginTop: 12 }}>
+          <h4>Atualização de leitura em lote</h4>
+          <p className="m-soft">Para recuperar de uma vez os históricos lidos pelo leitor antigo (ex.: código
+            fatiado no PDF), selecione vários PDFs: cada arquivo é lido aqui no navegador, a matrícula é
+            extraída do próprio documento e localizada entre os históricos já gravados, e a prévia de cada
+            um é calculada no servidor — sem gravar nada. O lote NUNCA cria histórico novo: arquivo sem
+            histórico gravado, com matrícula em mais de uma matriz ou repetido no lote é só listado, para
+            tratamento individual. “Aplicar lote” atualiza apenas os itens prontos (nenhuma disciplina
+            gravada pode ficar sem reencontro — missing = 0 — e há disciplina entrando ou código
+            corrigido), um a um, com a mesma auditoria do fluxo individual; decisões humanas nunca são
+            tocadas e nenhuma linha é apagada. Item bloqueado ou com falha não impede os demais.</p>
+          <div className="m-toolbar" style={{ margin: '8px 0 0' }}>
+            <label className="m-field">Históricos em PDF (vários arquivos)
+              <input type="file" accept=".pdf,application/pdf" multiple
+                aria-label="Históricos em PDF para atualização em lote"
+                disabled={list === null || batchPhase === 'previa' || batchPhase === 'aplicando'}
+                onChange={e => { const files = Array.from(e.target.files ?? []); e.target.value = '';
+                  if (files.length) void startBatch(files); }} />
+            </label>
+          </div>
+          {list === null && <p className="m-soft" role="status">Carregando os históricos gravados para liberar o lote…</p>}
+          {batchRows && batchRows.length > 0 && (() => {
+            const s = summarizeBatch(batchRows.map(r => r.item));
+            const pendingPreviews = batchRows.filter(r => r.phase === 'previa').length;
+            return (
+              <>
+                <div className="m-summary" aria-label="Resumo da prévia do lote">
+                  <div className="m-stat info"><b>{s.totalArquivos}</b><span>Arquivos no lote</span></div>
+                  <div className="m-stat ok"><b>{s.aplicaveis}</b><span>Prontos para aplicar</span></div>
+                  <div className="m-stat ok"><b>{s.disciplinasRecuperadas}</b><span>Disciplinas a recuperar</span></div>
+                  <div className="m-stat"><b>{s.codigosCorrigidos}</b><span>Códigos a corrigir</span></div>
+                  <div className="m-stat warn"><b>{s.bloqueados}</b><span>Bloqueados (missing &gt; 0)</span></div>
+                  <div className="m-stat"><b>{s.jaAtualizados}</b><span>Já atualizados</span></div>
+                </div>
+                {(s.semHistorico > 0 || s.ambiguos > 0 || s.duplicadosNoLote > 0 || s.errosLeitura > 0) && (
+                  <p className="m-soft" role="status">Fora do lote: {[
+                    s.semHistorico ? `${s.semHistorico} sem histórico gravado` : null,
+                    s.ambiguos ? `${s.ambiguos} ambíguo(s)` : null,
+                    s.duplicadosNoLote ? `${s.duplicadosNoLote} repetido(s) no lote` : null,
+                    s.errosLeitura ? `${s.errosLeitura} com erro de leitura` : null,
+                  ].filter(Boolean).join(' · ')} — ver o motivo na linha de cada arquivo.</p>)}
+                {batchPhase === 'previa' && (
+                  <p className="m-soft" role="status">Calculando as prévias no servidor… {pendingPreviews} restante(s).</p>)}
+                {batchPhase === 'aplicando' && batchProgress && (
+                  <p className="m-soft" role="status">Aplicando o lote… {batchProgress.done} de {batchProgress.total} item(ns) concluído(s).</p>)}
+                <div className="m-scroll" style={{ maxHeight: 420, overflowY: 'auto' }}>
+                  <table aria-label="Prévia consolidada do lote">
+                    <thead><tr><th>Arquivo</th><th>Matrícula</th><th>Matriz</th><th>Gravadas</th><th>Lidas</th>
+                      <th>Entram</th><th>Códigos corrigidos</th><th>Não reencontradas</th><th>Status</th></tr></thead>
+                    <tbody>{batchRows.map(r => {
+                      const c = r.item.classification;
+                      const t = c.kind === 'unico' ? c.transcript : null;
+                      const p = r.item.preview;
+                      return (
+                        <tr key={r.key}><td>{c.filename}</td><td>{c.enrollment || '—'}</td>
+                          <td>{t ? `${t.courseName} · ${t.matrixLabel} v${t.matrixVersion}` : '—'}</td>
+                          <td>{p ? p.existing : '—'}</td><td>{p ? p.read : '—'}</td>
+                          <td>{p ? p.added : '—'}</td><td>{p ? p.codeCorrections : '—'}</td>
+                          <td>{p ? p.missing : '—'}</td><td>{batchStatusLabel(r)}</td></tr>);
+                    })}
+                    </tbody></table></div>
+                <div className="m-actions" style={{ marginTop: 12 }}>
+                  <button type="button" className="m-btn primary"
+                    disabled={batchPhase !== 'pronta' || s.aplicaveis === 0}
+                    onClick={() => void applyBatch()}>Aplicar lote ({s.aplicaveis})</button>
+                  <button type="button" className="m-btn ghost"
+                    disabled={batchPhase === 'previa' || batchPhase === 'aplicando'}
+                    onClick={() => { setBatchRows(null); setBatchPhase('ocioso'); setBatchProgress(null); }}>Limpar lote</button>
+                </div>
+              </>
+            );
           })()}
         </div>
       )}
