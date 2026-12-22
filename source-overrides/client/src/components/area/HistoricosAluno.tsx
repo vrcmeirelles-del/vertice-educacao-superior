@@ -5,9 +5,10 @@ import {
   type MatchResult, type ParsedTranscript,
 } from '@/lib/historicos-aluno';
 import {
-  applyMatrixMigration, applyRematch, decidePendency, getTranscript, importTranscript, listTranscripts,
-  previewMatrixMigration, previewRematch, readTranscriptPdf, revertMatch,
-  type MatrixMigrationPreview, type RematchPreview, type RematchRule, type TranscriptDetail, type TranscriptSummary,
+  applyMatrixMigration, applyRematch, applyTranscriptRefresh, decidePendency, getTranscript, importTranscript, listTranscripts,
+  previewMatrixMigration, previewTranscriptRefresh, previewRematch, readTranscriptPdf, revertMatch,
+  type MatrixMigrationPreview, type RematchPreview, type RematchRule, type TranscriptDetail,
+  type TranscriptRefreshInput, type TranscriptRefreshPreview, type TranscriptSummary,
 } from '@/lib/historicos-aluno-api';
 
 const REMATCH_RULE_LABEL: Record<RematchRule, string> = {
@@ -62,6 +63,8 @@ export default function HistoricosAluno({ institutionId, matrices, canWrite, cou
   const [page, setPage] = useState(1);
   const [rematch, setRematch] = useState<RematchPreview | null>(null);
   const [migration, setMigration] = useState<MatrixMigrationPreview | null>(null);
+  const [refresh, setRefresh] = useState<TranscriptRefreshPreview | null>(null);
+  const [refreshInput, setRefreshInput] = useState<TranscriptRefreshInput | null>(null);
   const [lookup, setLookup] = useState('');
   const detailRef = useRef<HTMLDivElement>(null);
 
@@ -265,20 +268,57 @@ export default function HistoricosAluno({ institutionId, matrices, canWrite, cou
                   ? `${e.sourceSituation} → ${e.situation} · ${situationLabel(e.situation)}`
                   : `${e.situation} · ${situationLabel(e.situation)}`}</td></tr>))}
             </tbody></table></div>
-          <div className="m-actions" style={{ marginTop: 12 }}>
-            <button type="button" className="m-btn primary" disabled={busy || !matrixId || !studentName.trim() || !enrollment.trim()}
-              onClick={() => void run(async () => {
-                const r = await importTranscript(institutionId, { matrixId, studentName, enrollment,
-                  entrySemester: preview.parsed.entrySemester || undefined, entryMode: preview.parsed.entryMode || undefined,
-                  declaredCompletedHours: preview.parsed.declaredCompletedHours,
-                  classGroup: classGroup.trim() || undefined,
-                  overallAverage: preview.parsed.overallAverage, failureCount: preview.parsed.failureCount,
-                  enrollmentSemesters: preview.parsed.enrollmentSemesters,
-                  sourceFilename: preview.filename, sourceSha256: preview.sha256, entries: preview.parsed.entries });
-                setPreview(null); await reload(); setDetail(await getTranscript(institutionId, r.transcriptId));
-                return `Histórico confirmado: ${r.automatic} casamento(s) automático(s), ${r.pending} pendência(s), ${r.proposals} proposta(s) de enriquecimento da matriz.`;
-              })}>Confirmar importação e vincular à matriz</button>
-          </div>
+          {(() => {
+            const existingSame = list?.find(t => t.enrollment === enrollment.trim() && t.matrixId === matrixId) ?? null;
+            const existingOther = !existingSame
+              ? (list?.find(t => t.enrollment === enrollment.trim()) ?? null) : null;
+            if (existingSame) return (
+              <>
+                <p className="m-warnbox">Esta matrícula já tem histórico NESTA matriz ({existingSame.entryCount} disciplina(s)
+                  gravadas). Confirmar como importação nova apagaria todas as linhas dele — inclusive validações
+                  humanas já feitas. Para trazer as disciplinas que a leitura antiga descartou (ex.: código
+                  fatiado no PDF), use a atualização de leitura: ela mantém as linhas e as decisões humanas,
+                  adiciona só o que faltava e registra tudo na auditoria.</p>
+                <div className="m-actions" style={{ marginTop: 12 }}>
+                  <button type="button" className="m-btn primary" disabled={busy}
+                    onClick={() => void run(async () => {
+                      const input: TranscriptRefreshInput = { transcriptId: existingSame.id, enrollment: existingSame.enrollment,
+                        entrySemester: preview.parsed.entrySemester || undefined, entryMode: preview.parsed.entryMode || undefined,
+                        declaredCompletedHours: preview.parsed.declaredCompletedHours,
+                        overallAverage: preview.parsed.overallAverage, failureCount: preview.parsed.failureCount,
+                        enrollmentSemesters: preview.parsed.enrollmentSemesters,
+                        sourceFilename: preview.filename, sourceSha256: preview.sha256, entries: preview.parsed.entries };
+                      setRematch(null); setMigration(null);
+                      setRefreshInput(input);
+                      setRefresh(await previewTranscriptRefresh(institutionId, input));
+                      return `Prévia da atualização de leitura de ${existingSame.enrollment} pronta: confira antes de aplicar.`;
+                    })}>Atualizar a leitura deste histórico</button>
+                </div>
+              </>);
+            return (
+              <>
+                {existingOther && (
+                  <p className="m-warnbox">Esta matrícula já tem histórico em outra matriz
+                    ({existingOther.courseName} · {existingOther.matrixLabel} v{existingOther.matrixVersion}).
+                    Confirmar aqui cria um SEGUNDO registro para o aluno. Se é outra versão da mesma grade,
+                    o caminho é a migração de históricos (botão na linha da matriz publicada, na tabela
+                    “Por curso e matriz”), que move o registro existente sem duplicar.</p>)}
+                <div className="m-actions" style={{ marginTop: 12 }}>
+                  <button type="button" className="m-btn primary" disabled={busy || !matrixId || !studentName.trim() || !enrollment.trim()}
+                    onClick={() => void run(async () => {
+                      const r = await importTranscript(institutionId, { matrixId, studentName, enrollment,
+                        entrySemester: preview.parsed.entrySemester || undefined, entryMode: preview.parsed.entryMode || undefined,
+                        declaredCompletedHours: preview.parsed.declaredCompletedHours,
+                        classGroup: classGroup.trim() || undefined,
+                        overallAverage: preview.parsed.overallAverage, failureCount: preview.parsed.failureCount,
+                        enrollmentSemesters: preview.parsed.enrollmentSemesters,
+                        sourceFilename: preview.filename, sourceSha256: preview.sha256, entries: preview.parsed.entries });
+                      setPreview(null); await reload(); setDetail(await getTranscript(institutionId, r.transcriptId));
+                      return `Histórico confirmado: ${r.automatic} casamento(s) automático(s), ${r.pending} pendência(s), ${r.proposals} proposta(s) de enriquecimento da matriz.`;
+                    })}>Confirmar importação e vincular à matriz</button>
+                </div>
+              </>);
+          })()}
         </div>
       )}
 
@@ -308,14 +348,14 @@ export default function HistoricosAluno({ institutionId, matrices, canWrite, cou
                       {isPublished && m.pendingCount > 0 && (
                         <button type="button" className="m-btn" disabled={busy}
                           onClick={() => void run(async () => {
-                            setMigration(null);
+                            setMigration(null); setRefresh(null); setRefreshInput(null);
                             setRematch(await previewRematch(institutionId, m.matrixId));
                             return `Prévia do recasamento de ${m.courseName} · ${m.matrixLabel} v${m.matrixVersion} pronta: confira antes de aplicar.`;
                           })}>Recasar pendências</button>)}
                       {origins.map(o => (
                         <button key={o.matrixId} type="button" className="m-btn" disabled={busy}
                           onClick={() => void run(async () => {
-                            setRematch(null);
+                            setRematch(null); setRefresh(null); setRefreshInput(null);
                             setMigration(await previewMatrixMigration(institutionId, o.matrixId, m.matrixId));
                             return `Prévia da migração de ${m.courseName} · ${m.matrixLabel} v${o.matrixVersion} → v${m.matrixVersion} pronta: confira antes de aplicar.`;
                           })}>Migrar históricos da v{o.matrixVersion}</button>))}
@@ -422,6 +462,69 @@ export default function HistoricosAluno({ institutionId, matrices, canWrite, cou
                   })}>Aplicar migração</button>
                 <button type="button" className="m-btn ghost" disabled={busy}
                   onClick={() => setMigration(null)}>Cancelar</button>
+              </div>
+            </div>
+          )}
+          {refresh && refreshInput && (
+            <div className="m-panel" aria-label="Prévia da atualização de leitura do histórico">
+              <h4>Atualização de leitura — {refresh.studentName} · {refresh.enrollment} ({refresh.courseName} · {refresh.matrixLabel} v{refresh.matrixVersion})</h4>
+              <p className="m-soft">Prévia calculada no servidor, sem gravar nada. A atualização confronta a
+                leitura nova do PDF com as disciplinas já gravadas DESTE histórico: as que a leitura antiga
+                descartou (ex.: código fatiado no fluxo do PDF) entram como disciplinas novas, com o
+                casamento da importação (código exato → nome + CH); as já gravadas são mantidas na mesma
+                linha, com leitura e casamento recalculados; as que têm decisão humana (validada ou
+                rejeitada) NÃO são tocadas; e nenhuma disciplina gravada é apagada — a que a leitura nova
+                não reencontrar é só contada abaixo, para conferência. Tudo fica na auditoria do histórico
+                (eventos “refresh”), e casamentos refeitos podem ser revertidos um a um na trajetória.</p>
+              <div className="m-summary">
+                <div className="m-stat info"><b>{refresh.existing}</b><span>Disciplinas gravadas</span></div>
+                <div className="m-stat info"><b>{refresh.read}</b><span>Lidas agora</span></div>
+                <div className="m-stat ok"><b>{refresh.added}</b><span>Entram (não havia)</span></div>
+                <div className="m-stat"><b>{refresh.kept}</b><span>Mantidas</span></div>
+                <div className="m-stat"><b>{refresh.codeCorrections}</b><span>Códigos corrigidos</span></div>
+                <div className="m-stat warn"><b>{refresh.preservedHuman}</b><span>Decisões humanas preservadas</span></div>
+                <div className="m-stat bad"><b>{refresh.missing}</b><span>Não reencontradas (ficam)</span></div>
+              </div>
+              <p className="m-soft">Das que entram: {refresh.addedAutomatic} casam automaticamente e {refresh.addedPending} viram
+                pendência de validação humana.</p>
+              {refresh.samples.added.length > 0 && (
+                <>
+                  <h4 style={{ marginTop: 16 }}>Disciplinas que entram (amostra)</h4>
+                  <div className="m-scroll"><table aria-label="Amostras da atualização de leitura">
+                    <thead><tr><th>Código</th><th>Disciplina</th><th>Período</th><th>CH</th><th>Casamento</th></tr></thead>
+                    <tbody>{refresh.samples.added.map((s, i) => (
+                      <tr key={i}><td>{s.code}</td><td>{s.name}</td><td>{s.period}º</td><td>{s.hours}h</td>
+                        <td>{s.rule === 'codigo_exato' ? 'Código exato' : s.rule === 'nome_ch' ? 'Nome + CH' : 'Pendência'}</td></tr>))}
+                    </tbody></table></div>
+                </>)}
+              {refresh.samples.corrected.length > 0 && (
+                <>
+                  <h4 style={{ marginTop: 16 }}>Códigos corrigidos pela leitura nova (amostra)</h4>
+                  <div className="m-scroll"><table aria-label="Correções de código da atualização">
+                    <thead><tr><th>De</th><th>Para</th><th>Disciplina</th></tr></thead>
+                    <tbody>{refresh.samples.corrected.map((s, i) => (
+                      <tr key={i}><td>{s.fromCode}</td><td>{s.toCode}</td><td>{s.name} ({s.period}º)</td></tr>))}
+                    </tbody></table></div>
+                </>)}
+              {refresh.missing > 0 && (
+                <p className="m-warnbox">{refresh.missing} disciplina(s) gravada(s) não foi(ram) reencontrada(s)
+                  nesta leitura — ela(s) NÃO será(ão) apagada(s); confira depois na trajetória
+                  {refresh.samples.missing.length > 0 && <> (amostra: {refresh.samples.missing.map(s => `${s.code} · ${s.name}`).join('; ')})</>}.</p>)}
+              <div className="m-actions" style={{ marginTop: 12 }}>
+                <button type="button" className="m-btn primary" disabled={busy || (refresh.added === 0 && refresh.codeCorrections === 0)}
+                  onClick={() => void run(async () => {
+                    const r = await applyTranscriptRefresh(institutionId, refreshInput);
+                    const transcriptId = r.transcriptId;
+                    setRefresh(null); setRefreshInput(null); setPreview(null);
+                    await reload(); setDetail(await getTranscript(institutionId, transcriptId));
+                    return `Leitura atualizada: ${r.added} disciplina(s) recuperada(s) `
+                      + `(${r.addedAutomatic} casada(s), ${r.addedPending} em pendência), `
+                      + `${r.updated} linha(s) atualizada(s) (${r.codeCorrections} código(s) corrigido(s)), `
+                      + `${r.preservedHuman} decisão(ões) humana(s) preservada(s), `
+                      + `${r.missing} não reencontrada(s) (mantidas), ${r.proposals} proposta(s) de enriquecimento.`;
+                  })}>Aplicar atualização de leitura</button>
+                <button type="button" className="m-btn ghost" disabled={busy}
+                  onClick={() => { setRefresh(null); setRefreshInput(null); }}>Cancelar</button>
               </div>
             </div>
           )}
