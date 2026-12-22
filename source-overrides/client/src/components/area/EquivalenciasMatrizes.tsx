@@ -90,6 +90,9 @@ export default function EquivalenciasMatrizes({
   const [groupDecisions, setGroupDecisions] = useState<GroupDecision[]>([]);
   const [filter, setFilter] = useState<'todos' | 'revisar' | 'sem-candidato' | 'homologadas'>('todos');
   const [showAutoReport, setShowAutoReport] = useState(false);
+  // Confirmação dentro da tela (não window.confirm): o diálogo nativo é
+  // cancelado sozinho pelo navegador automatizado e trava a operação.
+  const [pendingConfirm, setPendingConfirm] = useState<'publish' | 'archive' | null>(null);
 
   const reloadSets = useCallback(async () => {
     try {
@@ -363,7 +366,7 @@ export default function EquivalenciasMatrizes({
 
   async function publish() {
     if (!setId) return;
-    if (!window.confirm('Publicar este conjunto de equivalências? Publicado é imutável; correção abre nova versão. As duas matrizes precisam estar publicadas ou arquivadas.')) return;
+    setPendingConfirm(null);
     setBusy(true);
     setError('');
     try {
@@ -373,6 +376,23 @@ export default function EquivalenciasMatrizes({
       await reloadSets();
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Publicação recusada pelo servidor.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function archive() {
+    if (!setId) return;
+    setPendingConfirm(null);
+    setBusy(true);
+    setError('');
+    try {
+      await archiveEquivalenceSet(institutionId, setId);
+      setSetStatus('archived');
+      setNotice('Conjunto arquivado.');
+      await reloadSets();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Operação recusada.');
     } finally {
       setBusy(false);
     }
@@ -630,7 +650,7 @@ export default function EquivalenciasMatrizes({
               <button type="button" className="m-btn primary" disabled={busy} onClick={() => void save()}>
                 Salvar conjunto em rascunho
               </button>
-              <button type="button" className="m-btn primary" disabled={busy || !setId || setStatus !== 'draft'} onClick={() => void publish()}>
+              <button type="button" className="m-btn primary" disabled={busy || !setId || setStatus !== 'draft'} onClick={() => setPendingConfirm('publish')}>
                 Publicar conjunto
               </button>
               {setId && setStatus === 'published' && (
@@ -648,18 +668,7 @@ export default function EquivalenciasMatrizes({
                 </button>
               )}
               {setId && setStatus !== 'archived' && (
-                <button type="button" className="m-btn" disabled={busy} onClick={() => void (async () => {
-                  if (!window.confirm('Arquivar este conjunto? O conteúdo é preservado.')) return;
-                  setBusy(true);
-                  try {
-                    await archiveEquivalenceSet(institutionId, setId);
-                    setSetStatus('archived');
-                    setNotice('Conjunto arquivado.');
-                    await reloadSets();
-                  } catch (e) {
-                    setError(e instanceof Error ? e.message : 'Operação recusada.');
-                  } finally { setBusy(false); }
-                })()}>
+                <button type="button" className="m-btn" disabled={busy} onClick={() => setPendingConfirm('archive')}>
                   Arquivar
                 </button>
               )}
@@ -668,6 +677,26 @@ export default function EquivalenciasMatrizes({
                   Publicação indisponível enquanto origem ou destino estiver em rascunho — candidatas e simulação já funcionam.
                 </span>
               )}
+            </div>
+          )}
+          {canWrite && pendingConfirm && (
+            <div role="alertdialog" aria-label={pendingConfirm === 'publish' ? 'Confirmar publicação do conjunto' : 'Confirmar arquivamento do conjunto'} style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center', marginTop: 12 }}>
+              <span>
+                {pendingConfirm === 'publish'
+                  ? 'Publicar este conjunto de equivalências? Publicado é imutável; correção abre nova versão. As duas matrizes precisam estar publicadas ou arquivadas.'
+                  : 'Arquivar este conjunto? O conteúdo é preservado.'}
+              </span>
+              <button
+                type="button"
+                className="m-btn primary"
+                disabled={busy}
+                onClick={() => void (pendingConfirm === 'publish' ? publish() : archive())}
+              >
+                {pendingConfirm === 'publish' ? 'Confirmar publicação' : 'Confirmar arquivamento'}
+              </button>
+              <button type="button" className="m-btn" disabled={busy} onClick={() => setPendingConfirm(null)}>
+                Cancelar
+              </button>
             </div>
           )}
         </>
