@@ -184,6 +184,45 @@ export const previewRematch = (institutionId: string, matrixId: string) =>
 export const applyRematch = (institutionId: string, matrixId: string) =>
   call<RematchResult>(institutionId, 'rematch_apply', { matrixId });
 
+/** Migração de históricos entre versões da mesma grade (ações
+ * 'migrate_preview' e 'migrate_apply' da mesma RPC, migração
+ * 20261221210000): re-vincula os históricos da versão de ORIGEM
+ * (tipicamente arquivada) à versão de DESTINO publicada e refaz o
+ * casamento NO LUGAR — nenhum registro novo de histórico é criado.
+ * Validações humanas são preservadas (validado remapeado mantém a
+ * decisão; validado sem correspondente volta a pendência com a decisão
+ * anterior registrada na auditoria; rejeitado não é tocado). Histórico
+ * cuja matrícula já tem registro no destino é pulado e contado em
+ * conflicts/conflictsSkipped. A prévia é dry-run. Sem a migração
+ * aplicada no servidor, as chamadas recebem "Operação inválida." e a
+ * tela mostra a mensagem, sem alterar nada. */
+export interface MatrixMigrationPreview {
+  fromMatrixId: string; fromVersion: number;
+  toMatrixId: string; toVersion: number;
+  courseId: string; courseName: string; matrixLabel: string;
+  /** Históricos na origem; conflicts = pulados (matrícula já no destino). */
+  transcripts: number; conflicts: number; migratable: number;
+  automaticKept: number; automaticUnmatched: number;
+  validatedKept: number; validatedUnmatched: number;
+  rejectedPreserved: number;
+  pendingBefore: number; pendingResolved: number; pendingAfter: number;
+  byRule: Record<RematchRule, number>;
+  samples: Record<RematchRule, RematchSample[]>;
+}
+export interface MatrixMigrationResult {
+  fromMatrixId: string; fromVersion: number;
+  toMatrixId: string; toVersion: number;
+  transcriptsMigrated: number; conflictsSkipped: number;
+  automaticKept: number; automaticUnmatched: number;
+  validatedKept: number; validatedUnmatched: number;
+  matched: number; byRule: Record<RematchRule, number>;
+  proposals: number; stillPending: number;
+}
+export const previewMatrixMigration = (institutionId: string, fromMatrixId: string, toMatrixId: string) =>
+  call<MatrixMigrationPreview>(institutionId, 'migrate_preview', { fromMatrixId, toMatrixId });
+export const applyMatrixMigration = (institutionId: string, fromMatrixId: string, toMatrixId: string) =>
+  call<MatrixMigrationResult>(institutionId, 'migrate_apply', { fromMatrixId, toMatrixId });
+
 /** Lê o PDF no navegador: pré-visualização + SHA-256. Nada vai ao servidor aqui. */
 export async function readTranscriptPdf(file: File): Promise<{ parsed: ParsedTranscript; sha256: string }> {
   if (!/\.pdf$/i.test(file.name)) throw new Error('Selecione o histórico em PDF.');
