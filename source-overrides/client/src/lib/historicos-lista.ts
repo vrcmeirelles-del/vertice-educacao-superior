@@ -75,6 +75,53 @@ export function summarizeTranscripts(list: readonly TranscriptListItem[]): Trans
   };
 }
 
+/** Referência mínima de uma versão de matriz para a migração entre
+ * versões da mesma grade (MatrixSummary da API a satisfaz). */
+export interface MatrixVersionRef {
+  id: string; courseId: string; courseName: string;
+  label: string; version: number; status: string;
+}
+
+/** Linhas da tabela "Por curso e matriz" incluindo os DESTINOS de
+ * migração que ainda não têm nenhum histórico.
+ *
+ * O resumo por matriz (summarizeTranscripts) só agrega matrizes COM
+ * históricos — afinal ele nasce da lista de históricos. Mas a ação de
+ * migrar mora na linha da matriz PUBLICADA de destino, e o caso para o
+ * qual a migração existe é justamente a republicação: a nova versão
+ * publicada com ZERO históricos e todos eles presos na versão anterior.
+ * Sem a linha sintética (zerada) desse destino, o botão nunca aparece
+ * (falha medida em produção, Matemática Semi GRADE 01 v3, 2026-12-21).
+ *
+ * Só entra como destino a matriz publicada, fora do resumo, que tenha
+ * ao menos uma origem migrável no resumo: outra versão da mesma grade
+ * (mesmo curso e rótulo) com históricos. A ordenação é a mesma do
+ * resumo — curso, rótulo, versão — para o destino ficar ao lado das
+ * suas origens. */
+export function withMigrationTargetRows(
+  byMatrix: readonly MatrixTranscriptSummary[],
+  matrices: readonly MatrixVersionRef[],
+): MatrixTranscriptSummary[] {
+  const present = new Set(byMatrix.map(m => m.matrixId));
+  const extra: MatrixTranscriptSummary[] = [];
+  for (const m of matrices) {
+    if (m.status !== 'published' || present.has(m.id)) continue;
+    const hasOrigin = byMatrix.some(o => o.courseId === m.courseId
+      && o.matrixLabel === m.label && o.matrixId !== m.id && o.transcripts > 0);
+    if (!hasOrigin) continue;
+    extra.push({
+      matrixId: m.id, courseId: m.courseId, courseName: m.courseName,
+      matrixLabel: m.label, matrixVersion: m.version,
+      transcripts: 0, studentsWithPendencies: 0, pendingCount: 0,
+    });
+  }
+  if (!extra.length) return [...byMatrix];
+  return [...byMatrix, ...extra].sort((a, b) =>
+    a.courseName.localeCompare(b.courseName, 'pt-BR')
+    || a.matrixLabel.localeCompare(b.matrixLabel, 'pt-BR')
+    || a.matrixVersion - b.matrixVersion);
+}
+
 /** Curso do cadastro da instituição (o que o Workspace já carrega). */
 export interface InstitutionCourseRef {
   id: string; name: string;

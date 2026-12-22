@@ -327,6 +327,101 @@ describe('Históricos — migração entre versões da mesma grade', () => {
   });
 });
 
+describe('Históricos — migração quando a nova versão ainda NÃO tem históricos (caso real)', () => {
+  // Produção, Matemática Semi GRADE 01 (2026-12-21): a v3 foi
+  // publicada na republicação e a v1 arquivada com os 9 históricos —
+  // a v3 ficou com ZERO. O resumo por matriz só lista quem tem
+  // históricos, então a v3 não tinha linha e o botão de migrar não
+  // aparecia justamente no caso para o qual a migração existe.
+  const ZERO_MATRICES = [
+    { id: 'mv1', courseId: 'c9', courseName: 'Matemática', label: 'GRADE 01', shift: 'A confirmar',
+      modality: 'Semipresencial', validFromSemester: '2026/1', validToSemester: null,
+      status: 'archived', version: 1 } as never,
+    { id: 'mv3', courseId: 'c9', courseName: 'Matemática', label: 'GRADE 01', shift: 'A confirmar',
+      modality: 'Semipresencial', validFromSemester: '2026/1', validToSemester: null,
+      status: 'published', version: 3 } as never,
+  ];
+  // As 9 matrículas e pendências do piloto real (soma 67).
+  const PEND: [string, number][] = [
+    ['10500284', 6], ['10500174', 7], ['10500288', 6], ['10500257', 9], ['10500269', 9],
+    ['10500282', 6], ['10500281', 6], ['10500098', 9], ['10500252', 9],
+  ];
+  const ZERO_TRANSCRIPTS = PEND.map(([enrollment, pendingCount], i) => ({
+    ...summary(i), id: `zt${i}`, matrixId: 'mv1', courseId: 'c9', courseName: 'Matemática',
+    matrixLabel: 'GRADE 01', matrixVersion: 1, enrollment, pendingCount,
+  }));
+  const ZERO_PREVIEW = {
+    fromMatrixId: 'mv1', fromVersion: 1, toMatrixId: 'mv3', toVersion: 3,
+    courseId: 'c9', courseName: 'Matemática', matrixLabel: 'GRADE 01',
+    transcripts: 9, conflicts: 0, migratable: 9,
+    automaticKept: 40, automaticUnmatched: 3, validatedKept: 0, validatedUnmatched: 0,
+    rejectedPreserved: 0, pendingBefore: 67, pendingResolved: 21, pendingAfter: 49,
+    byRule: { codigo_exato: 4, code_period: 2, code_name: 6, name_cross_code: 9 },
+    samples: {
+      codigo_exato: [], code_period: [], code_name: [],
+      name_cross_code: [{ enrollment: '10500098', studentName: 'Aluno 008',
+        entryCode: '02', entryName: 'HISTÓRIAE FILOSOFIADAEDUCAÇÃO', entryPeriod: 1, entryHours: 100,
+        componentCode: 'LDGE021234', componentName: 'HISTÓRIA E FILOSOFIA DA EDUCAÇÃO', componentPeriod: 1, componentHours: 100 }],
+    },
+  };
+  const matrixRow = (version: string) =>
+    [...host.querySelectorAll('table[aria-label="Históricos por curso e matriz"] tbody tr')]
+      .find(r => r.textContent!.includes(`v${version}`));
+  const rowButton = (version: string, text: string) => {
+    const row = matrixRow(version);
+    return row ? [...row.querySelectorAll('button')].find(b => b.textContent === text) : undefined;
+  };
+
+  beforeEach(() => {
+    api.list.mockReset().mockResolvedValue({ canWrite: true, transcripts: ZERO_TRANSCRIPTS });
+    api.migrationPreview.mockReset().mockResolvedValue(ZERO_PREVIEW);
+    api.migrationApply.mockReset().mockResolvedValue({
+      fromMatrixId: 'mv1', fromVersion: 1, toMatrixId: 'mv3', toVersion: 3,
+      transcriptsMigrated: 9, conflictsSkipped: 0, automaticKept: 40, automaticUnmatched: 3,
+      validatedKept: 0, validatedUnmatched: 0, matched: 21,
+      byRule: { codigo_exato: 4, code_period: 2, code_name: 6, name_cross_code: 9 },
+      proposals: 5, stillPending: 49,
+    });
+  });
+  async function renderZero() {
+    await act(async () => root.render(
+      <HistoricosAluno institutionId="i1" matrices={ZERO_MATRICES} canWrite />));
+  }
+
+  it('a v3 publicada ganha linha zerada na tabela e oferece migrar os históricos da v1', async () => {
+    await renderZero();
+    const rows = host.querySelectorAll('table[aria-label="Históricos por curso e matriz"] tbody tr');
+    expect(rows).toHaveLength(2);
+    // Linha da v3: 0 históricos, mas com a ação de migrar.
+    expect(matrixRow('3')).toBeTruthy();
+    expect(matrixRow('3')!.textContent).toContain('Matemática');
+    expect(rowButton('3', 'Migrar históricos da v1')).toBeTruthy();
+    // A v3 não tem pendências próprias: nada de recasamento nela.
+    expect(rowButton('3', 'Recasar pendências')).toBeUndefined();
+    // A v1 arquivada segue sem ação nenhuma.
+    expect(rowButton('1', 'Migrar históricos da v1')).toBeUndefined();
+    expect(rowButton('1', 'Recasar pendências')).toBeUndefined();
+  });
+
+  it('clicar abre a prévia (9 migráveis, 0 conflitos) e aplicar chama o servidor', async () => {
+    await renderZero();
+    await act(async () => rowButton('3', 'Migrar históricos da v1')!.click());
+    expect(api.migrationPreview).toHaveBeenCalledWith('i1', 'mv1', 'mv3');
+    expect(api.migrationApply).not.toHaveBeenCalled();
+    const panel = host.querySelector('[aria-label="Prévia da migração de históricos"]')!;
+    expect(panel.textContent).toContain('Migração de históricos — Matemática · GRADE 01 v1 → v3');
+    expect(panel.textContent).toContain('Históricos na v1');
+    expect(panel.textContent).toContain('Migráveis');
+    expect(panel.textContent).toContain('Em conflito (já na v3)');
+    expect(panel.textContent).toContain('LDGE021234 · HISTÓRIA E FILOSOFIA DA EDUCAÇÃO');
+    await act(async () => button('Aplicar migração').click());
+    expect(api.migrationApply).toHaveBeenCalledWith('i1', 'mv1', 'mv3');
+    expect(host.textContent).toContain('Migração aplicada: 9 histórico(s) movido(s) da v1 para a v3');
+    expect(host.textContent).toContain('21 pendência(s) resolvida(s)');
+    expect(host.querySelector('[aria-label="Prévia da migração de históricos"]')).toBeNull();
+  });
+});
+
 describe('Históricos — cursos sem alunos em 2026/2', () => {
   // Cadastro da instituição: Direito (c1) e Administração (c2) têm
   // históricos na massa ALL; Serviço Social (c3) não tem matriz nem

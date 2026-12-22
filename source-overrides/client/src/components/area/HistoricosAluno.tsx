@@ -23,6 +23,7 @@ const MATCH_RULE_LABEL: Record<string, string> = {
 };
 import {
   coursesWithoutTranscripts, filterTranscripts, lookupStudents, paginateTranscripts, summarizeTranscripts,
+  withMigrationTargetRows,
   type EmptyCourseMatrixState, type MatrixTranscriptSummary, type SituationFilter,
 } from '@/lib/historicos-lista';
 
@@ -78,20 +79,27 @@ export default function HistoricosAluno({ institutionId, matrices, canWrite, cou
   const summary = useMemo(() => (list ? summarizeTranscripts(list) : null), [list]);
   /** Status de cada matriz (para só oferecer recasamento em publicada). */
   const matrixStatusById = useMemo(() => new Map(matrices.map(x => [x.id, x.status])), [matrices]);
+  /** Linhas da tabela "Por curso e matriz": o resumo (só matrizes COM
+   * históricos) mais os destinos de migração ainda sem históricos —
+   * sem eles, a republicação (nova versão publicada com zero históricos
+   * e todos presos na versão anterior) não tem linha onde o botão de
+   * migrar possa aparecer. */
+  const matrixRows = useMemo(() => (summary
+    ? withMigrationTargetRows(summary.byMatrix, matrices) : []), [summary, matrices]);
   /** Migração entre versões: para cada matriz PUBLICADA, as outras
    * versões da mesma grade (mesmo curso e rótulo) que ainda têm
    * históricos vinculados — são as origens migráveis para ela. */
   const migrationOriginsByTarget = useMemo(() => {
     const map = new Map<string, MatrixTranscriptSummary[]>();
     if (!summary) return map;
-    for (const target of summary.byMatrix) {
+    for (const target of matrixRows) {
       if (matrixStatusById.get(target.matrixId) !== 'published') continue;
       const origins = summary.byMatrix.filter(o => o.courseId === target.courseId
         && o.matrixLabel === target.matrixLabel && o.matrixId !== target.matrixId && o.transcripts > 0);
       if (origins.length) map.set(target.matrixId, origins);
     }
     return map;
-  }, [summary, matrixStatusById]);
+  }, [summary, matrixRows, matrixStatusById]);
   const emptyCourses = useMemo(() => (list ? coursesWithoutTranscripts(courses, matrices, list) : []),
     [list, courses, matrices]);
   const courseOptions = useMemo(() => (summary ? summary.byCourse : []), [summary]);
@@ -288,7 +296,7 @@ export default function HistoricosAluno({ institutionId, matrices, canWrite, cou
           <h4>Por curso e matriz</h4>
           <div className="m-scroll"><table aria-label="Históricos por curso e matriz">
             <thead><tr><th>Curso</th><th>Matriz</th><th>Históricos</th><th>Alunos com pendência</th><th>Pendências</th><th>Ações</th></tr></thead>
-            <tbody>{summary.byMatrix.map(m => {
+            <tbody>{matrixRows.map(m => {
               const isPublished = matrixStatusById.get(m.matrixId) === 'published';
               const origins = migrationOriginsByTarget.get(m.matrixId) ?? [];
               const hasActions = canWrite && ((isPublished && m.pendingCount > 0) || origins.length > 0);

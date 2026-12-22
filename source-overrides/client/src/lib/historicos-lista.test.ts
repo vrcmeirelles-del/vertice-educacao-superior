@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   coursesWithoutTranscripts, EMPTY_TRANSCRIPT_FILTERS, filterTranscripts, lookupStudents, paginateTranscripts,
   STUDENT_LOOKUP_LIMIT, summarizeTranscripts,
-  TRANSCRIPT_PAGE_SIZE, type TranscriptListItem,
+  TRANSCRIPT_PAGE_SIZE, withMigrationTargetRows,
+  type MatrixTranscriptSummary, type MatrixVersionRef, type TranscriptListItem,
 } from '@/lib/historicos-lista';
 
 const item = (over: Partial<TranscriptListItem> = {}): TranscriptListItem => ({
@@ -190,5 +191,62 @@ describe('busca direta do aluno (atalho da trajetória)', () => {
 
   it('sem casamento, devolve vazio (a tela mostra o estado vazio)', () => {
     expect(lookupStudents(list, 'xyz')).toEqual({ matches: [], totalMatches: 0, exactEnrollment: null });
+  });
+});
+
+describe('destinos de migração sem históricos (linha da tabela por curso e matriz)', () => {
+  // Cenário real (Matemática Semi, 2026-12-21): a GRADE 01 foi
+  // republicada — v1 arquivada com os 9 históricos, v3 publicada com
+  // ZERO. O resumo só traz a v1; sem a linha sintética da v3, o botão
+  // "Migrar históricos da v1" não aparece em lugar nenhum.
+  const byMatrix: MatrixTranscriptSummary[] = [
+    { matrixId: 'mv1', courseId: 'c9', courseName: 'Matemática', matrixLabel: 'GRADE 01',
+      matrixVersion: 1, transcripts: 9, studentsWithPendencies: 9, pendingCount: 67 },
+    { matrixId: 'm1', courseId: 'c1', courseName: 'Direito', matrixLabel: 'Grade 02',
+      matrixVersion: 1, transcripts: 40, studentsWithPendencies: 14, pendingCount: 28 },
+  ];
+  const ref = (over: Partial<MatrixVersionRef> = {}): MatrixVersionRef => ({
+    id: 'mv3', courseId: 'c9', courseName: 'Matemática', label: 'GRADE 01',
+    version: 3, status: 'published', ...over,
+  });
+
+  it('inclui a publicada sem históricos que tem origem com históricos, zerada e ao lado da origem', () => {
+    const rows = withMigrationTargetRows(byMatrix, [ref(),
+      ref({ id: 'mv1', version: 1, status: 'archived' })]);
+    expect(rows.map(r => [r.courseName, r.matrixVersion, r.transcripts])).toEqual([
+      ['Direito', 1, 40], ['Matemática', 1, 9], ['Matemática', 3, 0],
+    ]);
+    const target = rows.find(r => r.matrixId === 'mv3')!;
+    expect(target).toMatchObject({ studentsWithPendencies: 0, pendingCount: 0, matrixLabel: 'GRADE 01' });
+  });
+
+  it('não inclui rascunho nem arquivada sem históricos', () => {
+    expect(withMigrationTargetRows(byMatrix, [ref({ status: 'draft' })])).toHaveLength(2);
+    expect(withMigrationTargetRows(byMatrix, [ref({ status: 'archived' })])).toHaveLength(2);
+  });
+
+  it('não inclui publicada sem origem migrável (nenhuma outra versão com históricos)', () => {
+    expect(withMigrationTargetRows(byMatrix, [
+      ref({ id: 'mx', courseId: 'c7', courseName: 'Psicologia', label: 'Grade 01', version: 1 }),
+    ])).toHaveLength(2);
+    // Outra versão da mesma grade, mas também sem históricos, não é origem:
+    // sem nenhuma versão com históricos no resumo, a publicada não entra.
+    const onlyDireito = byMatrix.filter(r => r.courseId === 'c1');
+    expect(withMigrationTargetRows(onlyDireito, [
+      ref(), ref({ id: 'mv1', version: 1, status: 'archived' }),
+    ])).toHaveLength(1);
+  });
+
+  it('não duplica a publicada que já está no resumo', () => {
+    const withTarget = [...byMatrix,
+      { matrixId: 'mv3', courseId: 'c9', courseName: 'Matemática', matrixLabel: 'GRADE 01',
+        matrixVersion: 3, transcripts: 2, studentsWithPendencies: 1, pendingCount: 4 }];
+    const rows = withMigrationTargetRows(withTarget, [ref()]);
+    expect(rows).toHaveLength(3);
+    expect(rows.find(r => r.matrixId === 'mv3')!.transcripts).toBe(2);
+  });
+
+  it('sem destino novo, devolve as linhas do resumo intactas', () => {
+    expect(withMigrationTargetRows(byMatrix, [])).toEqual(byMatrix);
   });
 });
