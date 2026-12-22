@@ -478,6 +478,38 @@ function detailedEntriesFromLines(lines: string[]): TranscriptEntryInput[] {
 }
 
 /**
+ * Código da disciplina na forma célula-por-linha, a partir do fragmento em
+ * `start`: a célula do código pode sair FATIADA em fragmentos consecutivos
+ * do fluxo ("F"+"ARM07" = FARM07, "MA"+"T04" = MAT04, "1"+"1" = 11) e
+ * nenhuma das metades, sozinha, é um código válido — sem recomposição, a
+ * disciplina inteira era descartada (auditoria de semestres 2026-12-21, G1:
+ * 1.824 disciplinas perdidas em 529 históricos). Junta fragmentos até
+ * formar um código do vocabulário (ANY_CODE_SRC). Formado o código, ele
+ * ainda pode estar truncado no meio do sufixo numérico: o restante do
+ * sufixo vira um fragmento só de dígitos no lugar do primeiro fragmento do
+ * nome ("E1"+"1" = E11, com o nome lido "1BIOSSEGURANÇA…"; "B1"+"151"+"13"
+ * = B115113) — fragmentos só de dígitos são absorvidos enquanto a junção
+ * continuar um código válido (nome de disciplina não começa com fragmento
+ * só de dígitos neste layout). Devolve o código e quantos fragmentos ele
+ * consumiu, ou null quando nenhuma junção forma código.
+ */
+function slicedCodeAt(lines: string[], start: number): { code: string; fragments: number } | null {
+  let acc = lines[start] ?? '';
+  let n = 1;
+  while (!DETAILED_CODE_RE.test(acc) && n < 4 && start + n < lines.length) {
+    acc += lines[start + n]; n += 1;
+  }
+  if (!DETAILED_CODE_RE.test(acc)) return null;
+  while (n < 5 && start + n < lines.length) {
+    const frag = lines[start + n];
+    if (!/^\d+$/.test(frag) || acc.length + frag.length > 14) break;
+    if (!DETAILED_CODE_RE.test(acc + frag)) break;
+    acc += frag; n += 1;
+  }
+  return { code: acc, fragments: n };
+}
+
+/**
  * Forma célula-por-linha: período, código, fragmentos do nome e a âncora da
  * cauda — tipo, créditos, C.H., 4 notas, faltas (opcional) e situação. A
  * âncora completa é específica o bastante para não casar com texto comum.
@@ -487,11 +519,12 @@ function detailedEntriesFromFragments(lines: string[]): TranscriptEntryInput[] {
   let i = 0;
   while (i < lines.length) {
     const p = lines[i].match(DETAILED_PERIOD_RE);
-    const c = p ? (lines[i + 1] ?? '').match(DETAILED_CODE_RE) : null;
+    const c = p ? slicedCodeAt(lines, i + 1) : null;
     if (!p || !c) { i += 1; continue; }
+    const nameStart = i + 1 + c.fragments;
     let end = -1; let media = ''; let situation = ''; let hours = ''; let nameEnd = -1;
     let absences: number | null = null;
-    for (let k = i + 3; k <= i + 16 && k + 6 < lines.length; k += 1) {
+    for (let k = nameStart + 1; k <= nameStart + 14 && k + 6 < lines.length; k += 1) {
       const tipo = lines[k];
       if (!DETAILED_TYPE_RE.test(tipo) || DETAILED_SITUATION_RE.test(tipo)) continue;
       if (!DETAILED_INT_RE.test(lines[k + 1] ?? '') || !DETAILED_INT_RE.test(lines[k + 2] ?? '')) continue;
@@ -499,11 +532,14 @@ function detailedEntriesFromFragments(lines: string[]): TranscriptEntryInput[] {
       const after = lines[k + 7] ?? '';
       // A sigla da situação pode vir fatiada em duas letras ("A"+"C").
       const splitSit = (a: string, b: string) => (/^[A-Za-z]$/.test(a) && /^[A-Za-z]$/.test(b) && DETAILED_SITUATION_RE.test(a + b) ? a + b : '');
-      // A FALTAS também pode vir fatiada, dígito a dígito ("1"+"1" = 11):
-      // sem a âncora desse fatiamento, a cauda não casa na própria linha
-      // e a varredura funde a disciplina com a seguinte (visto no hisd
-      // real da Enfermagem, na linha do código 06).
-      const splitDigit = (v: string) => /^\d$/.test(v);
+      // A FALTAS também pode vir fatiada em dois fragmentos de dígitos
+      // ("1"+"1" = 11; "1"+"16" = 116): sem a âncora desse fatiamento, a
+      // cauda não casa na própria linha e a varredura funde a disciplina
+      // com a seguinte (visto no hisd real da Enfermagem, na linha do
+      // código 06) ou a descarta (visto no hisd real da Biomedicina, na
+      // linha do código B01, FALTAS 116 fatiada "1"+"16").
+      const splitAbsences = (a: string, b: string) => (
+        /^\d{1,2}$/.test(a) && /^\d{1,3}$/.test(b) && a.length + b.length <= 4 ? a + b : '');
       if (DETAILED_SITUATION_RE.test(after)) { // AC: FALTAS vazia na fonte.
         situation = after; end = k + 8; absences = null;
       } else if (DETAILED_INT_RE.test(after) && DETAILED_SITUATION_RE.test(lines[k + 8] ?? '')) {
@@ -512,18 +548,18 @@ function detailedEntriesFromFragments(lines: string[]): TranscriptEntryInput[] {
         situation = splitSit(after, lines[k + 8] ?? ''); end = k + 9; absences = null;
       } else if (DETAILED_INT_RE.test(after) && splitSit(lines[k + 8] ?? '', lines[k + 9] ?? '')) {
         situation = splitSit(lines[k + 8] ?? '', lines[k + 9] ?? ''); end = k + 10; absences = Number(after);
-      } else if (splitDigit(after) && splitDigit(lines[k + 8] ?? '') && DETAILED_SITUATION_RE.test(lines[k + 9] ?? '')) {
+      } else if (splitAbsences(after, lines[k + 8] ?? '') && DETAILED_SITUATION_RE.test(lines[k + 9] ?? '')) {
         situation = lines[k + 9]; end = k + 10; absences = Number(after + lines[k + 8]);
-      } else if (splitDigit(after) && splitDigit(lines[k + 8] ?? '') && splitSit(lines[k + 9] ?? '', lines[k + 10] ?? '')) {
+      } else if (splitAbsences(after, lines[k + 8] ?? '') && splitSit(lines[k + 9] ?? '', lines[k + 10] ?? '')) {
         situation = splitSit(lines[k + 9] ?? '', lines[k + 10] ?? ''); end = k + 11; absences = Number(after + lines[k + 8]);
       } else continue;
       hours = lines[k + 2]; media = lines[k + 6]; nameEnd = k;
       break;
     }
     if (end < 0 || nameEnd < 0) { i += 1; continue; }
-    const name = lines.slice(i + 2, nameEnd).join('').replace(/\s+/g, ' ').trim();
+    const name = lines.slice(nameStart, nameEnd).join('').replace(/\s+/g, ' ').trim();
     if (!name) { i += 1; continue; }
-    entries.push(detailedEntry(p[1], name, c[1], hours, media, situation, lines.slice(i, end).join(' '), absences));
+    entries.push(detailedEntry(p[1], name, c.code, hours, media, situation, lines.slice(i, end).join(' '), absences));
     i = end;
   }
   return entries;

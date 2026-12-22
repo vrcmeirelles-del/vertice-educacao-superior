@@ -340,6 +340,60 @@ describe('histórico DETALHADO do e-ORBIT (hisd)', () => {
   });
 });
 
+/**
+ * Código FATIADO no fluxo do hisd (auditoria de semestres 2026-12-21, G1):
+ * a célula do código sai em fragmentos consecutivos e nenhuma metade,
+ * sozinha, é código válido — o parser descartava a disciplina inteira
+ * (1.824 perdidas em 529 históricos do corpus real). Padrões reais
+ * anonimizados: "F"+"ARM07" (Farmácia), "MA"+"T04" (Matemática), código
+ * numérico "1"+"1", dígito do sufixo migrado para o nome ("E1"+"1" = E11,
+ * lido antes como código E1 e nome "1BIOSSEGURANÇA…") e fatiamento
+ * profundo "B1"+"151"+"13" = B115113 (Fisioterapia).
+ */
+const EORBIT_DETAILED_SLICED_CODE_LINES = [
+  'HISTÓRICO ESCOLAR',
+  'MA', 'TRÍCULA:', '00000003',
+  'ALUNO:', 'ALUNA EXEMPLO DE SOUZA',
+  'CPF:', '000.000.000-00',
+  'FORMA', 'INGRESSO:', 'VESTIBULAR',
+  'CURSO:', 'FARMÁCIA',
+  'TIPO', 'CURSO:', 'BACHARELADO',
+  'MODALIDADE:', 'PRESENCIAL',
+  'CAR', 'GA HORÁRIA:', '4031',
+  'PERÍODO', 'CÓDIGO', 'DISCIPLINA', 'TIPO', 'CRÉDIT', 'OS', 'C.H.',
+  '1º', 'NV', 'A', '2º', 'NV', 'A', 'NEF', 'MÉDIA', 'F', 'AL', 'T', 'AS', 'SITU', 'AÇÃ', 'O',
+  '1º', 'F', 'ARM07', 'QUÍMICA ANALÍTICA', 'Reg', '18', '68', '7.0', '8.0', '-', '7.5', '0', 'AD',
+  '5º', 'MA', 'T04', 'CÁLCULO I', 'Reg', '18', '120', '9.0', '9.0', '-', '9.0', '0', 'AD',
+  '2º', 'E1', '1', 'BIOSSEGURANÇA', 'Reg', '9', '34', '8.0', '8.0', '-', '8.0', '0', 'AD',
+  '2º', 'B1', '151', '13', 'ANATOMOFISIOLOGIA II', 'Reg', '27', '102', '7.0', '8.4', '-', '7.7', '4', 'AD',
+  '1º', '1', '1', 'MATEMÁTICA BÁSICA', 'Reg', '9', '34', '10.0', '10.0', '-', '10.0', '0', 'AD',
+  '1º', 'E01', 'ANATOMIA HUMANA', 'Reg', '27', '102', '7.3', '8.5', '-', '7.9', '0', 'AD',
+  '1º', 'B01', 'CITOLOGIA', 'Reg', '27', '102', '-', '-', '-', '-', '1', '16', 'RF',
+  'CAR', 'GA HORÁRIA', 'CURS', 'AD', 'A:', '560',
+];
+
+describe('hisd: código fatiado no fluxo (auditoria G1)', () => {
+  it('recompõe o código fatiado e recupera as disciplinas antes descartadas', () => {
+    const p = parseTranscriptText(EORBIT_DETAILED_SLICED_CODE_LINES.join('\n'));
+    expect(p.enrollment).toBe('00000003');
+    expect(p.entries.map(e => [e.period, e.code])).toEqual([
+      [1, 'FARM07'], [5, 'MAT04'], [2, 'E11'], [2, 'B115113'], [1, '11'], [1, 'E01'], [1, 'B01'],
+    ]);
+    // O dígito migrado volta ao código: o nome não carrega o "1" espúrio.
+    expect(p.entries[2].name).toBe('BIOSSEGURANÇA');
+    expect(p.entries[2]).toMatchObject({ hours: 34, grade: 8.0, situation: 'AD' });
+    // Fatiamento profundo: nome começa no fragmento alfabético, sem dígitos.
+    expect(p.entries[3].name).toBe('ANATOMOFISIOLOGIA II');
+    expect(p.entries[3].absences).toBe(4);
+    // Código intacto vizinho não é alterado pela recomposição.
+    expect(p.entries[5]).toMatchObject({ code: 'E01', name: 'ANATOMIA HUMANA', hours: 102 });
+    // Cauda com FALTAS fatiada "1"+"16" = 116 (padrão real da Biomedicina,
+    // código B01): sem a âncora do fatiamento a disciplina era descartada.
+    expect(p.entries[6]).toMatchObject({ code: 'B01', name: 'CITOLOGIA', hours: 102, situation: 'RF' });
+    expect(p.entries[6].absences).toBe(116);
+  });
+});
+
 describe('código com prefixo alfabético longo (LIBRA01) nos históricos', () => {
   // Mesmo defeito corrigido no parser de matrizes (PR #377): os padrões de
   // código dos históricos limitavam o prefixo alfabético a 4 letras, e a
