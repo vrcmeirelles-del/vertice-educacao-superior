@@ -754,3 +754,117 @@ describe('matriz de Gestão Comercial EAD desativado do e-ORBIT — código com 
     expect(grid!.components[0]).toMatchObject({ code: 'G.C-03', name: 'CONTABILIDADE GERAL (E.A.D)' });
   });
 });
+
+describe('matrizes do e-ORBIT — componentes perdidos recuperados (inventário 2026-12-21)', () => {
+  it('código sem dígito com separador (LD.GN, Tec. Gestão Pública EAD grade 01, nº 11)', () => {
+    // Linhas exatamente como a leitura por posição entrega: o nº 11 é
+    // "(LD.GN)" — código de verdade na fonte (cf. LD.GN.004), mas sem o
+    // sufixo numérico; o lookahead de dígito descartava a linha.
+    const text = [
+      'GRADE CURRICULAR VERSÃO 01 DO CURSO DE TECNOLOGIA EM GESTÃO PÚBLICA - EAD',
+      'Nº Código Disciplina Período C.H. Pré-requisitos',
+      '10 (GESPUBEAD2) DIREITO PÚBLICO 4º Per. 120',
+      '11 (LD.GN) FORMAÇÃO DE LÍDERES E GESTÃO DE EQUIPES 4º Per. 120',
+      '12 (GP10) LICITAÇÕES E CONTRATOS 4º Per. 120',
+      '14 (GP00) LIBRAS Optativa 40',
+    ].join('\n');
+    const grid = parseEorbitMatrixText(text);
+    expect(grid).not.toBeNull();
+    expect(grid!.components).toHaveLength(4);
+    expect(grid!.components[1]).toMatchObject({
+      code: 'LD.GN', name: 'FORMAÇÃO DE LÍDERES E GESTÃO DE EQUIPES', period: 4, hoursTotal: 120,
+    });
+  });
+
+  it('guarda: sigla sem dígito e sem separador na coluna de código (EAD) não vira componente', () => {
+    const text = [
+      'GRADE CURRICULAR VERSÃO 01 DO CURSO DE EXEMPLO',
+      'Nº Código Disciplina Período C.H. Pré-requisitos',
+      '01 (EAD) DISCIPLINA SEM CÓDIGO REAL 1º Per. 60',
+      '02 (A01) DISCIPLINA COM CÓDIGO 1º Per. 60',
+    ].join('\n');
+    const grid = parseEorbitMatrixText(text);
+    expect(grid).not.toBeNull();
+    expect(grid!.components.map(c => c.code)).toEqual(['A01']);
+  });
+
+  it('código numérico de 3 dígitos (118, GRH presencial grade 01, nº 16)', () => {
+    const text = [
+      'GRADE CURRICULAR VERSÃO 01 DO CURSO DE TECNOLOGIA EM GESTÃO DE RECURSOS HUMANOS',
+      'Nº Código Disciplina Período C.H. Pré-requisitos',
+      '15 (16) RECRUTAMENTO E SELEÇÃO DE PESSOAL 3º Per. 68',
+      '16 (118) RESPONSABILIDADE SÓCIO-AMBIENTAL 3º Per. 68',
+      '17 (22) DIREITO TRABALHISTA E PREVIDENCIÁRIO 4º Per. 68',
+    ].join('\n');
+    const grid = parseEorbitMatrixText(text);
+    expect(grid).not.toBeNull();
+    expect(grid!.components).toHaveLength(3);
+    expect(grid!.components[1]).toMatchObject({
+      code: '118', name: 'RESPONSABILIDADE SÓCIO-AMBIENTAL', period: 3, hoursTotal: 68,
+    });
+  });
+
+  it('código com espaço entre grupos (PED EAD13, Pedagogia EAD grade 03, nº 15–18)', () => {
+    // O nº 15 é o caso entremeado: a célula do código quebra em
+    // "PED"/"EAD11" e a leitura por posição intercala a 1ª linha do
+    // nome dentro dos parênteses. Nos nº 16–18 o código sai inteiro,
+    // com um espaço simples entre os grupos. O código entra sem
+    // espaços (PEDEAD11), mesma normalização do espaço intra-código.
+    const text = [
+      'GRADE CURRICULAR VERSÃO 03 DO CURSO DE PEDAGOGIA - EAD',
+      'Nº Código Disciplina Período C.H. Pré-requisitos',
+      '14 (08) CURRÍCULO 5º Per. 100',
+      '15 (PED ENSINO DE CIÊNCIAS E MEIO  EAD11) AMBIENTE 5º Per. 100',
+      '16 (PED EAD13) ENSINO DE MATEMÁTICA 5º Per. 100',
+      '17 (PED EAD14) ESTÁGIO SUPERVISIONADO EM GESTÃO ESCOLAR 5º Per. 100',
+      '18 (PED EAD14) GESTÃO EDUCACIONAL E ESCOLAR 5º Per. 100',
+      '19 (PED10) EDUCAÇÃO EM ESPAÇOS NÃO ESCOLARES 6º Per. 100',
+    ].join('\n');
+    const grid = parseEorbitMatrixText(text);
+    expect(grid).not.toBeNull();
+    expect(grid!.components).toHaveLength(6);
+    expect(grid!.components[1]).toMatchObject({
+      code: 'PEDEAD11', name: 'ENSINO DE CIÊNCIAS E MEIO AMBIENTE', period: 5, hoursTotal: 100,
+    });
+    expect(grid!.components[2]).toMatchObject({ code: 'PEDEAD13', name: 'ENSINO DE MATEMÁTICA' });
+    expect(grid!.components[3]).toMatchObject({ code: 'PEDEAD14', name: 'ESTÁGIO SUPERVISIONADO EM GESTÃO ESCOLAR' });
+    expect(grid!.components[4]).toMatchObject({ code: 'PEDEAD14', name: 'GESTÃO EDUCACIONAL E ESCOLAR' });
+  });
+
+  it('nome quebrado ao redor da linha (Farmácia grade 03, nº 49)', () => {
+    // A leitura por posição entrega a 1ª linha do nome ACIMA da linha
+    // do componente e a continuação ("SUS") ABAIXO; a linha do
+    // componente sai sem nome. As linhas "(E53) (FAR19)" e "(FARM09)"
+    // são derramamento de pré-requisitos e não podem virar nome.
+    const text = [
+      'GRADE CURRICULAR VERSÃO 03 DO CURSO DE FARMACIA',
+      'Nº Código Disciplina Período C.H. Pré-requisitos',
+      '48 (E42) CITOLOGIA CLINICA 8º Per. 68',
+      '(E53) (FAR19)',
+      'ESTÁGIO FARMACÊUTICO IV – FARMÁCIA PÚBLICA DO',
+      '49 (12) 8º Per. 90 (E61) (E39)',
+      'SUS',
+      '(FARM09)',
+      '50 (FARM04) FITOTERAPIA 8º Per. 68',
+    ].join('\n');
+    const grid = parseEorbitMatrixText(text);
+    expect(grid).not.toBeNull();
+    expect(grid!.components).toHaveLength(3);
+    expect(grid!.components[1]).toMatchObject({
+      code: '12', name: 'ESTÁGIO FARMACÊUTICO IV – FARMÁCIA PÚBLICA DO SUS', period: 8, hoursTotal: 90,
+    });
+  });
+
+  it('guarda: linha sem nome e sem linha órfã vizinha continua descartada', () => {
+    const text = [
+      'GRADE CURRICULAR VERSÃO 01 DO CURSO DE EXEMPLO',
+      'Nº Código Disciplina Período C.H. Pré-requisitos',
+      '01 (A01) DISCIPLINA UM 1º Per. 60',
+      '02 (A02) 1º Per. 60',
+      '03 (A03) DISCIPLINA TRÊS 1º Per. 60',
+    ].join('\n');
+    const grid = parseEorbitMatrixText(text);
+    expect(grid).not.toBeNull();
+    expect(grid!.components.map(c => c.code)).toEqual(['A01', 'A03']);
+  });
+});
