@@ -189,32 +189,46 @@ export const revertMatch = (institutionId: string, entryId: string, justificatio
   call<{ ok: boolean }>(institutionId, 'revert_match', { entryId, justification });
 
 /** Recasamento de pendências por matriz (ações 'rematch_preview' e
- * 'rematch_apply' da mesma RPC, migrações 20261220230000, 20261220233000
- * e 20261220236000): reprocessa SÓ as disciplinas em pendência dos
- * históricos da matriz publicada, com as regras codigo_exato →
- * code_period → code_name → name_cross_code (código ausente na matriz;
- * nome + mesma CH + mesmo período). Nas regras de nome (code_name e
- * name_cross_code), a comparação ignora todos os espaços dos dois
- * lados — o parser do hisd funde palavras do nome gravado. A prévia é
- * dry-run (nada é gravado); a aplicação grava auditoria por disciplina
- * e pode ser desfeita disciplina a disciplina pelo revertMatch
- * existente. */
+ * 'rematch_apply' da mesma RPC, migrações 20261220230000, 20261220233000,
+ * 20261220236000 e 20261222210000): reprocessa SÓ as disciplinas em
+ * pendência dos históricos da matriz publicada, com as regras
+ * codigo_exato → equivalencia_publicada → code_period → code_name →
+ * name_cross_code (código ausente na matriz; nome + mesma CH + mesmo
+ * período). equivalencia_publicada (20261222210000): o código do
+ * histórico é origem de item homologado de conjunto de equivalências
+ * PUBLICADO com destino nesta matriz — o mapeamento humano supera as
+ * regras por nome e nunca sobrescreve o código exato; conflito entre
+ * conjuntos publicados (mesmo código, destinos diferentes) não
+ * resolve por esta regra e a prévia o conta em equivalenceConflicts.
+ * Nas regras de nome (code_name e name_cross_code), a comparação
+ * ignora todos os espaços dos dois lados — o parser do hisd funde
+ * palavras do nome gravado. A prévia é dry-run (nada é gravado); a
+ * aplicação grava auditoria por disciplina (a da regra de
+ * equivalência carrega o conjunto/versão/item) e pode ser desfeita
+ * disciplina a disciplina pelo revertMatch existente. As ações de
+ * migração e re-vinculação NÃO leem conjuntos: os tipos delas seguem
+ * com RematchRule (4 regras). */
 export type RematchRule = 'codigo_exato' | 'code_period' | 'code_name' | 'name_cross_code';
+export type RematchRuleFull = RematchRule | 'equivalencia_publicada';
 export interface RematchSample {
   enrollment: string; studentName: string;
   entryCode: string; entryName: string; entryPeriod: number; entryHours: number;
   componentCode: string; componentName: string; componentPeriod: number; componentHours: number;
+  /** Só nas amostras da regra equivalencia_publicada. */
+  equivalenceSetId?: string; equivalenceSetVersion?: number;
 }
 export interface RematchPreview {
   matrixId: string; courseId: string; courseName: string;
   matrixLabel: string; matrixVersion: number;
   totalPending: number; resolvable: number; stillPending: number;
-  byRule: Record<RematchRule, number>;
-  samples: Record<RematchRule, RematchSample[]>;
+  byRule: Record<RematchRuleFull, number>;
+  /** Pendências cujo código tem mapeamentos publicados divergentes. */
+  equivalenceConflicts: number;
+  samples: Record<RematchRuleFull, RematchSample[]>;
 }
 export interface RematchResult {
   matrixId: string; matched: number;
-  byRule: Record<RematchRule, number>;
+  byRule: Record<RematchRuleFull, number>;
   proposals: number; stillPending: number;
 }
 export const previewRematch = (institutionId: string, matrixId: string) =>

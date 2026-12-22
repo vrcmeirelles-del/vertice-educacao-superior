@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { matchEntries, planRematch } from '@/lib/historicos-aluno';
+import { matchEntries, planMatrixMigration, planRematch, type PublishedEquivalenceMapping } from '@/lib/historicos-aluno';
 import type { MatrixComponentInput } from '@/lib/matrizes-integralizacao';
 
 /**
@@ -258,5 +258,152 @@ describe('planRematch — recasamento de pendências', () => {
       components);
     expect(dup.status).toBe('pendencia');
     expect(dup.rule).toBe('divergente');
+  });
+});
+
+/**
+ * Equivalência publicada (migração 20261222210000): o recasamento
+ * passa a consumir os conjuntos de equivalências PUBLICADOS. Padrão
+ * real: Direito GRADE 01 — o histórico traz a codificação D da grade
+ * 02 ("DIREITO PENAL I") e a matriz publicada tem a codificação DIR
+ * ("TEORIA DO CRIME"); os nomes diferem e nenhuma regra por nome
+ * casa. O conjunto grade 02 → grade 01 publicado v1 homologou os
+ * pares D↔DIR. Aqui o espelho recebe os mapeamentos já filtrados
+ * para a matriz de destino (no servidor, a leitura é das tabelas de
+ * equivalências: conjunto em rascunho/arquivado nem entra na lista).
+ */
+describe('planRematch — equivalência publicada (20261222210000)', () => {
+  // GRADE 01 do Direito (componentes DIR) — subconjunto do caso real.
+  const DIR = [
+    comp('dir15', 'DIR15', 'TEORIA DO CRIME', 2, 60),
+    comp('dir24', 'DIR24', 'TEORIA DA PENA', 3, 60),
+    comp('dir30', 'DIR30', 'RESPONSABILIDADE CIVIL', 4, 60),
+    comp('dir14', 'DIR14', 'TEORIA GERAL DO PROCESSO', 2, 60),
+    comp('dir22', 'DIR22', 'PROCESSO DE CONHECIMENTO', 3, 60),
+  ];
+  const eq = (sourceCode: string, componentId: string, componentCode: string,
+    setVersion = 1, setId = 'set-g02-g01', itemId = `item-${sourceCode}`): PublishedEquivalenceMapping =>
+    ({ sourceCode, componentId, componentCode, setId, setVersion, itemId });
+  const PARES = [
+    eq('D13', 'dir24', 'DIR24'),
+    eq('D11', 'dir30', 'DIR30'),
+    eq('D09', 'dir15', 'DIR15'),
+    eq('D20', 'dir14', 'DIR14'),
+    eq('D29', 'dir22', 'DIR22'),
+  ];
+
+  it('par publicado resolve com nomes diferentes entre as codificações (caso Direito)', () => {
+    const [sem] = planRematch([entry('D09', 'DIREITO PENAL I', 2, 60)], DIR);
+    expect(sem.rule).toBe('divergente');
+    const [d] = planRematch([entry('D09', 'DIREITO PENAL I', 2, 60)], DIR, PARES);
+    expect(d.rule).toBe('equivalencia_publicada');
+    expect(d.componentId).toBe('dir15');
+    expect(d.componentCode).toBe('DIR15');
+    expect(d.equivalence).toEqual({ setId: 'set-g02-g01', setVersion: 1, itemId: 'item-D09' });
+    expect(d.evidence).toContain('conjunto v1');
+  });
+
+  it('os 5 pares do Direito resolvem em lote (242 no corpus real)', () => {
+    const ds = planRematch([
+      entry('D13', 'DIREITO PENAL II (TEORIA DA PENA)', 3, 60),
+      entry('D11', 'DIREITO CIVIL II (OBRIGAÇÕES E RESPONSABILIDADE CIVIL)', 4, 60),
+      entry('D09', 'DIREITO PENAL I (TEORIA DO CRIME)', 2, 60),
+      entry('D20', 'DIREITO PROCESSUAL CIVIL I (TEORIA GERAL DO PROCESSO E PARTE GERAL)', 2, 60),
+      entry('D29', 'DIREITO PROCESSUAL CIVIL II (PROCESSO DE CONHECIMENTO)', 3, 60),
+    ], DIR, PARES);
+    expect(ds.map(d => d.rule)).toEqual([
+      'equivalencia_publicada', 'equivalencia_publicada', 'equivalencia_publicada',
+      'equivalencia_publicada', 'equivalencia_publicada',
+    ]);
+    expect(ds.map(d => d.componentCode)).toEqual(['DIR24', 'DIR30', 'DIR15', 'DIR14', 'DIR22']);
+  });
+
+  it('código normalizado: caixa e espaços do código do histórico não importam', () => {
+    const [d] = planRematch([entry(' d09 ', 'DIREITO PENAL I', 2, 60)], DIR, PARES);
+    expect(d.rule).toBe('equivalencia_publicada');
+    expect(d.componentId).toBe('dir15');
+  });
+
+  it('precedência: código exato único nunca é sobrescrito pela equivalência', () => {
+    // D09 também existe UMA vez na matriz (hipotético) e o conjunto o
+    // mapeia para DIR15: o código exato vence.
+    const matrix = [...DIR, comp('d09x', 'D09', 'Direito Penal I', 2, 60)];
+    const [d] = planRematch([entry('D09', 'DIREITO PENAL I', 2, 60)], matrix, PARES);
+    expect(d.rule).toBe('codigo_exato');
+    expect(d.componentId).toBe('d09x');
+  });
+
+  it('precedência: equivalência supera name_cross_code', () => {
+    // Nome+CH+período apontam DIR99; o conjunto publicado aponta
+    // DIR15. Mapeamento homologado por humano vence o casamento por nome.
+    const matrix = [...DIR, comp('dir99', 'DIR99', 'DIREITO PENAL I', 2, 60)];
+    const [d] = planRematch([entry('D09', 'DIREITO PENAL I', 2, 60)], matrix, PARES);
+    expect(d.rule).toBe('equivalencia_publicada');
+    expect(d.componentId).toBe('dir15');
+  });
+
+  it('precedência: equivalência supera code_period e code_name', () => {
+    // Código duplicado na matriz, desambiguável pelo período para
+    // f17b; o conjunto publicado mapeia o código para outro componente.
+    const mappings = [eq('FONO17', 'f17a', 'FONO17')];
+    const [d] = planRematch([entry('FONO17', 'Práticas de Extensão na Saúde', 5, 68)], FONO, mappings);
+    expect(d.rule).toBe('equivalencia_publicada');
+    expect(d.componentId).toBe('f17a');
+  });
+
+  it('conflito entre conjuntos publicados não resolve por equivalência', () => {
+    const conflitantes = [
+      eq('D09', 'dir15', 'DIR15', 1, 'set-a', 'item-a'),
+      eq('D09', 'dir24', 'DIR24', 1, 'set-b', 'item-b'),
+    ];
+    const [d] = planRematch([entry('D09', 'DIREITO PENAL I', 2, 60)], DIR, conflitantes);
+    expect(d.rule).toBe('divergente');
+    expect(d.componentId).toBeNull();
+    expect(d.equivalenceConflict).toBe(true);
+    expect(d.evidence).toContain('conflito');
+  });
+
+  it('conflito não bloqueia as demais regras, mas fica marcado', () => {
+    const conflitantes = [
+      eq('FONO01', 'f17a', 'FONO17', 1, 'set-a', 'item-a'),
+      eq('FONO01', 'f17b', 'FONO17', 1, 'set-b', 'item-b'),
+    ];
+    const matrix = [comp('f07', 'F07', 'Anatomia Humana', 1, 102)];
+    const [d] = planRematch([entry('FONO01', 'Anatomia Humana', 1, 102)], matrix, conflitantes);
+    expect(d.rule).toBe('name_cross_code');
+    expect(d.componentId).toBe('f07');
+    expect(d.equivalenceConflict).toBe(true);
+  });
+
+  it('dois conjuntos para o MESMO destino não são conflito: resolve pela maior versão', () => {
+    const duplicados = [
+      eq('D09', 'dir15', 'DIR15', 1, 'set-a', 'item-a'),
+      eq('D09', 'dir15', 'DIR15', 2, 'set-b', 'item-b'),
+    ];
+    const [d] = planRematch([entry('D09', 'DIREITO PENAL I', 2, 60)], DIR, duplicados);
+    expect(d.rule).toBe('equivalencia_publicada');
+    expect(d.componentId).toBe('dir15');
+    expect(d.equivalence).toEqual({ setId: 'set-b', setVersion: 2, itemId: 'item-b' });
+    expect(d.equivalenceConflict).toBeUndefined();
+  });
+
+  it('sem mapeamentos (default), nada muda: migração e re-vinculação não leem conjuntos', () => {
+    const [d] = planRematch([entry('D09', 'DIREITO PENAL I', 2, 60)], DIR);
+    expect(d.rule).toBe('divergente');
+    expect(d.equivalence).toBeUndefined();
+  });
+
+  it('decisão humana intocada: planMatrixMigration segue sem a regra nova', () => {
+    // A migração usa planRematch SEM mapeamentos: validado remapeado
+    // mantém a decisão pelas regras clássicas e rejeitado é preservado,
+    // mesmo existindo par homologado para o código em algum conjunto.
+    const [val, rej] = planMatrixMigration([
+      { status: 'validado', code: 'D09', name: 'DIREITO PENAL I', hours: 60, period: 2 },
+      { status: 'rejeitado', code: 'D13', name: 'DIREITO PENAL II', hours: 60, period: 3 },
+    ], DIR);
+    expect(val.action).toBe('volta_pendencia');
+    expect(val.rule).toBeNull();
+    expect(rej.action).toBe('preservado');
+    expect(rej.rule).toBeNull();
   });
 });
