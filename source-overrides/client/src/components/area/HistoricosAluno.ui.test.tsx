@@ -8,6 +8,7 @@ const api = vi.hoisted(() => ({
   list: vi.fn(), get: vi.fn(), import: vi.fn(),
   decide: vi.fn(), revert: vi.fn(), readPdf: vi.fn(),
   rematchPreview: vi.fn(), rematchApply: vi.fn(),
+  migrationPreview: vi.fn(), migrationApply: vi.fn(),
 }));
 vi.mock('@/lib/historicos-aluno-api', () => ({
   listTranscripts: api.list,
@@ -18,6 +19,8 @@ vi.mock('@/lib/historicos-aluno-api', () => ({
   readTranscriptPdf: api.readPdf,
   previewRematch: api.rematchPreview,
   applyRematch: api.rematchApply,
+  previewMatrixMigration: api.migrationPreview,
+  applyMatrixMigration: api.migrationApply,
 }));
 
 const REMATCH_PREVIEW = {
@@ -238,6 +241,89 @@ describe('Históricos — recasamento de pendências (PR A + PR B)', () => {
     expect(host.textContent).toContain('6 pendência(s) restante(s) nesta matriz');
     expect(host.querySelector('[aria-label="Prévia do recasamento"]')).toBeNull();
     expect(api.list.mock.calls.length).toBeGreaterThan(callsBefore);
+  });
+});
+
+describe('Históricos — migração entre versões da mesma grade', () => {
+  // Piloto real (Matemática Semi, 2026-12-21): a GRADE 01 v1 foi
+  // arquivada na republicação e a v3 publicada, mas os históricos
+  // ficaram na v1. A linha da v1 não pode oferecer recasamento (o
+  // servidor exige matriz publicada); a linha da v3 oferece migrar.
+  const MIG_MATRICES = [
+    { id: 'mv1', courseId: 'c9', courseName: 'Matemática', label: 'GRADE 01', shift: 'A confirmar',
+      modality: 'Semipresencial', validFromSemester: '2026/1', validToSemester: null,
+      status: 'archived', version: 1 } as never,
+    { id: 'mv3', courseId: 'c9', courseName: 'Matemática', label: 'GRADE 01', shift: 'A confirmar',
+      modality: 'Semipresencial', validFromSemester: '2026/1', validToSemester: null,
+      status: 'published', version: 3 } as never,
+  ];
+  const MIG_TRANSCRIPTS = [
+    { ...summary(0), id: 'mt1', matrixId: 'mv1', courseId: 'c9', courseName: 'Matemática',
+      matrixLabel: 'GRADE 01', matrixVersion: 1, enrollment: '10500098', pendingCount: 9 },
+    { ...summary(1), id: 'mt2', matrixId: 'mv1', courseId: 'c9', courseName: 'Matemática',
+      matrixLabel: 'GRADE 01', matrixVersion: 1, enrollment: '10500099', pendingCount: 3 },
+    { ...summary(2), id: 'mt3', matrixId: 'mv3', courseId: 'c9', courseName: 'Matemática',
+      matrixLabel: 'GRADE 01', matrixVersion: 3, enrollment: '10500100', pendingCount: 1 },
+  ];
+  const MIGRATION_PREVIEW = {
+    fromMatrixId: 'mv1', fromVersion: 1, toMatrixId: 'mv3', toVersion: 3,
+    courseId: 'c9', courseName: 'Matemática', matrixLabel: 'GRADE 01',
+    transcripts: 2, conflicts: 0, migratable: 2,
+    automaticKept: 5, automaticUnmatched: 1, validatedKept: 0, validatedUnmatched: 0,
+    rejectedPreserved: 0, pendingBefore: 12, pendingResolved: 7, pendingAfter: 6,
+    byRule: { codigo_exato: 2, code_period: 0, code_name: 0, name_cross_code: 5 },
+    samples: {
+      codigo_exato: [], code_period: [], code_name: [],
+      name_cross_code: [{ enrollment: '10500098', studentName: 'Aluno 001',
+        entryCode: '01', entryName: 'SOCIOLOGIAEANTROPOLOGIADAEDUCAÇÃO', entryPeriod: 1, entryHours: 120,
+        componentCode: 'LDGE120234', componentName: 'SOCIOLOGIA E ANTROPOLOGIA DA EDUCAÇÃO', componentPeriod: 1, componentHours: 120 }],
+    },
+  };
+  const matrixRow = (version: string) =>
+    [...host.querySelectorAll('table[aria-label="Históricos por curso e matriz"] tbody tr')]
+      .find(r => r.textContent!.includes(`v${version}`))!;
+  const rowButton = (version: string, text: string) =>
+    [...matrixRow(version).querySelectorAll('button')].find(b => b.textContent === text);
+
+  beforeEach(() => {
+    api.list.mockReset().mockResolvedValue({ canWrite: true, transcripts: MIG_TRANSCRIPTS });
+    api.migrationPreview.mockReset().mockResolvedValue(MIGRATION_PREVIEW);
+    api.migrationApply.mockReset().mockResolvedValue({
+      fromMatrixId: 'mv1', fromVersion: 1, toMatrixId: 'mv3', toVersion: 3,
+      transcriptsMigrated: 2, conflictsSkipped: 0, automaticKept: 5, automaticUnmatched: 1,
+      validatedKept: 0, validatedUnmatched: 0, matched: 7,
+      byRule: { codigo_exato: 2, code_period: 0, code_name: 0, name_cross_code: 5 },
+      proposals: 3, stillPending: 7,
+    });
+  });
+  async function renderMigration() {
+    await act(async () => root.render(
+      <HistoricosAluno institutionId="i1" matrices={MIG_MATRICES} canWrite />));
+  }
+
+  it('matriz arquivada NÃO oferece recasamento; a publicada oferece migrar os históricos da v1', async () => {
+    await renderMigration();
+    expect(rowButton('1', 'Recasar pendências')).toBeUndefined();
+    expect(rowButton('3', 'Migrar históricos da v1')).toBeTruthy();
+    // A publicada também segue oferecendo o recasamento das próprias pendências.
+    expect(rowButton('3', 'Recasar pendências')).toBeTruthy();
+  });
+
+  it('prévia da migração mostra contadores e amostra; aplicar chama o servidor e avisa', async () => {
+    await renderMigration();
+    await act(async () => rowButton('3', 'Migrar históricos da v1')!.click());
+    expect(api.migrationPreview).toHaveBeenCalledWith('i1', 'mv1', 'mv3');
+    expect(api.migrationApply).not.toHaveBeenCalled();
+    const panel = host.querySelector('[aria-label="Prévia da migração de históricos"]')!;
+    expect(panel.textContent).toContain('Migração de históricos — Matemática · GRADE 01 v1 → v3');
+    expect(panel.textContent).toContain('Históricos na v1');
+    expect(panel.textContent).toContain('Pendências resolvidas');
+    expect(panel.textContent).toContain('LDGE120234 · SOCIOLOGIA E ANTROPOLOGIA DA EDUCAÇÃO');
+    await act(async () => button('Aplicar migração').click());
+    expect(api.migrationApply).toHaveBeenCalledWith('i1', 'mv1', 'mv3');
+    expect(host.textContent).toContain('Migração aplicada: 2 histórico(s) movido(s) da v1 para a v3');
+    expect(host.textContent).toContain('7 pendência(s) resolvida(s)');
+    expect(host.querySelector('[aria-label="Prévia da migração de históricos"]')).toBeNull();
   });
 });
 

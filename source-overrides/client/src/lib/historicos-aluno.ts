@@ -1177,16 +1177,30 @@ export interface MatchResult {
   componentCode: string | null; rule: 'codigo_exato'|'nome_ch'|'divergente';
   evidence: string;
 }
+/**
+ * Chave de comparação de nome tolerante a espaços: a normalização usual
+ * com TODOS os espaços removidos. O parser do hisd funde palavras do
+ * nome gravado ("HISTÓRIAE FILOSOFIADAEDUCAÇÃO", "SOCIOLOGIAE
+ * ANTROPOLOGIADAEDUCAÇÃO" — caso real da Matemática Semi, matrícula
+ * 10500098) e a matriz tem o nome limpo; comparar sem espaços casa os
+ * dois lados sem afrouxar nenhuma outra exigência. A unicidade é
+ * avaliada sobre esta forma: dois componentes que só diferem por
+ * espaços colidem e a disciplina segue em pendência. É a mesma forma
+ * das regras de nome do recasamento (PR C) e, a partir da migração
+ * 20261221210000, também da regra nome_ch da importação no servidor.
+ */
+const nameKeyNoSpaces = (name: string): string => normalizeName(name).replace(/ /g, '');
+
 /** Regra de Virgilio: lógico automático auditado; divergente = pendência. */
 export function matchEntries(entries: TranscriptEntryInput[], components: MatrixComponentInput[]): MatchResult[] {
   return entries.map((e,i)=>{
     const byCode = components.filter(c=>c.code.trim().toUpperCase()===e.code);
     if (byCode.length===1) return {entryIndex:i,status:'automatico',componentCode:byCode[0].code,rule:'codigo_exato',
       evidence:`Código ${e.code} exato na matriz.`};
-    const byNameHours = components.filter(c=>normalizeName(c.name)===normalizeName(e.name)&&c.hoursTotal===e.hours);
+    const byNameHours = components.filter(c=>nameKeyNoSpaces(c.name)===nameKeyNoSpaces(e.name)&&c.hoursTotal===e.hours);
     if (byNameHours.length===1) return {entryIndex:i,status:'automatico',componentCode:byNameHours[0].code,rule:'nome_ch',
-      evidence:`Nome exato e mesma CH (${e.hours}h), candidato único.`};
-    const near = components.filter(c=>normalizeName(c.name)===normalizeName(e.name));
+      evidence:`Nome e mesma CH (${e.hours}h), candidato único (comparação sem espaços).`};
+    const near = components.filter(c=>nameKeyNoSpaces(c.name)===nameKeyNoSpaces(e.name));
     return {entryIndex:i,status:'pendencia',componentCode:null,rule:'divergente',
       evidence: near.length?`Nome igual com CH divergente ou candidato não único (${near.map(c=>`${c.code} ${c.hoursTotal}h`).join(', ')}).`
         :'Sem candidato por código nem por nome+CH na matriz publicada.'};
@@ -1200,15 +1214,12 @@ export interface RematchDecision {
 }
 /**
  * Chave de comparação de nome das regras de nome do recasamento
- * (code_name e name_cross_code): a normalização usual com TODOS os
- * espaços removidos. O parser do hisd funde palavras do nome gravado
- * ("ANATOMIAHUMANA") e a matriz tem o nome limpo — comparar sem
- * espaços casa os dois lados sem afrouxar nenhuma outra exigência
- * (PR C, migração 20261220236000). A unicidade é avaliada sobre esta
- * forma: dois componentes que só diferem por espaços colidem e a
- * disciplina segue em pendência.
+ * (code_name e name_cross_code): a mesma forma sem espaços de
+ * nameKeyNoSpaces (ver o comentário lá). A unicidade é avaliada sobre
+ * esta forma: dois componentes que só diferem por espaços colidem e a
+ * disciplina segue em pendência (PR C, migração 20261220236000).
  */
-const rematchNameKey = (name: string): string => normalizeName(name).replace(/ /g, '');
+const rematchNameKey = nameKeyNoSpaces;
 
 /**
  * Espelho puro das regras do recasamento no servidor (ações
@@ -1251,6 +1262,61 @@ export function planRematch(
     }
     return { entryIndex: i, rule: 'divergente', componentId: null, componentCode: null,
       evidence: 'Recasamento não resolve: sem candidato único por código, período, nome+CH ou nome+CH+período.' };
+  });
+}
+
+export type MigrationEntryStatus = 'pendencia' | 'automatico' | 'validado' | 'rejeitado';
+export type MigrationAction =
+  /** Pendência resolvida pela classificação: vira 'automatico' no destino. */
+  | 'recasar'
+  /** Pendência não resolvida: segue pendência no destino. */
+  | 'segue_pendencia'
+  /** Automático/validado resolvido: aponta para o componente do destino, status preservado. */
+  | 'remap'
+  /** Automático/validado sem correspondente no destino: volta a pendência. */
+  | 'volta_pendencia'
+  /** Rejeitado (decisão humana de não vincular): não é tocado. */
+  | 'preservado';
+export interface MigrationDecision {
+  entryIndex: number; action: MigrationAction;
+  rule: RematchRuleName | null; componentId: string | null; componentCode: string | null;
+}
+/**
+ * Espelho puro da migração de históricos entre versões da mesma grade
+ * (ações migrate_preview/migrate_apply da RPC, migração
+ * 20261221210000): dada a situação de cada disciplina do histórico na
+ * versão de ORIGEM e os componentes da versão de DESTINO, decide o que
+ * o servidor fará com ela. A classificação é a do recasamento
+ * (planRematch) contra os componentes do destino:
+ *   pendencia  → resolvida: 'recasar'; não resolvida: 'segue_pendencia';
+ *   automatico → resolvida: 'remap' (segue automático); não resolvida:
+ *     'volta_pendencia' (o componente da versão antiga não existe na
+ *     nova);
+ *   validado   → resolvida: 'remap' com a decisão humana intacta; não
+ *     resolvida: 'volta_pendencia', com a decisão anterior preservada
+ *     no details da auditoria;
+ *   rejeitado  → 'preservado': a migração não toca decisão de não
+ *     vincular, só o histórico muda de versão.
+ * O servidor é a autoridade; esta função é a especificação executável.
+ */
+export function planMatrixMigration(
+  entries: readonly { status: MigrationEntryStatus; code: string; name: string; hours: number; period: number }[],
+  targetComponents: readonly { id: string; code: string; name: string; period: number; hoursTotal: number }[],
+): MigrationDecision[] {
+  const classified = planRematch(entries, targetComponents);
+  return entries.map((e, i) => {
+    const d = classified[i];
+    const resolved = d.rule !== 'divergente';
+    if (e.status === 'rejeitado')
+      return { entryIndex: i, action: 'preservado', rule: null, componentId: null, componentCode: null };
+    if (e.status === 'pendencia')
+      return resolved
+        ? { entryIndex: i, action: 'recasar', rule: d.rule, componentId: d.componentId, componentCode: d.componentCode }
+        : { entryIndex: i, action: 'segue_pendencia', rule: null, componentId: null, componentCode: null };
+    // automatico | validado
+    return resolved
+      ? { entryIndex: i, action: 'remap', rule: d.rule, componentId: d.componentId, componentCode: d.componentCode }
+      : { entryIndex: i, action: 'volta_pendencia', rule: null, componentId: null, componentCode: null };
   });
 }
 

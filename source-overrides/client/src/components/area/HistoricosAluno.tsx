@@ -5,8 +5,9 @@ import {
   type MatchResult, type ParsedTranscript,
 } from '@/lib/historicos-aluno';
 import {
-  applyRematch, decidePendency, getTranscript, importTranscript, listTranscripts, previewRematch, readTranscriptPdf, revertMatch,
-  type RematchPreview, type RematchRule, type TranscriptDetail, type TranscriptSummary,
+  applyMatrixMigration, applyRematch, decidePendency, getTranscript, importTranscript, listTranscripts,
+  previewMatrixMigration, previewRematch, readTranscriptPdf, revertMatch,
+  type MatrixMigrationPreview, type RematchPreview, type RematchRule, type TranscriptDetail, type TranscriptSummary,
 } from '@/lib/historicos-aluno-api';
 
 const REMATCH_RULE_LABEL: Record<RematchRule, string> = {
@@ -22,7 +23,7 @@ const MATCH_RULE_LABEL: Record<string, string> = {
 };
 import {
   coursesWithoutTranscripts, filterTranscripts, lookupStudents, paginateTranscripts, summarizeTranscripts,
-  type EmptyCourseMatrixState, type SituationFilter,
+  type EmptyCourseMatrixState, type MatrixTranscriptSummary, type SituationFilter,
 } from '@/lib/historicos-lista';
 
 const EMPTY_COURSE_MATRIX_LABEL: Record<EmptyCourseMatrixState, string> = {
@@ -59,6 +60,7 @@ export default function HistoricosAluno({ institutionId, matrices, canWrite, cou
   const [situation, setSituation] = useState<SituationFilter>('todas');
   const [page, setPage] = useState(1);
   const [rematch, setRematch] = useState<RematchPreview | null>(null);
+  const [migration, setMigration] = useState<MatrixMigrationPreview | null>(null);
   const [lookup, setLookup] = useState('');
   const detailRef = useRef<HTMLDivElement>(null);
 
@@ -74,6 +76,22 @@ export default function HistoricosAluno({ institutionId, matrices, canWrite, cou
     finally { setBusy(false); }
   }
   const summary = useMemo(() => (list ? summarizeTranscripts(list) : null), [list]);
+  /** Status de cada matriz (para só oferecer recasamento em publicada). */
+  const matrixStatusById = useMemo(() => new Map(matrices.map(x => [x.id, x.status])), [matrices]);
+  /** Migração entre versões: para cada matriz PUBLICADA, as outras
+   * versões da mesma grade (mesmo curso e rótulo) que ainda têm
+   * históricos vinculados — são as origens migráveis para ela. */
+  const migrationOriginsByTarget = useMemo(() => {
+    const map = new Map<string, MatrixTranscriptSummary[]>();
+    if (!summary) return map;
+    for (const target of summary.byMatrix) {
+      if (matrixStatusById.get(target.matrixId) !== 'published') continue;
+      const origins = summary.byMatrix.filter(o => o.courseId === target.courseId
+        && o.matrixLabel === target.matrixLabel && o.matrixId !== target.matrixId && o.transcripts > 0);
+      if (origins.length) map.set(target.matrixId, origins);
+    }
+    return map;
+  }, [summary, matrixStatusById]);
   const emptyCourses = useMemo(() => (list ? coursesWithoutTranscripts(courses, matrices, list) : []),
     [list, courses, matrices]);
   const courseOptions = useMemo(() => (summary ? summary.byCourse : []), [summary]);
@@ -270,16 +288,32 @@ export default function HistoricosAluno({ institutionId, matrices, canWrite, cou
           <h4>Por curso e matriz</h4>
           <div className="m-scroll"><table aria-label="Históricos por curso e matriz">
             <thead><tr><th>Curso</th><th>Matriz</th><th>Históricos</th><th>Alunos com pendência</th><th>Pendências</th><th>Ações</th></tr></thead>
-            <tbody>{summary.byMatrix.map(m => (
+            <tbody>{summary.byMatrix.map(m => {
+              const isPublished = matrixStatusById.get(m.matrixId) === 'published';
+              const origins = migrationOriginsByTarget.get(m.matrixId) ?? [];
+              const hasActions = canWrite && ((isPublished && m.pendingCount > 0) || origins.length > 0);
+              return (
               <tr key={m.matrixId}><td>{m.courseName}</td><td>{m.matrixLabel} v{m.matrixVersion}</td>
                 <td>{m.transcripts}</td><td>{m.studentsWithPendencies}</td><td>{m.pendingCount}</td>
-                <td>{canWrite && m.pendingCount > 0
-                  ? <button type="button" className="m-btn" disabled={busy}
-                      onClick={() => void run(async () => {
-                        setRematch(await previewRematch(institutionId, m.matrixId));
-                        return `Prévia do recasamento de ${m.courseName} · ${m.matrixLabel} v${m.matrixVersion} pronta: confira antes de aplicar.`;
-                      })}>Recasar pendências</button>
-                  : '—'}</td></tr>))}
+                <td>{hasActions
+                  ? <>
+                      {isPublished && m.pendingCount > 0 && (
+                        <button type="button" className="m-btn" disabled={busy}
+                          onClick={() => void run(async () => {
+                            setMigration(null);
+                            setRematch(await previewRematch(institutionId, m.matrixId));
+                            return `Prévia do recasamento de ${m.courseName} · ${m.matrixLabel} v${m.matrixVersion} pronta: confira antes de aplicar.`;
+                          })}>Recasar pendências</button>)}
+                      {origins.map(o => (
+                        <button key={o.matrixId} type="button" className="m-btn" disabled={busy}
+                          onClick={() => void run(async () => {
+                            setRematch(null);
+                            setMigration(await previewMatrixMigration(institutionId, o.matrixId, m.matrixId));
+                            return `Prévia da migração de ${m.courseName} · ${m.matrixLabel} v${o.matrixVersion} → v${m.matrixVersion} pronta: confira antes de aplicar.`;
+                          })}>Migrar históricos da v{o.matrixVersion}</button>))}
+                    </>
+                  : '—'}</td></tr>);
+            })}
             </tbody></table></div>
           {rematch && (
             <div className="m-panel" aria-label="Prévia do recasamento">
@@ -329,6 +363,57 @@ export default function HistoricosAluno({ institutionId, matrices, canWrite, cou
                   })}>Aplicar recasamento</button>
                 <button type="button" className="m-btn ghost" disabled={busy}
                   onClick={() => setRematch(null)}>Cancelar</button>
+              </div>
+            </div>
+          )}
+          {migration && (
+            <div className="m-panel" aria-label="Prévia da migração de históricos">
+              <h4>Migração de históricos — {migration.courseName} · {migration.matrixLabel} v{migration.fromVersion} → v{migration.toVersion}</h4>
+              <p className="m-soft">Prévia calculada no servidor, sem gravar nada. A migração re-vincula os
+                históricos da versão antiga à publicada e refaz o casamento das disciplinas contra os
+                componentes da nova versão, no lugar — nenhum histórico novo é criado. Disciplinas já
+                casadas apontam para o componente correspondente; pendências passam pelo recasamento
+                (código exato → período → nome+CH → nome+CH+período, nomes sem espaços). Validação humana
+                é preservada: disciplina validada remapeada mantém a decisão; validada sem correspondente
+                na nova versão volta a pendência, com a decisão anterior registrada na auditoria;
+                disciplina rejeitada não é tocada. Histórico cuja matrícula já tem registro na nova
+                versão é pulado (conflito) — a migração nunca duplica registros. Tudo fica na auditoria
+                de cada histórico.</p>
+              <div className="m-summary">
+                <div className="m-stat info"><b>{migration.transcripts}</b><span>Históricos na v{migration.fromVersion}</span></div>
+                <div className="m-stat ok"><b>{migration.migratable}</b><span>Migráveis</span></div>
+                <div className="m-stat warn"><b>{migration.conflicts}</b><span>Em conflito (já na v{migration.toVersion})</span></div>
+                <div className="m-stat ok"><b>{migration.automaticKept + migration.validatedKept}</b><span>Casamentos mantidos</span></div>
+                <div className="m-stat warn"><b>{migration.automaticUnmatched + migration.validatedUnmatched}</b><span>Voltam a pendência</span></div>
+                <div className="m-stat bad"><b>{migration.pendingBefore}</b><span>Pendências hoje</span></div>
+                <div className="m-stat ok"><b>{migration.pendingResolved}</b><span>Pendências resolvidas</span></div>
+                <div className="m-stat warn"><b>{migration.pendingAfter}</b><span>Pendências após</span></div>
+              </div>
+              {(Object.keys(REMATCH_RULE_LABEL) as RematchRule[]).some(rule => migration.samples[rule].length > 0) && (
+                <>
+                  <h4 style={{ marginTop: 16 }}>Amostras das pendências que serão resolvidas</h4>
+                  <div className="m-scroll"><table aria-label="Amostras da migração">
+                    <thead><tr><th>Regra</th><th>Aluno</th><th>Disciplina do histórico</th><th>Componente da nova versão</th></tr></thead>
+                    <tbody>{(Object.keys(REMATCH_RULE_LABEL) as RematchRule[]).flatMap(rule =>
+                      migration.samples[rule].map((s, i) => (
+                        <tr key={`${rule}-${i}`}><td>{REMATCH_RULE_LABEL[rule]}</td>
+                          <td>{s.studentName} · {s.enrollment}</td>
+                          <td>{s.entryCode} · {s.entryName} ({s.entryPeriod}º · {s.entryHours}h)</td>
+                          <td>{s.componentCode} · {s.componentName} ({s.componentPeriod}º · {s.componentHours}h)</td></tr>)))}
+                    </tbody></table></div>
+                </>)}
+              <div className="m-actions" style={{ marginTop: 12 }}>
+                <button type="button" className="m-btn primary" disabled={busy || migration.migratable === 0}
+                  onClick={() => void run(async () => {
+                    const r = await applyMatrixMigration(institutionId, migration.fromMatrixId, migration.toMatrixId);
+                    setMigration(null); await reload();
+                    return `Migração aplicada: ${r.transcriptsMigrated} histórico(s) movido(s) da v${r.fromVersion} para a v${r.toVersion} `
+                      + `(${r.conflictsSkipped} pulado(s) por conflito), ${r.automaticKept + r.validatedKept} casamento(s) mantido(s), `
+                      + `${r.matched} pendência(s) resolvida(s), ${r.automaticUnmatched + r.validatedUnmatched} devolvida(s) a pendência, `
+                      + `${r.proposals} proposta(s) de enriquecimento, ${r.stillPending} pendência(s) restante(s) na matriz.`;
+                  })}>Aplicar migração</button>
+                <button type="button" className="m-btn ghost" disabled={busy}
+                  onClick={() => setMigration(null)}>Cancelar</button>
               </div>
             </div>
           )}
