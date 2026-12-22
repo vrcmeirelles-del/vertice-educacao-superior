@@ -40,6 +40,7 @@ const T1 = {
   classGroup: null, overallAverage: 8.4, failureCount: 0, enrollmentSemesters: 7,
 };
 const T2 = { ...T1, id: 't2', studentName: 'Aluno Dois', enrollment: '01200003' };
+const T3 = { ...T1, id: 't3', studentName: 'Aluno Três', enrollment: '01200004' };
 
 const parsedFor = (enrollment: string, entries = 40) => ({
   studentName: 'Aluno', enrollment, courseName: 'Farmácia',
@@ -142,5 +143,29 @@ describe('Atualização de leitura em lote — fluxo na tela', () => {
     expect(table).toBeTruthy();
     expect(table!.textContent).toContain('Matrícula repetida neste lote');
     expect(api.refreshPreview).toHaveBeenCalledTimes(1);
+  });
+
+  it('timeout no primeiro item dispara o disjuntor: os demais ficam "não tentados" e o lote avisa a interrupção', async () => {
+    const all = [T1, T2, T3];
+    api.list.mockResolvedValue({ canWrite: true, transcripts: all });
+    api.refreshPreview.mockImplementation(async (_i: string, input: { transcriptId: string }) =>
+      previewFor(all.find(t => t.id === input.transcriptId) ?? T1));
+    const abort = new Error('AbortError: signal is aborted without reason');
+    abort.name = 'AbortError';
+    api.refreshApply.mockReset().mockRejectedValue(abort);
+    await render();
+    await pickBatch(['hist-01200002.pdf', 'hist-01200003.pdf', 'hist-01200004.pdf']);
+    const applyBtn = button('Aplicar lote (3)');
+    expect(applyBtn).toBeTruthy();
+    await act(async () => { applyBtn!.click(); });
+    await flush();
+    // O disjuntor parou no primeiro timeout: UMA tentativa só, em vez de
+    // insistir item a item contra o banco (incidente da Fono parte 5).
+    expect(api.refreshApply).toHaveBeenCalledTimes(1);
+    const table = batchTable();
+    expect(table!.textContent).toContain('Falhou — Tempo esgotado');
+    expect(table!.textContent).toContain('Não tentado — lote interrompido');
+    expect(host.textContent).toContain('Lote interrompido');
+    expect(host.textContent).toContain('não reaplica');
   });
 });

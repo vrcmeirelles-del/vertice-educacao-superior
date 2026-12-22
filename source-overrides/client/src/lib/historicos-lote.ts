@@ -21,8 +21,12 @@
  *
  * Só tipos importados das camadas de parser/API (import type, sem
  * acoplamento em runtime): as funções recebem as leituras e os resumos
- * já carregados e devolvem dados — testáveis sem rede nem DOM. */
+ * já carregados e devolvem dados — testáveis sem rede nem DOM. A única
+ * exceção é a constante do limite por requisição (lib/fetch-timeout,
+ * módulo puro), para as mensagens de timeout não divergirem do prazo
+ * real do cliente. */
 import type { ParsedTranscript } from '@/lib/historicos-aluno';
+import { SUPABASE_REQUEST_TIMEOUT_MS } from '@/lib/fetch-timeout';
 import type {
   TranscriptRefreshInput, TranscriptRefreshPreview, TranscriptRefreshResult, TranscriptSummary,
 } from '@/lib/historicos-aluno-api';
@@ -160,13 +164,23 @@ export function summarizeBatch(items: readonly BatchPreviewItem[]): BatchSummary
   return s;
 }
 
-/** Resultado da aplicação de um item do lote. 'pulado' cobre tudo o
- * que não é aplicável — o motivo vai em message, para a tela mostrar
- * item a item por que não entrou. */
+/** Resultado da aplicação de um item do lote:
+ * - aplicado: o refresh_apply respondeu e o resultado vai em result;
+ * - falhou: o refresh_apply foi tentado e recusou/estourou — o motivo
+ *   vai em message e `timeout` marca a falha de tempo esgotado, cujo
+ *   desfecho no servidor é DESCONHECIDO (ver isTimeoutFailure);
+ * - pulado: o item nem era aplicável (sem histórico único, bloqueado
+ *   ou já atualizado) — o motivo vai em message;
+ * - nao_tentado: o item ERA aplicável, mas o lote já tinha sido
+ *   interrompido pelo disjuntor quando chegou a vez dele — distinto de
+ *   'falhou' (ninguém tentou) e de 'pulado' (ele estava pronto). */
 export interface BatchApplyOutcome {
-  status: 'aplicado' | 'falhou' | 'pulado';
+  status: 'aplicado' | 'falhou' | 'pulado' | 'nao_tentado';
   message?: string;
   result?: TranscriptRefreshResult;
+  /** true quando a falha foi timeout/abort: o banco não respondeu a
+   * tempo e a operação pode ter sido aplicada no servidor mesmo assim. */
+  timeout?: boolean;
 }
 
 const SKIP_REASON: Record<Exclude<BatchPreviewStatus, 'aplicavel'>, string> = {
@@ -174,11 +188,84 @@ const SKIP_REASON: Record<Exclude<BatchPreviewStatus, 'aplicavel'>, string> = {
   ja_atualizado: 'Pulado: a leitura gravada já está atualizada — nada a recuperar.',
 };
 
+/** Falhas comuns consecutivas que disparam o disjuntor do lote. Um
+ * TIMEOUT dispara sozinho, sem esperar as demais: ele indica o banco
+ * sem responder, e insistir item a item só multiplica requisições
+ * abortadas contra o banco já estrangulado (incidente da Fono parte 5,
+ * 2026-12-22: 45 itens × ~25 s de timeout = 28 min de tentativas
+ * inúteis). Sucesso zera o contador — falha isolada intercalada com
+ * acertos não interrompe lote saudável. */
+export const BATCH_MAX_CONSECUTIVE_FAILURES = 3;
+
+/** Mensagem de timeout quando o erro bruto não traz texto honesto
+ * (ex.: o AbortError do navegador, "signal is aborted without reason").
+ * Quando a API já devolve o RequestTimeoutError, a mensagem dele é
+ * preservada — as duas dizem a mesma coisa: tempo esgotado, resultado
+ * desconhecido no servidor, conferir a prévia antes de reaplicar. */
+export const BATCH_TIMEOUT_MESSAGE =
+  `Tempo esgotado (${Math.round(SUPABASE_REQUEST_TIMEOUT_MS / 1000)} s) — o banco não respondeu a tempo e o resultado no servidor é desconhecido; confira a prévia antes de reaplicar.`;
+
+/** A falha foi timeout/abort? Reconhece os formatos que chegam da
+ * camada de API: o RequestTimeoutError dela (name estável), o
+ * AbortError/TimeoutError do navegador e mensagens com o aborto
+ * embutido (PostgREST). Erro comum do servidor ("Operação inválida."
+ * etc.) NÃO é timeout: o servidor respondeu e recusou. */
+export function isTimeoutFailure(e: unknown): boolean {
+  if (!e || typeof e !== 'object') return false;
+  const name = (e as { name?: unknown }).name;
+  if (name === 'AbortError' || name === 'TimeoutError' || name === 'RequestTimeoutError') return true;
+  const message = (e as { message?: unknown }).message;
+  return typeof message === 'string' && (/abort/i.test(message) || /tempo esgotado/i.test(message));
+}
+
+const NOT_ATTEMPTED_MESSAGE: Record<'timeout' | 'falhas', string> = {
+  timeout: 'Não tentado — lote interrompido após um timeout: o lote parou para não insistir contra o banco. Rode o lote de novo mais tarde; o que já foi atualizado não reaplica.',
+  falhas: `Não tentado — lote interrompido após ${BATCH_MAX_CONSECUTIVE_FAILURES} falhas consecutivas. Rode o lote de novo mais tarde; o que já foi atualizado não reaplica.`,
+};
+
+/** Resumo do desfecho da aplicação (a frase de conclusão na tela).
+ * interrompido/motivoInterrupcao vêm dos itens 'nao_tentado': eles só
+ * existem quando o disjuntor disparou. */
+export interface BatchApplySummary {
+  aplicados: number; falharam: number; pulados: number; naoTentados: number;
+  interrompido: boolean;
+  motivoInterrupcao: 'timeout' | 'falhas' | null;
+  houveTimeout: boolean;
+  disciplinasRecuperadas: number; codigosCorrigidos: number;
+}
+
+export function summarizeBatchApply(outcomes: readonly BatchApplyOutcome[]): BatchApplySummary {
+  const s: BatchApplySummary = {
+    aplicados: 0, falharam: 0, pulados: 0, naoTentados: 0,
+    interrompido: false, motivoInterrupcao: null, houveTimeout: false,
+    disciplinasRecuperadas: 0, codigosCorrigidos: 0,
+  };
+  for (const o of outcomes) {
+    if (o.status === 'aplicado') {
+      s.aplicados += 1;
+      s.disciplinasRecuperadas += o.result?.added ?? 0;
+      s.codigosCorrigidos += o.result?.codeCorrections ?? 0;
+    } else if (o.status === 'falhou') s.falharam += 1;
+    else if (o.status === 'pulado') s.pulados += 1;
+    else if (o.status === 'nao_tentado') s.naoTentados += 1;
+    if (o.timeout) s.houveTimeout = true;
+  }
+  s.interrompido = s.naoTentados > 0;
+  if (s.interrompido) s.motivoInterrupcao = s.houveTimeout ? 'timeout' : 'falhas';
+  return s;
+}
+
 /** Aplica o lote EM SEQUÊNCIA via refresh_apply, só nos itens
- * aplicáveis. A falha de um item é registrada nele e NÃO interrompe
- * os seguintes (cada aplicação é uma transação própria no servidor).
- * onStart/onSettled/onProgress avisam a tela para mostrar o progresso
- * n de N e o resultado linha a linha, conforme cada item conclui. */
+ * aplicáveis, COM DISJUNTOR: um timeout — ou
+ * BATCH_MAX_CONSECUTIVE_FAILURES falhas comuns seguidas — interrompe a
+ * aplicação; os aplicáveis restantes NÃO são tentados e saem como
+ * 'nao_tentado', com o motivo. Sem retry automático: reaplicar é
+ * decisão de quem opera, mais tarde, com a prévia recalculada (o que
+ * já foi atualizado volta como 'ja_atualizado' e não reaplica). Itens
+ * não aplicáveis seguem 'pulado' com o próprio motivo, tenham sido
+ * alcançados antes ou depois do disparo. onStart/onSettled/onProgress
+ * avisam a tela para mostrar o progresso n de N e o resultado linha a
+ * linha, conforme cada item conclui. */
 export async function runBatchApply(
   items: readonly BatchPreviewItem[],
   applyOne: (item: BatchPreviewItem & { classification: Extract<BatchClassification, { kind: 'unico' }> }) =>
@@ -189,6 +276,8 @@ export async function runBatchApply(
 ): Promise<BatchApplyOutcome[]> {
   const outcomes: BatchApplyOutcome[] = new Array(items.length);
   let done = 0;
+  let consecutiveFailures = 0;
+  let interruption: 'timeout' | 'falhas' | null = null;
   for (let i = 0; i < items.length; i++) {
     const item = items[i];
     hooks?.onStart?.(i);
@@ -198,14 +287,25 @@ export async function runBatchApply(
       outcomes[i] = { status: 'pulado',
         message: item.previewStatus ? SKIP_REASON[item.previewStatus]
           : 'Pulado: prévia não calculada.' };
+    } else if (interruption) {
+      outcomes[i] = { status: 'nao_tentado', message: NOT_ATTEMPTED_MESSAGE[interruption] };
     } else {
       try {
         const result = await applyOne(item as BatchPreviewItem &
           { classification: Extract<BatchClassification, { kind: 'unico' }> });
         outcomes[i] = { status: 'aplicado', result };
+        consecutiveFailures = 0;
       } catch (e) {
-        outcomes[i] = { status: 'falhou',
-          message: e instanceof Error ? e.message : 'Operação recusada pelo servidor.' };
+        const timeout = isTimeoutFailure(e);
+        outcomes[i] = { status: 'falhou', timeout,
+          message: timeout
+            ? (e instanceof Error && /tempo esgotado/i.test(e.message) ? e.message : BATCH_TIMEOUT_MESSAGE)
+            : (e instanceof Error ? e.message : 'Operação recusada pelo servidor.') };
+        if (timeout) interruption = 'timeout';
+        else {
+          consecutiveFailures += 1;
+          if (consecutiveFailures >= BATCH_MAX_CONSECUTIVE_FAILURES) interruption = 'falhas';
+        }
       }
     }
     done += 1;

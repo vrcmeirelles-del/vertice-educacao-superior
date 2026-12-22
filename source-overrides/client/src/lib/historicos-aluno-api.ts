@@ -1,5 +1,6 @@
 /** Históricos do aluno — RPC vertice_student_transcripts (MFA, escopo institucional). */
 import { supabase } from '@/lib/supabase';
+import { SUPABASE_REQUEST_TIMEOUT_MS } from '@/lib/fetch-timeout';
 import { extractPdfText, parseTranscriptText, type ParsedTranscript, type TranscriptEntryInput } from '@/lib/historicos-aluno';
 
 export interface TranscriptSummary {
@@ -32,10 +33,47 @@ export interface TranscriptDetail {
     proposedValue: string; evidence: string; status: string }[];
   auditEvents: { id: string; action: string; details: Record<string, unknown>; createdAt: string }[];
 }
+/** Tempo esgotado numa chamada à RPC. O cliente aborta cada requisição
+ * ao Supabase no limite de SUPABASE_REQUEST_TIMEOUT_MS (lib/fetch-timeout)
+ * e o aborto NÃO garante cancelamento no servidor: a operação pode ter
+ * sido aplicada mesmo sem resposta ao cliente. Por isso a mensagem é
+ * honesta sobre a incerteza — diferente de um erro comum, em que o
+ * servidor recusou e nada foi gravado — e a orientação é conferir a
+ * prévia/lista antes de reaplicar, nunca reaplicar às cegas. O `name`
+ * estável permite à camada de lote reconhecer o timeout sem depender
+ * do texto da mensagem. */
+export class RequestTimeoutError extends Error {
+  constructor() {
+    super(`Tempo esgotado (${Math.round(SUPABASE_REQUEST_TIMEOUT_MS / 1000)} s) — resultado desconhecido no servidor; confira a prévia antes de reaplicar.`);
+    this.name = 'RequestTimeoutError';
+  }
+}
+
+/** O aborto do fetch chega em formatos variados conforme a camada que o
+ * embrulha (DOMException AbortError do navegador, erro do PostgREST com
+ * a mensagem do aborto embutida): reconhece pelo nome ou pela mensagem. */
+function isAbortLikeError(e: unknown): boolean {
+  if (!e || typeof e !== 'object') return false;
+  const name = (e as { name?: unknown }).name;
+  if (name === 'AbortError' || name === 'TimeoutError') return true;
+  const message = (e as { message?: unknown }).message;
+  return typeof message === 'string' && /abort/i.test(message);
+}
+
 async function call<T>(institutionId: string, action: string, payload: Record<string, unknown>): Promise<T> {
-  const { data, error } = await supabase.rpc('vertice_student_transcripts', {
-    p_institution: institutionId, p_action: action, p_payload: payload });
-  if (error) throw new Error(error.message || 'Operação recusada pelo servidor.');
+  let data: unknown; let error: unknown;
+  try {
+    ({ data, error } = await supabase.rpc('vertice_student_transcripts', {
+      p_institution: institutionId, p_action: action, p_payload: payload }));
+  } catch (e) {
+    if (isAbortLikeError(e)) throw new RequestTimeoutError();
+    throw e;
+  }
+  if (error) {
+    if (isAbortLikeError(error)) throw new RequestTimeoutError();
+    const message = (error as { message?: unknown }).message;
+    throw new Error(typeof message === 'string' && message ? message : 'Operação recusada pelo servidor.');
+  }
   return data as T;
 }
 export const listTranscripts = (institutionId: string) =>
