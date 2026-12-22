@@ -12,7 +12,7 @@ import {
   type TranscriptSummary,
 } from '@/lib/historicos-aluno-api';
 import {
-  classifyBatchFiles, classifyRefreshPreview, runBatchApply, summarizeBatch,
+  classifyBatchFiles, classifyRefreshPreview, runBatchApply, summarizeBatch, summarizeBatchApply,
   type BatchClassification, type BatchFileInput, type BatchPreviewItem,
 } from '@/lib/historicos-lote';
 
@@ -22,7 +22,7 @@ import {
 interface BatchRowState {
   key: string;
   item: BatchPreviewItem;
-  phase: 'previa' | 'pronto' | 'aplicando' | 'aplicado' | 'falhou' | 'pulado';
+  phase: 'previa' | 'pronto' | 'aplicando' | 'aplicado' | 'falhou' | 'pulado' | 'nao_tentado';
   /** Motivo quando a prévia foi recusada ou o item falhou/foi pulado. */
   message?: string;
   result?: TranscriptRefreshResult;
@@ -38,6 +38,7 @@ function batchStatusLabel(row: BatchRowState): string {
     return `Aplicado — ${row.result?.added ?? 0} recuperada(s), ${row.result?.codeCorrections ?? 0} código(s) corrigido(s)`;
   }
   if (row.phase === 'falhou') return `Falhou — ${row.message ?? 'operação recusada'}`;
+  if (row.phase === 'nao_tentado') return row.message ?? 'Não tentado — lote interrompido';
   if (row.phase === 'pulado') return row.message ?? 'Pulado';
   if (row.phase === 'aplicando') return 'Aplicando…';
   const c = row.item.classification;
@@ -226,8 +227,10 @@ export default function HistoricosAluno({ institutionId, matrices, canWrite, cou
   }
 
   /** Aplica o lote: só os itens aplicáveis (missing = 0 e com
-   * novidade), um a um via refresh_apply. A falha de um item fica
-   * registrada nele e não interrompe os demais. */
+   * novidade), um a um via refresh_apply, com o disjuntor da lib
+   * historicos-lote — um timeout ou 3 falhas seguidas interrompem a
+   * aplicação e os restantes ficam "não tentados", para não insistir
+   * contra um banco que parou de responder. */
   async function applyBatch() {
     if (!batchRows || batchPhase !== 'pronta') return;
     setBatchPhase('aplicando'); setError(''); setBatchProgress({ done: 0, total: batchRows.length });
@@ -243,16 +246,21 @@ export default function HistoricosAluno({ institutionId, matrices, canWrite, cou
           : prev)),
         onProgress: (done, total) => setBatchProgress({ done, total }),
       });
-    const applied = outcomes.filter(o => o.status === 'aplicado');
-    const recovered = applied.reduce((acc, o) => acc + (o.result?.added ?? 0), 0);
-    const corrected = applied.reduce((acc, o) => acc + (o.result?.codeCorrections ?? 0), 0);
-    const failed = outcomes.filter(o => o.status === 'falhou').length;
-    const skipped = outcomes.filter(o => o.status === 'pulado').length;
+    const s = summarizeBatchApply(outcomes);
     setBatchPhase('concluido');
     await reload();
-    setNotice(`Lote concluído: ${applied.length} histórico(s) com a leitura atualizada, `
-      + `${recovered} disciplina(s) recuperada(s), ${corrected} código(s) corrigido(s)`
-      + `${failed ? `, ${failed} falha(s)` : ''}${skipped ? `, ${skipped} pulado(s)` : ''}. `
+    if (s.interrompido) {
+      setNotice(`Lote interrompido: ${s.motivoInterrupcao === 'timeout'
+        ? 'o banco parou de responder (tempo esgotado) e o lote parou para não insistir contra ele'
+        : 'três falhas seguidas e o lote parou para não insistir contra o banco'}. `
+        + `${s.aplicados} histórico(s) com a leitura atualizada, ${s.disciplinasRecuperadas} disciplina(s) recuperada(s), `
+        + `${s.codigosCorrigidos} código(s) corrigido(s), ${s.falharam} falha(s), ${s.naoTentados} não tentado(s). `
+        + 'Rode o lote de novo mais tarde: o que já foi atualizado não reaplica. O resultado de cada item está na tabela do lote.');
+      return;
+    }
+    setNotice(`Lote concluído: ${s.aplicados} histórico(s) com a leitura atualizada, `
+      + `${s.disciplinasRecuperadas} disciplina(s) recuperada(s), ${s.codigosCorrigidos} código(s) corrigido(s)`
+      + `${s.falharam ? `, ${s.falharam} falha(s)` : ''}${s.pulados ? `, ${s.pulados} pulado(s)` : ''}. `
       + 'O resultado de cada item está na tabela do lote.');
   }
 
@@ -451,7 +459,10 @@ export default function HistoricosAluno({ institutionId, matrices, canWrite, cou
             tratamento individual. “Aplicar lote” atualiza apenas os itens prontos (nenhuma disciplina
             gravada pode ficar sem reencontro — missing = 0 — e há disciplina entrando ou código
             corrigido), um a um, com a mesma auditoria do fluxo individual; decisões humanas nunca são
-            tocadas e nenhuma linha é apagada. Item bloqueado ou com falha não impede os demais.</p>
+            tocadas e nenhuma linha é apagada. A falha de um item fica registrada nele; mas se o banco
+            parar de responder (tempo esgotado) ou houver três falhas seguidas, o lote é interrompido
+            para não insistir contra o banco — os itens restantes ficam marcados como “não tentados” e
+            basta rodar o lote de novo mais tarde (o que já foi atualizado não reaplica).</p>
           <div className="m-toolbar" style={{ margin: '8px 0 0' }}>
             <label className="m-field">Históricos em PDF (vários arquivos)
               <input type="file" accept=".pdf,application/pdf" multiple

@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  buildRefreshInput, classifyBatchFiles, classifyRefreshPreview, runBatchApply, summarizeBatch,
+  BATCH_MAX_CONSECUTIVE_FAILURES, buildRefreshInput, classifyBatchFiles, classifyRefreshPreview,
+  isTimeoutFailure, runBatchApply, summarizeBatch, summarizeBatchApply,
   type BatchPreviewItem,
 } from './historicos-lote';
 import type { ParsedTranscript } from './historicos-aluno';
@@ -207,5 +208,149 @@ describe('runBatchApply', () => {
       async () => result(),
       { onStart: i => events.push(`start:${i}`), onProgress: (d, t) => events.push(`done:${d}/${t}`) });
     expect(events).toEqual(['start:0', 'done:1/2', 'start:1', 'done:2/2']);
+  });
+});
+
+describe('isTimeoutFailure', () => {
+  it('reconhece o AbortError do navegador (fetch abortado pelo prazo)', () => {
+    const e = new Error('signal is aborted without reason');
+    e.name = 'AbortError';
+    expect(isTimeoutFailure(e)).toBe(true);
+  });
+
+  it('reconhece o TimeoutError pelo nome', () => {
+    const e = new Error('The operation timed out');
+    e.name = 'TimeoutError';
+    expect(isTimeoutFailure(e)).toBe(true);
+  });
+
+  it('reconhece o RequestTimeoutError da camada de API pelo nome', () => {
+    const e = new Error('Tempo esgotado (25 s) — resultado desconhecido no servidor; confira a prévia antes de reaplicar.');
+    e.name = 'RequestTimeoutError';
+    expect(isTimeoutFailure(e)).toBe(true);
+  });
+
+  it('reconhece a mensagem com o aborto embutido (embrulho do PostgREST)', () => {
+    expect(isTimeoutFailure(new Error('AbortError: signal is aborted without reason'))).toBe(true);
+  });
+
+  it('erro comum do servidor NÃO é timeout — o servidor respondeu e recusou', () => {
+    expect(isTimeoutFailure(new Error('Operação inválida.'))).toBe(false);
+    expect(isTimeoutFailure(new Error('duplicate key value violates unique constraint'))).toBe(false);
+  });
+
+  it('valores que não são erro não são timeout', () => {
+    expect(isTimeoutFailure(null)).toBe(false);
+    expect(isTimeoutFailure(undefined)).toBe(false);
+    expect(isTimeoutFailure('abort')).toBe(false);
+  });
+});
+
+describe('runBatchApply — disjuntor', () => {
+  const item = (id: string, status: 'aplicavel' | 'ja_atualizado' | 'bloqueado' = 'aplicavel'): BatchPreviewItem => ({
+    classification: { kind: 'unico', filename: `${id}.pdf`, enrollment: '01200002',
+      transcript: transcript(id, '01200002'),
+      input: buildRefreshInput(transcript(id, '01200002'), parsed('01200002'), `${id}.pdf`, 'x') },
+    preview: preview({ transcriptId: id }), previewStatus: status,
+  });
+  const abortError = () => {
+    const e = new Error('AbortError: signal is aborted without reason');
+    e.name = 'AbortError';
+    return e;
+  };
+
+  it('um timeout dispara o disjuntor na hora: os aplicáveis seguintes NÃO são tentados', async () => {
+    const applyOne = vi.fn(async () => result());
+    applyOne.mockRejectedValueOnce(abortError());
+    const outcomes = await runBatchApply(
+      [item('t1'), item('t2'), item('t3')], applyOne);
+    expect(applyOne).toHaveBeenCalledTimes(1);
+    expect(outcomes.map(o => o.status)).toEqual(['falhou', 'nao_tentado', 'nao_tentado']);
+    // O item que falhou diz timeout com honestidade: tempo esgotado e
+    // resultado DESCONHECIDO no servidor — não um "falhou" genérico.
+    expect(outcomes[0].timeout).toBe(true);
+    expect(outcomes[0].message).toContain('Tempo esgotado');
+    expect(outcomes[0].message).toContain('desconhecido');
+    // Os restantes são "não tentados" — distintos de falhou e de pulado —
+    // com a explicação e a saída (rodar de novo; o que atualizou não reaplica).
+    expect(outcomes[1].message).toContain('Não tentado — lote interrompido');
+    expect(outcomes[1].message).toContain('não reaplica');
+    expect(outcomes[2].message).toContain('Não tentado — lote interrompido');
+  });
+
+  it(`${BATCH_MAX_CONSECUTIVE_FAILURES} falhas comuns consecutivas disparam o disjuntor`, async () => {
+    const applyOne = vi.fn(async () => { throw new Error('Operação inválida.'); });
+    const outcomes = await runBatchApply(
+      [item('t1'), item('t2'), item('t3'), item('t4'), item('t5')], applyOne);
+    expect(applyOne).toHaveBeenCalledTimes(BATCH_MAX_CONSECUTIVE_FAILURES);
+    expect(outcomes.map(o => o.status)).toEqual(['falhou', 'falhou', 'falhou', 'nao_tentado', 'nao_tentado']);
+    expect(outcomes[0].timeout).toBe(false);
+    expect(outcomes[3].message).toContain(`${BATCH_MAX_CONSECUTIVE_FAILURES} falhas consecutivas`);
+  });
+
+  it('sucesso zera o contador: falhas intercaladas com acertos nunca disparam o disjuntor', async () => {
+    const plan = ['F', 'F', 'S', 'F', 'F', 'S', 'F'];
+    let calls = 0;
+    const applyOne = vi.fn(async () => {
+      const step = plan[calls]; calls += 1;
+      if (step === 'F') throw new Error('Operação inválida.');
+      return result();
+    });
+    const outcomes = await runBatchApply(plan.map((_, i) => item(`t${i}`)), applyOne);
+    expect(applyOne).toHaveBeenCalledTimes(plan.length);
+    expect(outcomes.map(o => o.status)).toEqual(
+      ['falhou', 'falhou', 'aplicado', 'falhou', 'falhou', 'aplicado', 'falhou']);
+    expect(outcomes.some(o => o.status === 'nao_tentado')).toBe(false);
+  });
+
+  it('após o disparo, item não aplicável continua pulado com o próprio motivo — não vira nao_tentado', async () => {
+    const applyOne = vi.fn(async () => result());
+    applyOne.mockRejectedValueOnce(abortError());
+    const outcomes = await runBatchApply([
+      item('t1'),
+      item('t2', 'bloqueado'),
+      item('t3', 'ja_atualizado'),
+      { classification: { kind: 'sem_historico', filename: 's.pdf', enrollment: '9' } },
+    ], applyOne);
+    expect(applyOne).toHaveBeenCalledTimes(1);
+    expect(outcomes.map(o => o.status)).toEqual(['falhou', 'pulado', 'pulado', 'pulado']);
+    expect(outcomes[1].message).toContain('missing > 0');
+    expect(outcomes[2].message).toContain('já está atualizada');
+  });
+
+  it('a mensagem honesta do RequestTimeoutError é preservada no item que falhou', async () => {
+    const e = new Error('Tempo esgotado (25 s) — resultado desconhecido no servidor; confira a prévia antes de reaplicar.');
+    e.name = 'RequestTimeoutError';
+    const applyOne = vi.fn(async () => { throw e; });
+    const outcomes = await runBatchApply([item('t1'), item('t2')], applyOne);
+    expect(outcomes[0]).toMatchObject({ status: 'falhou', timeout: true, message: e.message });
+    expect(outcomes[1].status).toBe('nao_tentado');
+  });
+});
+
+describe('summarizeBatchApply', () => {
+  it('conta os desfechos, soma recuperadas/corrigidos dos aplicados e deriva a interrupção por timeout', () => {
+    const s = summarizeBatchApply([
+      { status: 'aplicado', result: result({ added: 8, codeCorrections: 1 }) },
+      { status: 'falhou', timeout: true, message: 'Tempo esgotado…' },
+      { status: 'nao_tentado', message: 'Não tentado…' },
+      { status: 'pulado', message: 'Pulado…' },
+    ]);
+    expect(s).toMatchObject({
+      aplicados: 1, falharam: 1, pulados: 1, naoTentados: 1,
+      interrompido: true, motivoInterrupcao: 'timeout', houveTimeout: true,
+      disciplinasRecuperadas: 8, codigosCorrigidos: 1,
+    });
+  });
+
+  it('interrupção sem timeout é por falhas consecutivas; sem nao_tentado não há interrupção', () => {
+    const porFalhas = summarizeBatchApply([
+      { status: 'falhou', timeout: false }, { status: 'nao_tentado' },
+    ]);
+    expect(porFalhas).toMatchObject({ interrompido: true, motivoInterrupcao: 'falhas', houveTimeout: false });
+    const completo = summarizeBatchApply([
+      { status: 'aplicado', result: result() }, { status: 'falhou', timeout: false },
+    ]);
+    expect(completo).toMatchObject({ interrompido: false, motivoInterrupcao: null, naoTentados: 0 });
   });
 });
