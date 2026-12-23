@@ -6,7 +6,7 @@ import MatrizesIntegralizacao from './MatrizesIntegralizacao';
 
 const api = vi.hoisted(() => ({
   list: vi.fn(), get: vi.fn(), publish: vi.fn(), archive: vi.fn(),
-  save: vi.fn(), readEorbit: vi.fn(), update: vi.fn(),
+  save: vi.fn(), readEorbit: vi.fn(), update: vi.fn(), updateSourceNote: vi.fn(),
 }));
 vi.mock('@/lib/matrizes-integralizacao-api', () => ({
   listMatrices: api.list,
@@ -18,6 +18,7 @@ vi.mock('@/lib/matrizes-integralizacao-api', () => ({
   readGradesDocx: vi.fn(),
   saveMatrixDraft: api.save,
   updateMatrixMetadata: api.update,
+  updateMatrixSourceNote: api.updateSourceNote,
 }));
 vi.mock('@/lib/area', () => ({ isFullAccess: () => false }));
 vi.mock('@/components/area/EquivalenciasMatrizes', () => ({ default: () => <p>Equivalências</p> }));
@@ -43,6 +44,7 @@ beforeEach(() => {
   });
   api.get.mockReset(); api.publish.mockReset(); api.archive.mockReset();
   api.save.mockReset(); api.readEorbit.mockReset(); api.update.mockReset();
+  api.updateSourceNote.mockReset();
   host = document.createElement('div');
   document.body.append(host);
   root = createRoot(host);
@@ -786,5 +788,94 @@ describe('Matrizes e Integralização — matriz oficial com código repetido: p
     expect(host.textContent).toContain('A131 (×2)');
     expect(host.textContent).toContain('duplicate_codes_pendency');
     expect(host.textContent).toContain('publicado(s) como pendência');
+  });
+});
+
+describe('Matrizes e Integralização — observação de pendência da fonte', () => {
+  const comp = (name: string, hoursTotal: number, i: number) => ({
+    id: `k${i}`, code: `DIR0${i}`, name, nameNorm: name.toLowerCase(), period: i, kind: 'obrigatoria',
+    hoursTotal, repeatable: false, sortOrder: i, prerequisites: [],
+  });
+  const noteDetail = (over: Record<string, unknown> = {}) => ({
+    canWrite: true,
+    matrix: {
+      ...matrix({ id: 'm2', courseId: 'c2', status: 'published', hoursSum: 1880, totalHoursDeclared: 4200 }),
+      sourceKind: 'eorbit',
+      sourceNote: 'A impressão da fonte traz só os períodos 1 a 5.',
+      sourceNoteBy: 'u-autor',
+      sourceNoteAt: '2026-12-23T03:00:00Z',
+      ...over,
+    },
+    components: [comp('Ciência Política', 940, 1), comp('Teoria do Crime', 940, 2)],
+    groups: [],
+    auditEvents: [{
+      id: 'ev-note', action: 'source_note', actorId: 'u-autor', createdAt: '2026-12-23T03:00:00Z',
+      details: { from: null, to: 'A impressão da fonte traz só os períodos 1 a 5.', actorRole: 'coordenador' },
+    }],
+  });
+  const openDetail = async () => {
+    await render();
+    const btn = [...host.querySelectorAll('button')].filter(b => b.textContent === 'Conferir')[1];
+    await act(async () => btn.click());
+  };
+  const setTextarea = async (ta: HTMLTextAreaElement, value: string) => {
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(ta, value);
+      ta.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+  };
+
+  it('exibe a observação com autor e data, separada do texto automático da fonte', async () => {
+    api.get.mockResolvedValue(noteDetail());
+    await openDetail();
+    expect(host.textContent).toContain('Observação de pendência da fonte — registro manual da curadoria');
+    expect(host.textContent).toContain('A impressão da fonte traz só os períodos 1 a 5.');
+    expect(host.textContent).toContain('perfil coordenador');
+    expect(host.textContent).toContain('autor u-autor');
+    expect(host.textContent).toContain('observação de pendência da fonte registrada');
+    expect([...host.querySelectorAll('button')].some(b => b.textContent === 'Editar observação')).toBe(true);
+  });
+
+  it('edita a observação e recarrega o detalhe sem tocar nos demais dados exibidos', async () => {
+    api.get.mockResolvedValueOnce(noteDetail())
+      .mockResolvedValue(noteDetail({ sourceNote: 'Texto atualizado pela curadoria.' }));
+    api.updateSourceNote.mockResolvedValue({
+      matrixId: 'm2', status: 'published', version: 1,
+      sourceNote: 'Texto atualizado pela curadoria.', sourceNoteBy: 'u-autor', sourceNoteAt: '2026-12-23T04:00:00Z',
+    });
+    await openDetail();
+    const editBtn = [...host.querySelectorAll('button')].find(b => b.textContent === 'Editar observação')!;
+    await act(async () => editBtn.click());
+    const ta = host.querySelector<HTMLTextAreaElement>('#matriz-observacao-fonte')!;
+    expect(ta.value).toBe('A impressão da fonte traz só os períodos 1 a 5.');
+    await setTextarea(ta, 'Texto atualizado pela curadoria.');
+    const saveBtn = [...host.querySelectorAll('button')].find(b => b.textContent === 'Salvar observação')!;
+    await act(async () => saveBtn.click());
+    expect(api.updateSourceNote).toHaveBeenCalledWith('i1', 'm2', 'Texto atualizado pela curadoria.');
+    expect(host.textContent).toContain('Texto atualizado pela curadoria.');
+    // A matriz continua publicada, com os mesmos componentes e CH.
+    expect(host.textContent).toContain('Publicada');
+    expect(host.textContent).toContain('1880h somadas');
+  });
+
+  it('sem observação, oferece registrar para quem pode escrever', async () => {
+    api.get.mockResolvedValue(noteDetail({ sourceNote: null, sourceNoteBy: null, sourceNoteAt: null }));
+    await openDetail();
+    expect(host.textContent).toContain('Nenhuma observação registrada para esta matriz.');
+    expect([...host.querySelectorAll('button')].some(b => b.textContent === 'Registrar observação')).toBe(true);
+  });
+
+  it('quem só lê enxerga a observação, sem botão de registrar ou editar', async () => {
+    api.list.mockResolvedValue({
+      canWrite: false,
+      matrices: [matrix({ id: 'm2', courseId: 'c2', status: 'published', hoursSum: 1880, totalHoursDeclared: 4200 })],
+    });
+    api.get.mockResolvedValue({ ...noteDetail(), canWrite: false });
+    await render();
+    const btn = [...host.querySelectorAll('button')].filter(b => b.textContent === 'Conferir')[0];
+    await act(async () => btn.click());
+    expect(host.textContent).toContain('A impressão da fonte traz só os períodos 1 a 5.');
+    expect([...host.querySelectorAll('button')].some(b => b.textContent === 'Editar observação')).toBe(false);
+    expect([...host.querySelectorAll('button')].some(b => b.textContent === 'Registrar observação')).toBe(false);
   });
 });
