@@ -19,6 +19,7 @@ import {
   readGradesDocx,
   saveMatrixDraft,
   updateMatrixMetadata,
+  updateMatrixSourceNote,
   type MatrixDetail,
   type MatrixSummary,
 } from '@/lib/matrizes-integralizacao-api';
@@ -62,6 +63,7 @@ const MAT360_CSS = `
 .mat360 .m-toolbar{display:flex;gap:10px;flex-wrap:wrap;align-items:end;background:var(--m-bg);border:1px solid var(--m-line);border-radius:12px;padding:12px;margin:12px 0}
 .mat360 .m-field{display:flex;flex-direction:column;gap:4px;font-size:13px;font-weight:600;color:var(--m-soft)}
 .mat360 input,.mat360 select{font:inherit;color:var(--m-ink);background:#fff;border:1px solid #b6c2d6;border-radius:8px;padding:8px 10px;min-height:40px;max-width:100%}
+.mat360 textarea{font:inherit;color:var(--m-ink);background:#fff;border:1px solid #b6c2d6;border-radius:8px;padding:8px 10px;width:100%;box-sizing:border-box}
 .mat360 input[type="checkbox"]{min-height:auto;width:18px;height:18px;accent-color:var(--m-accent)}
 .mat360 input[type="radio"]{min-height:auto;width:18px;height:18px;accent-color:var(--m-accent);flex:none;margin-top:2px}
 .mat360 .m-planos{display:flex;flex-direction:column;gap:8px;margin:10px 0}
@@ -425,7 +427,14 @@ export default function MatrizesIntegralizacao({
       ))}
 
       {detail && (
-        <MatrixDetailView detail={detail} onClose={() => setDetail(null)} />
+        <MatrixDetailView
+          detail={detail}
+          onClose={() => setDetail(null)}
+          onSaveNote={detail.canWrite ? async (note: string) => {
+            await updateMatrixSourceNote(institutionId, detail.matrix.id, note);
+            setDetail(await getMatrix(institutionId, detail.matrix.id));
+          } : undefined}
+        />
       )}
 
       <h3>Importar matriz oficial do e-ORBIT (.pdf)</h3>
@@ -866,8 +875,38 @@ function EditMetadataDialog({ matrix: m, opener, busy, onClose, onSave }: {
   );
 }
 
-function MatrixDetailView({ detail, onClose }: { detail: MatrixDetail; onClose: () => void }) {
+function MatrixDetailView({ detail, onClose, onSaveNote }: {
+  detail: MatrixDetail;
+  onClose: () => void;
+  /** Presente só para quem pode escrever: grava a observação de pendência da fonte. */
+  onSaveNote?: (note: string) => Promise<void>;
+}) {
   const m = detail.matrix;
+  const [noteEditing, setNoteEditing] = useState(false);
+  const [noteDraft, setNoteDraft] = useState('');
+  const [noteBusy, setNoteBusy] = useState(false);
+  const [noteError, setNoteError] = useState('');
+  // Autor/data da observação vigente: o evento 'source_note' mais
+  // recente da auditoria (o servidor também devolve autor e instante
+  // nos campos sourceNoteBy/sourceNoteAt da matriz).
+  const noteEvent = useMemo(
+    () => [...(detail.auditEvents ?? [])].reverse().find(ev => ev.action === 'source_note'),
+    [detail.auditEvents]);
+  const noteWhen = m.sourceNoteAt ?? noteEvent?.createdAt ?? null;
+  const noteRole = typeof noteEvent?.details?.actorRole === 'string' ? noteEvent.details.actorRole : null;
+  const saveNote = async () => {
+    if (!onSaveNote) return;
+    setNoteBusy(true);
+    setNoteError('');
+    try {
+      await onSaveNote(noteDraft.trim());
+      setNoteEditing(false);
+    } catch (e) {
+      setNoteError(e instanceof Error ? e.message : 'Não foi possível gravar a observação.');
+    } finally {
+      setNoteBusy(false);
+    }
+  };
   const periods = useMemo(() => {
     const groups = new Map<number, typeof detail.components>();
     for (const c of detail.components) {
@@ -934,6 +973,51 @@ function MatrixDetailView({ detail, onClose }: { detail: MatrixDetail; onClose: 
             : ' Na publicação, a pendência fica registrada em auditoria para conferência da curadoria.'}
         </div>
       )}
+      <div className="m-warnbox" role="note">
+        <strong>Observação de pendência da fonte — registro manual da curadoria:</strong>{' '}
+        anotação sobre a fonte desta matriz; não altera componentes, metadados nem o estado da matriz.
+        {m.sourceNote ? (
+          <>
+            <p style={{ whiteSpace: 'pre-wrap', margin: '8px 0 4px' }}>{m.sourceNote}</p>
+            <p className="m-meta">
+              Registrada{noteRole ? ` por perfil ${noteRole}` : ''}
+              {noteWhen ? ` em ${new Date(noteWhen).toLocaleString('pt-BR')}` : ''}
+              {m.sourceNoteBy ? ` · autor ${m.sourceNoteBy}` : ''}.
+              Edições anteriores ficam na auditoria abaixo.
+            </p>
+          </>
+        ) : (
+          <p className="m-meta" style={{ margin: '8px 0 4px' }}>
+            Nenhuma observação registrada para esta matriz.
+          </p>
+        )}
+        {onSaveNote && !noteEditing && (
+          <button type="button" className="m-btn" disabled={noteBusy}
+            onClick={() => { setNoteDraft(m.sourceNote ?? ''); setNoteError(''); setNoteEditing(true); }}>
+            {m.sourceNote ? 'Editar observação' : 'Registrar observação'}
+          </button>
+        )}
+        {onSaveNote && noteEditing && (
+          <div style={{ marginTop: 8 }}>
+            <label className="m-field" htmlFor="matriz-observacao-fonte">Observação de pendência da fonte
+              <textarea id="matriz-observacao-fonte" rows={4} maxLength={2000}
+                value={noteDraft} disabled={noteBusy}
+                onChange={e => setNoteDraft(e.target.value)}
+                placeholder="Ex.: a impressão da fonte traz só os períodos 1 a 5; a secretaria deve completar a matriz no e-ORBIT." />
+            </label>
+            {noteError && <p role="alert" className="m-error">{noteError}</p>}
+            <div className="m-actions" style={{ marginLeft: 0, marginTop: 8 }}>
+              <button type="button" className="m-btn" disabled={noteBusy}
+                onClick={() => setNoteEditing(false)}>Cancelar</button>
+              <button type="button" className="m-btn primary"
+                disabled={noteBusy || !noteDraft.trim()}
+                onClick={() => void saveNote()}>
+                {noteBusy ? 'Aguarde…' : 'Salvar observação'}
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
       {(detail.auditEvents?.length ?? 0) > 0 && (
         <div className="m-warnbox">
           <strong>Auditoria:</strong>
@@ -947,6 +1031,10 @@ function MatrixDetailView({ detail, onClose }: { detail: MatrixDetail; onClose: 
                 )}
                 {ev.action === 'update_metadata' && (
                   <>: metadados do rascunho atualizados (rótulo, turno, modalidade e vigências, com antes/depois no registro)</>
+                )}
+                {ev.action === 'source_note' && (
+                  <>: observação de pendência da fonte {ev.details.from ? 'atualizada' : 'registrada'} —{' '}
+                  {String(ev.details.to ?? '')}</>
                 )}
                 {ev.action === 'duplicate_codes_pendency' && (
                   <>: código(s) repetido(s) da fonte oficial publicado(s) como pendência —{' '}

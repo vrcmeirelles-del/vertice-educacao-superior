@@ -43,6 +43,12 @@ export interface MatrixSummary {
   updatedAt: string;
   componentCount: number;
   hoursSum: number;
+  /** Observação de pendência da fonte (registro manual) — só o 'get' devolve. */
+  sourceNote?: string | null;
+  /** Autor (uuid) da última gravação da observação — só o 'get' devolve. */
+  sourceNoteBy?: string | null;
+  /** Instante da última gravação da observação — só o 'get' devolve. */
+  sourceNoteAt?: string | null;
 }
 
 export interface MatrixAuditEvent {
@@ -169,6 +175,24 @@ export async function updateMatrixMetadata(
 ) {
   return call<{ matrixId: string; status: MatrixStatus; version: number }>(
     institutionId, null, 'update_metadata', { matrixId, ...meta });
+}
+
+/**
+ * Grava a OBSERVAÇÃO DE PENDÊNCIA DA FONTE da matriz — ação
+ * 'update_source_note' da RPC (migração 20261223020000). É camada de
+ * ANOTAÇÃO: vale para matriz em qualquer estado (inclusive publicada,
+ * cuja imutabilidade permanece intacta) e não altera componentes,
+ * metadados, CH declarada, fonte nem estado. Uma observação vigente
+ * por matriz; a edição substitui o texto e o histórico (antes/depois,
+ * autor e data) fica na auditoria da matriz, evento 'source_note'.
+ */
+export async function updateMatrixSourceNote(
+  institutionId: string, matrixId: string, note: string,
+) {
+  return call<{
+    matrixId: string; status: MatrixStatus; version: number;
+    sourceNote: string; sourceNoteBy: string | null; sourceNoteAt: string;
+  }>(institutionId, null, 'update_source_note', { matrixId, note });
 }
 
 export async function archiveMatrix(institutionId: string, matrixId: string) {
