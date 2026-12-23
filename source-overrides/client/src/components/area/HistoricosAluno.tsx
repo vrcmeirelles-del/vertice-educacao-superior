@@ -7,7 +7,7 @@ import {
 import {
   applyMatrixMigration, applyRematch, applyTranscriptRefresh, applyTranscriptRelink, decidePendency, getTranscript, importTranscript, listTranscripts,
   previewMatrixMigration, previewTranscriptRefresh, previewTranscriptRelink, previewRematch, readTranscriptPdf, revertMatch,
-  type MatrixMigrationPreview, type RematchPreview, type RematchRule, type TranscriptDetail,
+  type MatrixMigrationPreview, type RematchPreview, type RematchRule, type RematchRuleFull, type TranscriptDetail,
   type TranscriptRefreshInput, type TranscriptRefreshPreview, type TranscriptRefreshResult,
   type TranscriptRelinkPreview, type TranscriptSummary,
 } from '@/lib/historicos-aluno-api';
@@ -61,10 +61,18 @@ const REMATCH_RULE_LABEL: Record<RematchRule, string> = {
   code_name: 'Código duplicado → nome + CH',
   name_cross_code: 'Nome + CH + período (código de outra geração)',
 };
+/** Rótulos do RECASAMENTO: as 4 regras + equivalência publicada
+ * (migração 20261222210000). Migração e re-vinculação não leem
+ * conjuntos e seguem com REMATCH_RULE_LABEL. */
+const REMATCH_RULE_LABEL_FULL: Record<RematchRuleFull, string> = {
+  ...REMATCH_RULE_LABEL,
+  equivalencia_publicada: 'Equivalência publicada (conjunto homologado)',
+};
 const MATCH_RULE_LABEL: Record<string, string> = {
   codigo_exato: 'Código exato', nome_ch: 'Nome + CH',
   code_period: 'Código + período', code_name: 'Código + nome/CH',
   name_cross_code: 'Nome + CH + período', divergente: 'Divergente',
+  equivalencia_publicada: 'Equivalência publicada',
 };
 import {
   coursesWithoutTranscripts, filterTranscripts, lookupStudents, paginateTranscripts, summarizeTranscripts,
@@ -900,7 +908,10 @@ export default function HistoricosAluno({ institutionId, matrices, canWrite, cou
             <div className="m-panel" aria-label="Prévia do recasamento">
               <h4>Recasamento de pendências — {rematch.courseName} · {rematch.matrixLabel} v{rematch.matrixVersion}</h4>
               <p className="m-soft">Prévia calculada no servidor, sem gravar nada. O recasamento reprocessa apenas as
-                disciplinas hoje em pendência desta matriz, nesta ordem: código exato único; código duplicado
+                disciplinas hoje em pendência desta matriz, nesta ordem: código exato único; equivalência
+                publicada (o código do histórico é origem de item homologado de um conjunto de equivalências
+                publicado com destino nesta matriz — nas amostras dessa regra, o conjunto usado vem
+                identificado); código duplicado
                 desambiguado pelo período cursado; código duplicado desambiguado por nome + mesma CH;
                 código ausente na matriz com nome, mesma CH e mesmo período (codificação de outra
                 geração — nas amostras dessa regra, o código do histórico e o do componente são diferentes).
@@ -912,20 +923,24 @@ export default function HistoricosAluno({ institutionId, matrices, canWrite, cou
                 <div className="m-stat bad"><b>{rematch.totalPending}</b><span>Pendências na matriz</span></div>
                 <div className="m-stat ok"><b>{rematch.resolvable}</b><span>Resolvidas pelo recasamento</span></div>
                 <div className="m-stat warn"><b>{rematch.stillPending}</b><span>Seguem em pendência</span></div>
+                {rematch.equivalenceConflicts > 0 && (
+                  <div className="m-stat warn"><b>{rematch.equivalenceConflicts}</b><span>Com conflito entre conjuntos publicados (a regra de equivalência não resolve; revise os conjuntos)</span></div>)}
               </div>
               <div className="m-scroll"><table aria-label="Recasamento por regra">
                 <thead><tr><th>Regra</th><th>Disciplinas</th></tr></thead>
-                <tbody>{(Object.keys(REMATCH_RULE_LABEL) as RematchRule[]).map(rule => (
-                  <tr key={rule}><td>{REMATCH_RULE_LABEL[rule]}</td><td>{rematch.byRule[rule]}</td></tr>))}
+                <tbody>{(Object.keys(REMATCH_RULE_LABEL_FULL) as RematchRuleFull[]).map(rule => (
+                  <tr key={rule}><td>{REMATCH_RULE_LABEL_FULL[rule]}</td><td>{rematch.byRule[rule]}</td></tr>))}
                 </tbody></table></div>
-              {(Object.keys(REMATCH_RULE_LABEL) as RematchRule[]).some(rule => rematch.samples[rule].length > 0) && (
+              {(Object.keys(REMATCH_RULE_LABEL_FULL) as RematchRuleFull[]).some(rule => rematch.samples[rule].length > 0) && (
                 <>
                   <h4 style={{ marginTop: 16 }}>Amostras do que será casado</h4>
                   <div className="m-scroll"><table aria-label="Amostras do recasamento">
                     <thead><tr><th>Regra</th><th>Aluno</th><th>Disciplina do histórico</th><th>Componente da matriz</th></tr></thead>
-                    <tbody>{(Object.keys(REMATCH_RULE_LABEL) as RematchRule[]).flatMap(rule =>
+                    <tbody>{(Object.keys(REMATCH_RULE_LABEL_FULL) as RematchRuleFull[]).flatMap(rule =>
                       rematch.samples[rule].map((s, i) => (
-                        <tr key={`${rule}-${i}`}><td>{REMATCH_RULE_LABEL[rule]}</td>
+                        <tr key={`${rule}-${i}`}><td>{REMATCH_RULE_LABEL_FULL[rule]}
+                          {rule === 'equivalencia_publicada' && s.equivalenceSetVersion != null
+                            ? ` (conjunto v${s.equivalenceSetVersion})` : ''}</td>
                           <td>{s.studentName} · {s.enrollment}</td>
                           <td>{s.entryCode} · {s.entryName} ({s.entryPeriod}º · {s.entryHours}h)</td>
                           <td>{s.componentCode} · {s.componentName} ({s.componentPeriod}º · {s.componentHours}h)</td></tr>)))}
@@ -937,7 +952,7 @@ export default function HistoricosAluno({ institutionId, matrices, canWrite, cou
                     const r = await applyRematch(institutionId, rematch.matrixId);
                     setRematch(null); await reload();
                     return `Recasamento aplicado: ${r.matched} disciplina(s) casada(s) `
-                      + `(${r.byRule.codigo_exato} por código exato, ${r.byRule.code_period} por período, `
+                      + `(${r.byRule.codigo_exato} por código exato, ${r.byRule.equivalencia_publicada} por equivalência publicada, ${r.byRule.code_period} por período, `
                       + `${r.byRule.code_name} por nome+CH, ${r.byRule.name_cross_code} por nome+CH+período `
                       + `com código de outra geração), ${r.proposals} proposta(s) de enriquecimento da matriz, `
                       + `${r.stillPending} pendência(s) restante(s) nesta matriz.`;

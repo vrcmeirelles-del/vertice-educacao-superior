@@ -27,9 +27,11 @@ const REMATCH_PREVIEW = {
   matrixId: 'm1', courseId: 'c1', courseName: 'Direito',
   matrixLabel: 'Grade 02', matrixVersion: 1,
   totalPending: 28, resolvable: 22, stillPending: 6,
-  byRule: { codigo_exato: 3, code_period: 10, code_name: 5, name_cross_code: 4 },
+  byRule: { codigo_exato: 3, equivalencia_publicada: 0, code_period: 10, code_name: 5, name_cross_code: 4 },
+  equivalenceConflicts: 0,
   samples: {
     codigo_exato: [],
+    equivalencia_publicada: [],
     code_period: [{ enrollment: '90000004', studentName: 'Aluno 004',
       entryCode: 'FONO17', entryName: 'Práticas de Extensão na Saúde', entryPeriod: 5, entryHours: 68,
       componentCode: 'FONO17', componentName: 'Práticas de Extensão na Saúde', componentPeriod: 5, componentHours: 68 }],
@@ -199,7 +201,7 @@ describe('Históricos — recasamento de pendências (PR A + PR B)', () => {
     api.rematchPreview.mockReset().mockResolvedValue(REMATCH_PREVIEW);
     api.rematchApply.mockReset().mockResolvedValue({
       matrixId: 'm1', matched: 22,
-      byRule: { codigo_exato: 3, code_period: 10, code_name: 5, name_cross_code: 4 },
+      byRule: { codigo_exato: 3, equivalencia_publicada: 0, code_period: 10, code_name: 5, name_cross_code: 4 },
       proposals: 1, stillPending: 6,
     });
   });
@@ -241,6 +243,35 @@ describe('Históricos — recasamento de pendências (PR A + PR B)', () => {
     expect(host.textContent).toContain('6 pendência(s) restante(s) nesta matriz');
     expect(host.querySelector('[aria-label="Prévia do recasamento"]')).toBeNull();
     expect(api.list.mock.calls.length).toBeGreaterThan(callsBefore);
+  });
+
+  it('equivalência publicada: contador próprio, amostra com o conjunto e aviso de conflito', async () => {
+    // Caso do Direito (2026-12-22): D09 do histórico é DIR15 na GRADE 01
+    // pelo conjunto publicado v1 — os nomes diferem entre codificações
+    // ("DIREITO PENAL I" × "TEORIA DO CRIME") e nenhuma regra por nome
+    // casaria. 3 pendências têm o código em conflito entre conjuntos.
+    api.rematchPreview.mockReset().mockResolvedValue({
+      ...REMATCH_PREVIEW,
+      totalPending: 30, resolvable: 24, stillPending: 6,
+      byRule: { codigo_exato: 3, equivalencia_publicada: 2, code_period: 10, code_name: 5, name_cross_code: 4 },
+      equivalenceConflicts: 3,
+      samples: {
+        ...REMATCH_PREVIEW.samples,
+        equivalencia_publicada: [{ enrollment: '02700005', studentName: 'Aluno 098',
+          entryCode: 'D09', entryName: 'DIREITO PENAL I', entryPeriod: 2, entryHours: 60,
+          componentCode: 'DIR15', componentName: 'TEORIA DO CRIME', componentPeriod: 2, componentHours: 60,
+          equivalenceSetId: 'set-1', equivalenceSetVersion: 1 }],
+      },
+    });
+    await renderWritable();
+    await act(async () => rowButton('Direito', 'Recasar pendências').click());
+    const panel = host.querySelector('[aria-label="Prévia do recasamento"]')!;
+    expect(panel.textContent).toContain('Equivalência publicada (conjunto homologado)');
+    expect(panel.textContent).toContain('D09 · DIREITO PENAL I');
+    expect(panel.textContent).toContain('DIR15 · TEORIA DO CRIME');
+    expect(panel.textContent).toContain('(conjunto v1)');
+    expect(panel.textContent).toContain('Com conflito entre conjuntos publicados');
+    expect(api.rematchApply).not.toHaveBeenCalled();
   });
 });
 

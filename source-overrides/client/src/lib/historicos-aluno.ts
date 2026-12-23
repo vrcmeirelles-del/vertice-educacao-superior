@@ -1243,10 +1243,28 @@ export function matchEntries(entries: TranscriptEntryInput[], components: Matrix
   });
 }
 
-export type RematchRuleName = 'codigo_exato' | 'code_period' | 'code_name' | 'name_cross_code' | 'divergente';
+export type RematchRuleName = 'codigo_exato' | 'code_period' | 'code_name' | 'name_cross_code'
+  | 'equivalencia_publicada' | 'divergente';
 export interface RematchDecision {
   entryIndex: number; rule: RematchRuleName;
   componentId: string | null; componentCode: string | null; evidence: string;
+  /** Conjunto publicado que resolveu a pendência (regra
+   * 'equivalencia_publicada'): id do conjunto, versão e id do item. */
+  equivalence?: { setId: string; setVersion: number; itemId: string };
+  /** O código aparece em conjuntos publicados com destinos
+   * divergentes: a regra de equivalência não resolve (conflito). */
+  equivalenceConflict?: boolean;
+}
+/**
+ * Mapeamento de um conjunto de equivalências PUBLICADO, já filtrado
+ * para a matriz de destino do recasamento (no servidor, a leitura é
+ * das tabelas vertice_equivalence_*; aqui, o chamador entrega a
+ * lista): código de ORIGEM do item homologado → componente de
+ * destino, com a identificação do conjunto para a auditoria.
+ */
+export interface PublishedEquivalenceMapping {
+  sourceCode: string; componentId: string; componentCode: string;
+  setId: string; setVersion: number; itemId: string;
 }
 /**
  * Chave de comparação de nome das regras de nome do recasamento
@@ -1260,44 +1278,75 @@ const rematchNameKey = nameKeyNoSpaces;
 /**
  * Espelho puro das regras do recasamento no servidor (ações
  * rematch_preview/rematch_apply da RPC, migrações 20261220230000,
- * 20261220233000 e 20261220236000): dado o conjunto de disciplinas EM
- * PENDÊNCIA e os componentes da matriz publicada (com id), decide o
- * que o servidor casaria, nesta ordem: código exato único → código
- * duplicado desambiguado pelo período cursado → código duplicado
- * desambiguado por nome + mesma CH → código AUSENTE na matriz com
- * nome + mesma CH + mesmo período (name_cross_code, codificação de
- * outra geração). Nas duas regras de nome, a comparação é tolerante
- * a espaços (ver rematchNameKey). O servidor é a autoridade; esta
- * função é a especificação executável usada pelos testes e por quem
- * lê o código.
+ * 20261220233000, 20261220236000 e 20261222210000): dado o conjunto de
+ * disciplinas EM PENDÊNCIA e os componentes da matriz publicada (com
+ * id), decide o que o servidor casaria, nesta ordem: código exato
+ * único → equivalência publicada (código do histórico é origem de
+ * item homologado de conjunto PUBLICADO com destino nesta matriz;
+ * mapeamento humano supera as regras por nome; conflito entre
+ * conjuntos — mesmo código, destinos diferentes — não resolve por
+ * esta regra) → código duplicado desambiguado pelo período cursado →
+ * código duplicado desambiguado por nome + mesma CH → código AUSENTE
+ * na matriz com nome + mesma CH + mesmo período (name_cross_code,
+ * codificação de outra geração). Nas duas regras de nome, a
+ * comparação é tolerante a espaços (ver rematchNameKey). O servidor
+ * é a autoridade; esta função é a especificação executável usada
+ * pelos testes e por quem lê o código. Sem o terceiro parâmetro
+ * (migração/re-vinculação não o passam), a regra de equivalência não
+ * se aplica — como no servidor, onde migrate/relink não leem
+ * conjuntos.
  */
 export function planRematch(
   entries: readonly { code: string; name: string; hours: number; period: number }[],
   components: readonly { id: string; code: string; name: string; period: number; hoursTotal: number }[],
+  equivalences: readonly PublishedEquivalenceMapping[] = [],
 ): RematchDecision[] {
+  const eqByCode = new Map<string, PublishedEquivalenceMapping[]>();
+  for (const m of equivalences) {
+    const key = m.sourceCode.trim().toUpperCase();
+    const list = eqByCode.get(key) ?? [];
+    list.push(m);
+    eqByCode.set(key, list);
+  }
   return entries.map((e, i) => {
     const byCode = components.filter(c => c.code.trim().toUpperCase() === e.code.trim().toUpperCase());
+    const eqList = eqByCode.get(e.code.trim().toUpperCase()) ?? [];
+    const eqTargets = [...new Set(eqList.map(m => m.componentId))];
+    const eqConflict = eqTargets.length > 1 ? { equivalenceConflict: true } : {};
     if (byCode.length === 1) return { entryIndex: i, rule: 'codigo_exato', componentId: byCode[0].id,
-      componentCode: byCode[0].code, evidence: 'Recasamento: código exato único na matriz publicada.' };
+      componentCode: byCode[0].code, ...eqConflict, evidence: 'Recasamento: código exato único na matriz publicada.' };
+    if (eqTargets.length === 1) {
+      // Desempate determinístico, como no servidor: maior versão do
+      // conjunto (a lista chega ordenada pelo chamador; aqui vence a
+      // maior versão entre os mapeamentos para o mesmo componente).
+      const chosen = eqList.filter(m => m.componentId === eqTargets[0])
+        .sort((x, y) => y.setVersion - x.setVersion)[0];
+      return { entryIndex: i, rule: 'equivalencia_publicada', componentId: chosen.componentId,
+        componentCode: chosen.componentCode,
+        evidence: `Recasamento: código do histórico é origem de item homologado em conjunto de equivalências publicado (conjunto v${chosen.setVersion}) para este componente.`,
+        equivalence: { setId: chosen.setId, setVersion: chosen.setVersion, itemId: chosen.itemId } };
+    }
     if (byCode.length > 1) {
       const byPeriod = byCode.filter(c => c.period === e.period);
       if (byPeriod.length === 1) return { entryIndex: i, rule: 'code_period', componentId: byPeriod[0].id,
-        componentCode: byPeriod[0].code,
+        componentCode: byPeriod[0].code, ...eqConflict,
         evidence: `Recasamento: código duplicado na matriz; o período cursado (${e.period}º) aponta um único candidato.` };
       const byName = byCode.filter(c => rematchNameKey(c.name) === rematchNameKey(e.name) && c.hoursTotal === e.hours);
       if (byName.length === 1) return { entryIndex: i, rule: 'code_name', componentId: byName[0].id,
-        componentCode: byName[0].code,
+        componentCode: byName[0].code, ...eqConflict,
         evidence: 'Recasamento: código duplicado na matriz; nome (comparação sem espaços) e mesma CH apontam um único candidato.' };
     }
     if (byCode.length === 0) {
       const byCross = components.filter(c => rematchNameKey(c.name) === rematchNameKey(e.name)
         && c.hoursTotal === e.hours && c.period === e.period);
       if (byCross.length === 1) return { entryIndex: i, rule: 'name_cross_code', componentId: byCross[0].id,
-        componentCode: byCross[0].code,
+        componentCode: byCross[0].code, ...eqConflict,
         evidence: `Recasamento: código do histórico não consta na matriz; nome (comparação sem espaços), mesma CH e mesmo período cursado (${e.period}º) apontam um único candidato (codificação de outra geração).` };
     }
-    return { entryIndex: i, rule: 'divergente', componentId: null, componentCode: null,
-      evidence: 'Recasamento não resolve: sem candidato único por código, período, nome+CH ou nome+CH+período.' };
+    return { entryIndex: i, rule: 'divergente', componentId: null, componentCode: null, ...eqConflict,
+      evidence: eqTargets.length > 1
+        ? 'Recasamento não resolve: conjuntos de equivalências publicados mapeiam este código para componentes diferentes (conflito para revisão humana dos conjuntos).'
+        : 'Recasamento não resolve: sem candidato único por código, equivalência publicada, período, nome+CH ou nome+CH+período.' };
   });
 }
 
