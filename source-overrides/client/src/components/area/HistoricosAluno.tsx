@@ -87,6 +87,7 @@ import {
   filterRelinkRows, paginateRelinkRows, relinkDestinationOptions, relinkOriginOptions,
   summarizeRelinkRows, validateRelinkPair,
 } from '@/lib/historicos-revinculacao';
+import FrequenciaResumoFinal, { FrequenciaAlunoPanel } from '@/components/area/FrequenciaResumoFinal';
 
 const EMPTY_COURSE_MATRIX_LABEL: Record<EmptyCourseMatrixState, string> = {
   publicada: 'Matriz publicada',
@@ -1182,6 +1183,8 @@ export default function HistoricosAluno({ institutionId, matrices, canWrite, cou
         </nav>
       )}
 
+      <FrequenciaResumoFinal institutionId={institutionId} courses={courses} canWrite={canWrite} />
+
       {detail && trajectory && (
         <div className="m-panel" ref={detailRef} tabIndex={-1} aria-label="Trajetória do aluno">
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, flexWrap: 'wrap' }}>
@@ -1260,6 +1263,8 @@ export default function HistoricosAluno({ institutionId, matrices, canWrite, cou
                     return 'Casamento revertido para pendência.'; })}>Reverter</button>}</td></tr>))}
             </tbody></table></div>
           {canWrite && <p className="m-soft">Para reverter um casamento, informe o fundamento no campo das pendências.</p>}
+
+          <FrequenciaAlunoPanel institutionId={institutionId} enrollment={detail.transcript.enrollment} />
 
           {detail.enrichmentProposals.length > 0 && (<>
             <h4 style={{ marginTop: 16 }}>Propostas de enriquecimento da matriz (pendentes)</h4>
