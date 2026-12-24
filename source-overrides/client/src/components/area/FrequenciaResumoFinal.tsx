@@ -21,6 +21,14 @@ const MATCH_REASON_LABEL: Record<string, string> = {
   ambiguo: 'mais de um componente casa — casamento ambíguo',
 };
 
+const STUDENT_MATCH_REASON_LABEL: Record<string, string> = {
+  codigo_nome_divergem: 'código e nome apontam disciplinas diferentes na matriz do aluno',
+  ambiguo: 'mais de um componente possível na matriz do aluno',
+  sem_componente: 'disciplina não encontrada na matriz do aluno',
+  mais_de_uma_matriz: 'aluno com históricos em mais de uma matriz',
+  sem_historico: 'aluno sem histórico importado',
+};
+
 function situationSummary(bySituation: Record<string, number>): string {
   return Object.entries(bySituation)
     .map(([s, n]) => `${ATTENDANCE_SITUATION_LABEL[s] ?? s}: ${n}`).join(' · ');
@@ -167,7 +175,15 @@ export default function FrequenciaResumoFinal({ institutionId, courses = [], can
             {preview.courseName} · {preview.semester} · {preview.students} aluno(s) · {preview.totalAbsences} falta(s) no total
             {' · '}{situationSummary(preview.bySituation)}
           </p>
-          {preview.match.status === 'automatico' ? (
+          {preview.studentMatch && (
+            <p className={preview.studentMatch.pending > 0 ? 'm-warnbox' : 'm-soft'} aria-label="Casamento por aluno">
+              Casamento pela matriz de cada aluno: <b>{preview.studentMatch.matched} de {preview.students}</b>.
+              {Object.entries(preview.studentMatch.byReason).map(([reason, n]) =>
+                ` ${STUDENT_MATCH_REASON_LABEL[reason] ?? reason}: ${n}.`)}
+              {preview.studentMatch.pending > 0 && ' As faltas e notas desses alunos são gravadas; o vínculo com a matriz fica pendente.'}
+            </p>)}
+          {preview.studentMatch && preview.studentMatch.withoutTranscript === 0 ? null
+            : preview.match.status === 'automatico' ? (
             <p className="m-soft">
               Disciplina casada com a matriz publicada: <b>{preview.match.componentCode} · {preview.match.componentName}</b>
               {preview.match.componentHours ? ` (${preview.match.componentHours}h` : ''}
@@ -208,13 +224,14 @@ export default function FrequenciaResumoFinal({ institutionId, courses = [], can
           {list.imports.length === 0
             ? <p className="m-soft">Nenhum Resumo final importado para este curso ainda.</p> : (
             <div className="m-scroll"><table>
-              <thead><tr><th>Semestre</th><th>Disciplina</th><th>Professor</th><th>Turma</th><th>Componente</th><th>Alunos</th><th>Faltas</th><th>Situações</th><th>Importado em</th></tr></thead>
+              <thead><tr><th>Semestre</th><th>Disciplina</th><th>Professor</th><th>Turma</th><th>Componente</th><th>Alunos</th><th>Casados pela matriz do aluno</th><th>Faltas</th><th>Situações</th><th>Importado em</th></tr></thead>
               <tbody>{list.imports.map(i => (
                 <tr key={i.id}><td>{i.semester}</td>
                   <td>{i.disciplineCode ? `${i.disciplineCode} · ` : ''}{i.disciplineName}</td>
                   <td>{i.teacherName ?? '—'}</td><td>{i.classCode ?? '—'}</td>
-                  <td>{i.componentCode ? `${i.componentCode} (${i.componentHours ?? '—'}h)` : 'Pendente de casamento'}</td>
-                  <td>{i.students}</td><td>{i.totalAbsences}</td>
+                  <td>{i.componentCode ? `${i.componentCode} (${i.componentHours ?? '—'}h)`
+                    : i.matchedStudents ? 'Varia conforme a matriz do aluno' : 'Pendente de casamento'}</td>
+                  <td>{i.students}</td><td>{i.matchedStudents ?? '—'}</td><td>{i.totalAbsences}</td>
                   <td>{situationSummary(i.bySituation)}</td>
                   <td>{new Date(i.updatedAt).toLocaleDateString('pt-BR')}</td></tr>))}
               </tbody></table></div>
@@ -267,7 +284,9 @@ export function FrequenciaAlunoPanel({ institutionId, enrollment }: {
                 <td>{r.semester}</td><td>{r.courseName}</td>
                 <td>{r.disciplineCode ? `${r.disciplineCode} · ` : ''}{r.disciplineName}</td>
                 <td>{r.absences ?? '—'}</td>
-                <td>{pct != null ? `${pct.toFixed(1).replace('.', ',')}%` : '—'}</td>
+                <td>{pct != null ? `${pct.toFixed(1).replace('.', ',')}%` : '—'}
+                  {r.matchReason && r.matchReason !== 'sem_historico' && (
+                    <span className="m-soft"> (pendente: {STUDENT_MATCH_REASON_LABEL[r.matchReason] ?? r.matchReason})</span>)}</td>
                 <td>{r.av1 ?? '—'}</td><td>{r.av2 ?? '—'}</td><td>{r.ef ?? '—'}</td>
                 <td>{r.mf ?? '—'}</td><td>{r.rfGrade ?? '—'}</td>
                 <td>{ATTENDANCE_SITUATION_LABEL[r.situation] ?? r.situation} ({r.situation})</td></tr>);
