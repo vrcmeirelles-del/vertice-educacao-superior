@@ -178,3 +178,32 @@ describe('FrequenciaAlunoPanel (trajetória)', () => {
     expect(host.textContent).toContain('Nenhum Resumo final importado para esta matrícula.');
   });
 });
+
+describe('casamento por aluno', () => {
+  const text = () => host.textContent ?? '';
+  async function openPreview(studentMatch: unknown) {
+    api.preview.mockResolvedValue({ ...PREVIEW, studentMatch,
+      match: { ...PREVIEW.match, status: 'pendencia', rule: null, componentId: null, reason: 'ambiguo', candidates: 2 } });
+    await act(async () => { root.render(<FrequenciaResumoFinal institutionId="i1" courses={COURSES} canWrite />); });
+    const select = host.querySelector('select[aria-label="Curso do Resumo final"]') as HTMLSelectElement;
+    await act(async () => { select.value = 'c1'; select.dispatchEvent(new Event('change', { bubbles: true })); });
+    const input = host.querySelector('input[type="file"]') as HTMLInputElement;
+    Object.defineProperty(input, 'files', { value: [new File(['x'], 'r.pdf')], configurable: true });
+    await act(async () => { input.dispatchEvent(new Event('change', { bubbles: true })); });
+    const button = Array.from(host.querySelectorAll('button')).find(b => b.textContent === 'Calcular prévia')!;
+    await act(async () => { button.click(); });
+  }
+  it('todos com histórico: não mostra a pendência do curso', async () => {
+    await openPreview({ matched: 3, pending: 0, withoutTranscript: 0, byRule: { codigo_nome: 3 }, byReason: {} });
+    expect(text()).toContain('3 de 3');
+    expect(text()).not.toContain('SEM casamento único');
+  });
+  it('divergência entre código e nome aparece com o motivo', async () => {
+    await openPreview({ matched: 2, pending: 1, withoutTranscript: 0, byRule: { codigo: 2 }, byReason: { codigo_nome_divergem: 1 } });
+    expect(text()).toContain('código e nome apontam disciplinas diferentes na matriz do aluno: 1');
+  });
+  it('aluno sem histórico mantém o aviso do casamento pelo curso', async () => {
+    await openPreview({ matched: 2, pending: 0, withoutTranscript: 1, byRule: { nome: 2 }, byReason: { sem_historico: 1 } });
+    expect(text()).toContain('SEM casamento único');
+  });
+});

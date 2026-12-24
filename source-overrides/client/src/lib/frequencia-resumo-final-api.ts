@@ -29,6 +29,15 @@ export interface AttendanceMatch {
   reason: string | null;
   candidates: number;
 }
+/** Casamento por aluno, pela matriz do histórico de cada um (migração
+ * 20261224120000). Ausente enquanto a migração não for aplicada. */
+export interface AttendanceStudentMatch {
+  matched: number;
+  /** Alunos com histórico cuja disciplina não casou — ver byReason. */
+  pending: number;
+  withoutTranscript: number;
+  byRule: Record<string, number>; byReason: Record<string, number>;
+}
 export interface AttendanceImportPreview {
   courseId: string; courseName: string; semester: string;
   disciplineCode: string; disciplineName: string;
@@ -37,6 +46,7 @@ export interface AttendanceImportPreview {
   students: number; totalAbsences: number;
   bySituation: Record<string, number>;
   match: AttendanceMatch;
+  studentMatch?: AttendanceStudentMatch;
   /** Importação já gravada com a mesma chave natural (curso, semestre,
    * disciplina, turma, professor): a confirmação a substitui. */
   existing: { importId: string; students: number; createdAt: string } | null;
@@ -47,6 +57,7 @@ export interface AttendanceImportResult {
   bySituation: Record<string, number>;
   matchStatus: 'automatico' | 'pendencia'; componentId: string | null;
   replaced: boolean;
+  studentMatch?: AttendanceStudentMatch;
 }
 export interface AttendanceImportSummary {
   id: string; semester: string;
@@ -58,6 +69,8 @@ export interface AttendanceImportSummary {
   matrixLabel: string | null; matrixVersion: number | null;
   matchStatus: string; matchRule: string | null;
   students: number; totalAbsences: number;
+  /** Alunos com componente da própria matriz. */
+  matchedStudents?: number;
   bySituation: Record<string, number>;
   sourceFilename: string | null; createdAt: string; updatedAt: string;
 }
@@ -76,6 +89,7 @@ export interface StudentAttendanceRow {
   lessonsTotal: number | null;
   componentId: string | null; componentCode: string | null;
   componentHours: number | null;
+  matchRule?: string | null; matchReason?: string | null;
   enrollment: string; studentName: string;
   absences: number | null;
   av1: number | null; av2: number | null; ef: number | null;
