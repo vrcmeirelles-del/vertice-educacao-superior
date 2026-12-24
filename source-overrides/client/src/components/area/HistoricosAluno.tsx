@@ -84,6 +84,11 @@ import {
   type GhostCategoryId,
 } from '@/lib/historicos-fantasmas';
 import {
+  describeGhostEvidence, readGhostEvidence, withGhostSituations,
+  EVIDENCE_READINGS, EVIDENCE_READING_LABEL, type EvidenceReading, type GhostEvidence,
+} from '@/lib/historicos-fantasmas-evidencia';
+import { getGhostEvidence } from '@/lib/historicos-fantasmas-evidencia-api';
+import {
   filterRelinkRows, paginateRelinkRows, relinkDestinationOptions, relinkOriginOptions,
   summarizeRelinkRows, validateRelinkPair,
 } from '@/lib/historicos-revinculacao';
@@ -127,6 +132,9 @@ export default function HistoricosAluno({ institutionId, matrices, canWrite, cou
   const [ghostCourse, setGhostCourse] = useState('');
   const [ghostMatrix, setGhostMatrix] = useState('');
   const [ghostPage, setGhostPage] = useState(1);
+  const [ghostEvidence, setGhostEvidence] = useState<GhostEvidence | null>(null);
+  const [ghostEvidenceError, setGhostEvidenceError] = useState('');
+  const [ghostReading, setGhostReading] = useState<EvidenceReading | ''>('');
   const [rematch, setRematch] = useState<RematchPreview | null>(null);
   const [migration, setMigration] = useState<MatrixMigrationPreview | null>(null);
   const [relinkFrom, setRelinkFrom] = useState('');
@@ -150,6 +158,18 @@ export default function HistoricosAluno({ institutionId, matrices, canWrite, cou
     catch (e) { setError(e instanceof Error ? e.message : 'Falha ao listar históricos.'); }
   }, [institutionId]);
   useEffect(() => { void reload(); }, [reload]);
+  /** Evidência de frequência: acompanha a lista. Falha aqui não derruba a
+   * aba — a análise de fantasmas segue parcial, com aviso. */
+  useEffect(() => {
+    if (!list) return undefined;
+    let active = true;
+    getGhostEvidence(institutionId).then(
+      e => { if (active) { setGhostEvidence(e); setGhostEvidenceError(''); } },
+      e => { if (active) { setGhostEvidence(null);
+        setGhostReading('');
+        setGhostEvidenceError(e instanceof Error ? e.message : 'Evidência de frequência indisponível.'); } });
+    return () => { active = false; };
+  }, [institutionId, list]);
 
   async function run(fn: () => Promise<string>) {
     setBusy(true); setError('');
@@ -213,7 +233,19 @@ export default function HistoricosAluno({ institutionId, matrices, canWrite, cou
    * carregados (lib historicos-fantasmas). As opções de curso/matriz dos
    * filtros saem dos próprios sinalizados — só cursos com achado têm o
    * que filtrar. */
-  const ghostAnalysis = useMemo(() => (list ? analyzeGhosts(list) : null), [list]);
+  const evidenceById = useMemo(
+    () => new Map((ghostEvidence?.records ?? []).map(e => [e.id, e])), [ghostEvidence]);
+  const ghostAnalysis = useMemo(
+    () => (list ? analyzeGhosts(withGhostSituations(list, evidenceById)) : null), [list, evidenceById]);
+  /** Leitura da frequência só dos candidatos do sinal forte. */
+  const strongReadings = useMemo(() => {
+    const counts = Object.fromEntries(EVIDENCE_READINGS.map(k => [k, 0])) as Record<EvidenceReading, number>;
+    for (const f of ghostAnalysis?.findings ?? []) {
+      const e = evidenceById.get(f.id);
+      if (e && f.categories.includes('sinal_forte')) counts[readGhostEvidence(e)] += 1;
+    }
+    return counts;
+  }, [ghostAnalysis, evidenceById]);
   const ghostCourseOptions = useMemo(() => {
     if (!ghostAnalysis) return [];
     const seen = new Map<string, string>();
@@ -235,7 +267,11 @@ export default function HistoricosAluno({ institutionId, matrices, canWrite, cou
   }, [ghostAnalysis, ghostCourse]);
   const ghostFiltered = useMemo(() => (ghostAnalysis ? filterGhostFindings(ghostAnalysis.findings, {
     query: ghostQuery, category: ghostCategory, courseId: ghostCourse, matrixId: ghostMatrix,
-  }) : []), [ghostAnalysis, ghostQuery, ghostCategory, ghostCourse, ghostMatrix]);
+  }).filter(f => {
+    if (!ghostReading) return true;
+    const e = evidenceById.get(f.id);
+    return !!e && f.categories.includes('sinal_forte') && readGhostEvidence(e) === ghostReading;
+  }) : []), [ghostAnalysis, ghostQuery, ghostCategory, ghostCourse, ghostMatrix, ghostReading, evidenceById]);
   const ghostPageData = useMemo(() => paginateGhostFindings(ghostFiltered, ghostPage), [ghostFiltered, ghostPage]);
   const applyGhostFilter = (apply: () => void) => { apply(); setGhostPage(1); };
 
@@ -608,8 +644,8 @@ export default function HistoricosAluno({ institutionId, matrices, canWrite, cou
         <h4>Fantasmas e anomalias</h4>
         <p className="m-soft">Área SOMENTE DE LEITURA, calculada no navegador a partir dos históricos já
           carregados nesta aba — nada aqui exclui, corrige ou altera registros. As categorias de sinal são
-          <b> candidatos</b>: aluno fantasma só se confirma cruzando frequência e financeiro, que não estão
-          nesta lista. “Matrícula anômala” é anomalia do formato do registro (tamanho diferente de 8
+          <b> candidatos</b>: a frequência e a situação da fonte, quando carregadas, reforçam ou enfraquecem
+          o sinal, mas a confirmação é humana e o financeiro não está nesta lista. “Matrícula anômala” é anomalia do formato do registro (tamanho diferente de 8
           dígitos), não veredito sobre o aluno: pode ser duplicata de um registro correto ou o ÚNICO
           histórico do aluno — é o caso do registro exibido como 2300021 (Biomedicina), cuja matrícula
           real é 23000211; excluí-lo apagaria o histórico dela. Cada caso é conferido individualmente
@@ -629,6 +665,16 @@ export default function HistoricosAluno({ institutionId, matrices, canWrite, cou
               <div className="m-stat warn"><b>{ghostAnalysis.counts.sem_disciplinas}</b><span>Sem disciplinas lidas (falha de leitura)</span></div>
               <div className="m-stat info"><b>{ghostAnalysis.flagged}</b><span>Registros sinalizados</span></div>
             </div>
+            {ghostEvidence && (
+              <p className="m-soft" role="status" aria-label="Leitura da frequência dos candidatos">
+                <b>Frequência dos {ghostAnalysis.counts.sinal_forte} candidatos do sinal forte</b> (fontes: histórico
+                importado e Resumo final; leitura de {new Date(ghostEvidence.generatedAt).toLocaleString('pt-BR')}):{' '}
+                {EVIDENCE_READINGS.filter(k => strongReadings[k] > 0)
+                  .map(k => `${EVIDENCE_READING_LABEL[k]}: ${strongReadings[k]}`).join(' · ')}.
+              </p>)}
+            {ghostEvidenceError && (
+              <p className="m-warnbox" role="status">Evidência de frequência não carregada ({ghostEvidenceError}).
+                A análise abaixo está parcial.</p>)}
             {ghostAnalysis.unavailableCategories.length > 0 && (
               <p className="m-soft" role="status">As categorias “Todas RF” e “Sinal fraco” — e o ramo “nenhuma
                 aprovada e nenhuma em curso” do sinal forte — dependem das contagens por situação de cada
@@ -664,6 +710,16 @@ export default function HistoricosAluno({ institutionId, matrices, canWrite, cou
                 </select>
               </label>
             </div>
+            {ghostEvidence && (
+              <div className="m-toolbar">
+                <label className="m-field">Leitura da frequência (sinal forte)
+                  <select value={ghostReading} aria-label="Filtrar por leitura da frequência"
+                    onChange={e => applyGhostFilter(() => setGhostReading(e.target.value as EvidenceReading | ''))}>
+                    <option value="">Todas</option>
+                    {EVIDENCE_READINGS.map(k => <option key={k} value={k}>{EVIDENCE_READING_LABEL[k]}</option>)}
+                  </select>
+                </label>
+              </div>)}
             {ghostFiltered.length === 0
               ? <p role="status" className="m-empty">Nenhum registro sinalizado neste recorte.</p>
               : <p className="m-soft" role="status">
@@ -678,6 +734,13 @@ export default function HistoricosAluno({ institutionId, matrices, canWrite, cou
                     {f.overallAverage != null && <> · média global {f.overallAverage.toFixed(2)}</>}
                     {f.failureCount != null && f.failureCount > 0 && <> · {f.failureCount} reprovação(ões)</>}</div>
                   <div className="m-meta">{f.categories.map(c => GHOST_CATEGORY_META[c].label).join(' · ')}</div>
+                  {(() => {
+                    const e = evidenceById.get(f.id);
+                    if (!e) return null;
+                    return <div className="m-meta">
+                      {f.categories.includes('sinal_forte') && <><b>{EVIDENCE_READING_LABEL[readGhostEvidence(e)]}</b> · </>}
+                      {describeGhostEvidence(e)}</div>;
+                  })()}
                 </div>
                 <div className="m-nums">
                   <div><b>{f.entryCount}</b><span>Disciplinas</span></div>
