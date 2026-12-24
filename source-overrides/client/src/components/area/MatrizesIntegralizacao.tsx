@@ -25,6 +25,7 @@ import {
 } from '@/lib/matrizes-integralizacao-api';
 import EquivalenciasMatrizes from '@/components/area/EquivalenciasMatrizes';
 import HistoricosAluno from '@/components/area/HistoricosAluno';
+import ProfessorTurma from '@/components/area/ProfessorTurma';
 import EnsalamentoDemanda from '@/components/area/EnsalamentoDemanda';
 
 type Course = { id: string; name: string; code?: string | null };
@@ -165,7 +166,7 @@ export default function MatrizesIntegralizacao({
   const [imported, setImported] = useState<ImportState | null>(null);
   const [importError, setImportError] = useState('');
   const [detail, setDetail] = useState<MatrixDetail | null>(null);
-  const [areaInterna, setAreaInterna] = useState<'matrizes' | 'equivalencias' | 'historicos' | 'ensalamento'>('matrizes');
+  const [areaInterna, setAreaInterna] = useState<'matrizes' | 'equivalencias' | 'historicos' | 'ensalamento' | 'professores'>('matrizes');
   const [confirming, setConfirming] = useState<ConfirmState | null>(null);
   const [editing, setEditing] = useState<{ matrix: MatrixSummary; opener: HTMLElement } | null>(null);
 
@@ -300,6 +301,8 @@ export default function MatrizesIntegralizacao({
           onClick={() => setAreaInterna('historicos')}>Históricos e trajetória</button>
         <button type="button" aria-pressed={areaInterna === 'ensalamento'}
           onClick={() => setAreaInterna('ensalamento')}>Ensalamento</button>
+        <button type="button" aria-pressed={areaInterna === 'professores'}
+          onClick={() => setAreaInterna('professores')}>Professores e turmas</button>
       </nav>
 
       {areaInterna === 'historicos' ? (
@@ -310,6 +313,14 @@ export default function MatrizesIntegralizacao({
         )
       ) : areaInterna === 'ensalamento' ? (
         <EnsalamentoDemanda institutionId={institutionId} courses={courses} />
+      ) : areaInterna === 'professores' ? (
+        matrices === null && !loadError ? (
+          <p role="status">Carregando matrizes…</p>
+        ) : (
+          <ProfessorTurma institutionId={institutionId} canWrite={canWrite}
+            courses={courses.map(c => ({ id: c.id, name: c.name, code: c.code,
+              hasPublishedMatrix: (matrices ?? []).some(m => m.courseId === c.id && m.status === 'published') }))} />
+        )
       ) : areaInterna === 'equivalencias' ? (
         matrices === null && !loadError ? (
           <p role="status">Carregando matrizes…</p>
