@@ -26,6 +26,7 @@ import {
 import EquivalenciasMatrizes from '@/components/area/EquivalenciasMatrizes';
 import HistoricosAluno from '@/components/area/HistoricosAluno';
 import ProfessorTurma from '@/components/area/ProfessorTurma';
+import PlanilhaIesImportacao from '@/components/area/PlanilhaIesImportacao';
 import EnsalamentoDemanda from '@/components/area/EnsalamentoDemanda';
 
 type Course = { id: string; name: string; code?: string | null };
@@ -166,7 +167,7 @@ export default function MatrizesIntegralizacao({
   const [imported, setImported] = useState<ImportState | null>(null);
   const [importError, setImportError] = useState('');
   const [detail, setDetail] = useState<MatrixDetail | null>(null);
-  const [areaInterna, setAreaInterna] = useState<'matrizes' | 'equivalencias' | 'historicos' | 'ensalamento' | 'professores'>('matrizes');
+  const [areaInterna, setAreaInterna] = useState<'matrizes' | 'equivalencias' | 'historicos' | 'ensalamento' | 'professores' | 'planilhas'>('matrizes');
   const [confirming, setConfirming] = useState<ConfirmState | null>(null);
   const [editing, setEditing] = useState<{ matrix: MatrixSummary; opener: HTMLElement } | null>(null);
 
@@ -303,6 +304,8 @@ export default function MatrizesIntegralizacao({
           onClick={() => setAreaInterna('ensalamento')}>Ensalamento</button>
         <button type="button" aria-pressed={areaInterna === 'professores'}
           onClick={() => setAreaInterna('professores')}>Professores e turmas</button>
+        <button type="button" aria-pressed={areaInterna === 'planilhas'}
+          onClick={() => setAreaInterna('planilhas')}>Importação de planilhas</button>
       </nav>
 
       {areaInterna === 'historicos' ? (
@@ -321,6 +324,8 @@ export default function MatrizesIntegralizacao({
             courses={courses.map(c => ({ id: c.id, name: c.name, code: c.code,
               hasPublishedMatrix: (matrices ?? []).some(m => m.courseId === c.id && m.status === 'published') }))} />
         )
+      ) : areaInterna === 'planilhas' ? (
+        <PlanilhaIesImportacao institutionId={institutionId} canWrite={canWrite} />
       ) : areaInterna === 'equivalencias' ? (
         matrices === null && !loadError ? (
           <p role="status">Carregando matrizes…</p>
