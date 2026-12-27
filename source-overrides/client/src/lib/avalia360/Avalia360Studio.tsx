@@ -29,6 +29,7 @@ import {BLOOM_LABELS,classifyBloom} from './bloom';
 import AssemblyPanel from './AssemblyPanel';
 import RecoveryPanel from './RecoveryPanel';
 import ReadinessRiskPanel from './ReadinessRiskPanel';
+import ScientificObservatory from './ScientificObservatory';
 import {checkAssessment} from './item-checklist';
 import {loadReviewHistory,releaseAssessment,resumeAssessment,type ReviewEvent} from './review-api';
 import {importOfficialCurriculum} from './curriculum-import-api';
@@ -147,7 +148,7 @@ export default function Avalia360Studio({institutionId,courses,institutionName,p
  const [reviewEvents,setReviewEvents]=useState<ReviewEvent[]|null>(null);
  const [applying,setApplying]=useState<string|null>(null);
  const [task,setTask]=useState<'prepare'|'print'|'correct'>('prepare');
- const [view,setView]=useState<'list'|'editor'|'bi'>(previewMode?'editor':'list');
+ const [view,setView]=useState<'list'|'editor'|'bi'|'observatory'>(previewMode?'editor':'list');
  const [selectedApplication,setSelectedApplication]=useState<ApplicationSummary|null>(null);
  const [applications,setApplications]=useState<ApplicationSummary[]>([]);
  const [applicationsError,setApplicationsError]=useState('');
@@ -489,8 +490,10 @@ export default function Avalia360Studio({institutionId,courses,institutionName,p
  };
  const navigation=!previewMode&&<nav className="avalia-view-nav" aria-label="Navegação do Avalia 360°">
   <button type="button" style={btn(view==='list')} aria-pressed={view==='list'} onClick={()=>{setView('list');setStatus('');setErrors([]);if(disciplineId&&!listDiscipline)setListDiscipline(disciplineId);}}>Minhas avaliações</button>
+  {institutionalPersistence&&<button type="button" style={btn(view==='observatory')} aria-pressed={view==='observatory'} onClick={()=>setView('observatory')}>Observatório Científico</button>}
   {moduleBI&&<details><summary>Mais opções</summary><button type="button" style={btn(view==='bi')} aria-pressed={view==='bi'} onClick={()=>setView('bi')}>BI do Avalia 360°</button></details>}
  </nav>;
+ if(view==='observatory')return <section className="avalia-wizard">{navigation}<ScientificObservatory key={institutionId} institutionId={institutionId} courses={courses}/></section>;
  if(view==='bi')return <section className="avalia-wizard">{navigation}{moduleBI}</section>;
  if(view==='list')return <section className="avalia-wizard" aria-label="Minhas avaliações">
   {navigation}

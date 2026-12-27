@@ -1,0 +1,35 @@
+name: Verify scientific observatory
+on:
+  pull_request:
+    paths:
+      - 'supabase/migrations_nao_aplicadas/*observatorio_cientifico.sql'
+      - 'supabase/tests/avalia360_scientific_observatory.sql'
+      - 'source-overrides/client/src/lib/avalia360/*scientific*'
+      - 'source-overrides/client/src/lib/avalia360/ScientificObservatory.tsx'
+      - 'source-overrides/client/src/components/area/SapiensPanel.tsx'
+      - '.github/workflows/verify-scientific-observatory.yml'
+  workflow_dispatch:
+jobs:
+  sql-contract:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: test
+          POSTGRES_DB: observatorio_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      PGPASSWORD: test
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run isolated SQL contracts
+        run: |
+          psql -h localhost -U postgres -d observatorio_test -v ON_ERROR_STOP=1 \
+            -f supabase/tests/fixtures/avalia360_stubs.sql \
+            -f supabase/migrations/20261121174942_avalia360_persistence.sql \
+            -f supabase/migrations_nao_aplicadas/20261227093000_avalia360_observatorio_cientifico.sql \
+            -f supabase/tests/avalia360_scientific_observatory.sql
