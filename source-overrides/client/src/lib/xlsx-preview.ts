@@ -78,7 +78,17 @@ export async function xlsxSheets(archive:XlsxArchive):Promise<WorkbookSheet[]>{
 function colIndex(label:string):number{
  let v=0;for(const c of label.toUpperCase()){v=v*26+c.charCodeAt(0)-64;}return v-1;
 }
-export async function readXlsxRows(archive:XlsxArchive,sheet:WorkbookSheet):Promise<Record<string,unknown>[]>{
+/** Teto de linhas de DADOS por aba. A aba de históricos do modelo IES
+ * passa de 87 mil linhas numa IES real; o teto protege a memória do
+ * navegador (o arquivo segue limitado a 16 MB e o conteúdo expandido
+ * aos limites do XlsxArchive), não o tamanho legítimo do conjunto. */
+export const XLSX_MAX_DATA_ROWS=200_000;
+export interface XlsxSheetData{header:string[];rows:Record<string,unknown>[]}
+/** Lê a aba separando o cabeçalho das linhas de dados. Aba só com
+ * cabeçalho é leitura VÁLIDA e devolve rows vazio — quem chama decide
+ * se conjunto vazio serve (no modelo IES, serve: é um conjunto com
+ * 0 linhas, não uma aba ilegível). */
+export async function readXlsxSheet(archive:XlsxArchive,sheet:WorkbookSheet):Promise<XlsxSheetData>{
  const shared:string[]=[];
  try {
   const doc=xml(await archive.read("xl/sharedStrings.xml"));
@@ -89,7 +99,7 @@ export async function readXlsxRows(archive:XlsxArchive,sheet:WorkbookSheet):Prom
  }catch(e){if(!(e instanceof Error)||!e.message.startsWith("Parte XLSX ausente"))throw e;}
  const doc=xml(await archive.read(sheet.path));
  const xmlRows=Array.from(doc.getElementsByTagName("row"));
- if(xmlRows.length>10001)throw new Error("XLSX contém mais de 10.000 registros; gere um recorte menor.");
+ if(xmlRows.length>XLSX_MAX_DATA_ROWS+1)throw new Error(`XLSX contém mais de ${XLSX_MAX_DATA_ROWS.toLocaleString("pt-BR")} registros; gere um recorte menor.`);
  const matrix=xmlRows.map(r=>{
   const row:string[]=[];
   for(const cell of Array.from(r.getElementsByTagName("c"))){
@@ -105,8 +115,13 @@ export async function readXlsxRows(archive:XlsxArchive,sheet:WorkbookSheet):Prom
   }
   return row;
  }).filter(x=>x.some(v=>v!==undefined&&v!==""));
- if(matrix.length<2)throw new Error("Planilha vazia ou sem linhas de dados.");
+ if(matrix.length<1)throw new Error("Planilha vazia ou sem linhas de dados.");
  const header=matrix.shift()!.map(x=>String(x??"").trim());
  if(header.some(h=>!h)||new Set(header.map(h=>h.toLowerCase())).size!==header.length)throw new Error("Cabeçalhos vazios ou duplicados.");
- return matrix.map(values=>Object.fromEntries(header.map((key,i)=>[key,values[i]??""])));
+ return {header,rows:matrix.map(values=>Object.fromEntries(header.map((key,i)=>[key,values[i]??""])))};
+}
+export async function readXlsxRows(archive:XlsxArchive,sheet:WorkbookSheet):Promise<Record<string,unknown>[]>{
+ const {rows}=await readXlsxSheet(archive,sheet);
+ if(!rows.length)throw new Error("Planilha vazia ou sem linhas de dados.");
+ return rows;
 }

@@ -8,10 +8,10 @@
  * e só grava no apply, de forma idempotente e auditada. */
 import { supabase } from '@/lib/supabase';
 import { SUPABASE_REQUEST_TIMEOUT_MS } from '@/lib/fetch-timeout';
-import { XlsxArchive, readXlsxRows, xlsxSheets } from '@/lib/xlsx-preview';
+import { XlsxArchive, readXlsxSheet, xlsxSheets } from '@/lib/xlsx-preview';
 import {
   parsePlanilhaSheets, studentNamesByEnrollment, teachersForAllocations,
-  type ParsedPlanilhaFile, type PlanilhaSetKey,
+  type ParsedPlanilhaFile, type PlanilhaSetKey, type PlanilhaSheetInput,
 } from '@/lib/planilha-ies';
 
 export type PlanilhaOutcome = 'promovido' | 'staging' | 'pendencia';
@@ -125,13 +125,23 @@ export async function readPlanilhaIesFile(file: File):
   if (!/\.xlsx$/i.test(file.name)) throw new Error('Selecione a planilha do modelo IES em .xlsx.');
   const buffer = await file.arrayBuffer();
   const archive = new XlsxArchive(buffer);
-  const sheets: { name: string; rows: Record<string, unknown>[] | null }[] = [];
+  const sheets: PlanilhaSheetInput[] = [];
   for (const sheet of await xlsxSheets(archive)) {
-    // Aba sem cabeçalho de tabela (ex.: LEIA-ME) não é um conjunto:
-    // readXlsxRows recusa e a aba entra como ignorada/quebrada.
+    // A leitura separa cabeçalho e linhas: aba só com cabeçalho é um
+    // conjunto vazio (0 linhas), não uma aba ilegível. Quando a
+    // leitura falha, o MOTIVO REAL segue com a aba (ex.: teto de
+    // linhas) — engolir o erro aqui fazia a tela concluir "faltam
+    // colunas" para uma aba íntegra acima do teto antigo.
     let rows: Record<string, unknown>[] | null = null;
-    try { rows = await readXlsxRows(archive, sheet); } catch { rows = null; }
-    sheets.push({ name: sheet.name, rows });
+    let header: string[] | null = null;
+    let error: string | null = null;
+    try {
+      const data = await readXlsxSheet(archive, sheet);
+      rows = data.rows; header = data.header;
+    } catch (e) {
+      error = e instanceof Error ? e.message : 'Não foi possível ler a aba.';
+    }
+    sheets.push({ name: sheet.name, rows, header, error });
   }
   const parsed = parsePlanilhaSheets(sheets);
   const digest = await crypto.subtle.digest('SHA-256', buffer);

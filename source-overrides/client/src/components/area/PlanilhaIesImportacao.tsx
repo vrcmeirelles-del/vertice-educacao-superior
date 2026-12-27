@@ -17,6 +17,12 @@ const REASON_LABEL: Record<string, string> = {
   sem_componente: 'disciplina sem componente nas matrizes publicadas do curso',
   ambiguo: 'mais de um componente possível nas matrizes publicadas',
   docente_ambiguo: 'docente com nome repetido no cadastro',
+  campo_obrigatorio: 'campo obrigatório vazio ou inválido no arquivo',
+  chave_repetida: 'chave repetida dentro do próprio arquivo',
+  ch_declarada_ausente: 'CH total declarada em branco no arquivo',
+  codigo_repetido_na_grade: 'código repetido dentro da mesma grade',
+  periodo_ausente_optativa: 'optativa sem período na grade',
+  nome_duplicado_cadastro: 'nome repetido no cadastro (códigos iguais ou diferentes) — cadastros não unidos',
 };
 const reasonLabel = (reason: string | null) =>
   reason ? (REASON_LABEL[reason] ?? reason) : '';
@@ -128,8 +134,10 @@ export default function PlanilhaIesImportacao({ institutionId, canWrite }: {
 
       {file?.parsed.brokenSheets.map(b => (
         <p key={b.sheet} role="alert" className="m-error">
-          A aba {b.sheet} tem o nome do conjunto {SET_SPEC[b.set].label}, mas não traz as
-          colunas obrigatórias do modelo — ela não foi lida. Confira o arquivo e tente de novo.
+          {b.reason
+            ? <>A aba {b.sheet} ({SET_SPEC[b.set].label}) não foi lida: {b.reason}</>
+            : <>A aba {b.sheet} tem o nome do conjunto {SET_SPEC[b.set].label}, mas não traz as
+              colunas obrigatórias do modelo — ela não foi lida. Confira o arquivo e tente de novo.</>}
         </p>
       ))}
       {file && file.parsed.ignoredSheets.length > 0 && (
@@ -140,6 +148,7 @@ export default function PlanilhaIesImportacao({ institutionId, canWrite }: {
         const parsed = setOf(spec.key)!;
         const plan = previews[spec.key];
         const done = applied[spec.key];
+        const isEmpty = parsed.inputs.length === 0 && parsed.problems.length === 0;
         const pendencias = (plan ?? done)?.outcomes.filter(o => o.outcome === 'pendencia') ?? [];
         return (
           <article key={spec.key} className="m-card">
@@ -149,6 +158,9 @@ export default function PlanilhaIesImportacao({ institutionId, canWrite }: {
                 {done && <span className="m-pill ok"> aplicado</span>}
               </div>
               <div className="m-meta">
+                {isEmpty && (
+                  <span>Conjunto vazio neste arquivo — a aba veio só com o cabeçalho, sem linhas. Nada a importar. </span>
+                )}
                 {parsed.problems.length > 0 && (
                   <span>{parsed.problems.length} problema(s) de leitura — as linhas com problema não são enviadas. </span>
                 )}
@@ -174,9 +186,9 @@ export default function PlanilhaIesImportacao({ institutionId, canWrite }: {
               )}
             </div>
             <div className="m-actions">
-              <button type="button" className="m-btn" disabled={busy || !canWrite}
+              <button type="button" className="m-btn" disabled={busy || !canWrite || isEmpty}
                 onClick={() => void onPreview(spec.key)}>Prévia</button>
-              <button type="button" className="m-btn primary" disabled={busy || !canWrite || !plan || !!done}
+              <button type="button" className="m-btn primary" disabled={busy || !canWrite || isEmpty || !plan || !!done}
                 onClick={() => void onApply(spec.key)}>Aplicar</button>
             </div>
           </article>

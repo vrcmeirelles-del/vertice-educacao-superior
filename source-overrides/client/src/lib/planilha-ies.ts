@@ -11,12 +11,21 @@
  * entre parênteses, trim, comparação insensível a caso e acentos) para
  * casar cada coluna com a sua especificação.
  *
- * Princípio (o mesmo dos demais importadores): a planilha é a fonte.
- * Linha incompleta, valor fora do domínio ou chave repetida dentro do
- * arquivo aparece como problema numerado; nada é completado, fundido
- * ou descartado em silêncio. O casamento com cursos e o destino de
- * cada conjunto são do servidor (RPC vertice_planilha_ies); aqui só
- * se lê e valida o arquivo.
+ * Princípio (o mesmo dos demais importadores): a planilha é a fonte;
+ * nada é completado, fundido ou descartado em silêncio. O casamento
+ * com cursos e o destino de cada conjunto são do servidor (RPC
+ * vertice_planilha_ies); aqui só se lê e valida o arquivo.
+ *
+ * Regra de leitura (decisão do Virgilio, 2026-12-27): linha sem a
+ * chave de IDENTIDADE do conjunto (curso sem nome; aluno/histórico/
+ * frequência sem matrícula; matriz sem curso/grade/código; alocação
+ * sem curso/disciplina/professor; professor sem nome) ou com valor
+ * fora do domínio é problema de leitura e não é enviada. Todo o
+ * resto — campo obrigatório VAZIO e DUPLICIDADE dentro do arquivo —
+ * a linha é enviada e vira PENDÊNCIA ROTULADA na prévia do servidor
+ * (ch_declarada_ausente, codigo_repetido_na_grade,
+ * periodo_ausente_optativa, nome_duplicado_cadastro, chave_repetida,
+ * campo_obrigatorio), sem bloquear o registro.
  */
 import { normName } from './professor-turma';
 
@@ -150,21 +159,25 @@ export const PLANILHA_SETS: SetSpec[] = [
 export const SET_SPEC: Record<PlanilhaSetKey, SetSpec> =
   Object.fromEntries(PLANILHA_SETS.map(s => [s.key, s])) as Record<PlanilhaSetKey, SetSpec>;
 
-/** Mapa coluna lógica → título real da linha, ou null quando alguma
- * coluna obrigatória não é encontrada. Prefixos mais específicos vêm
+/** Mapa coluna lógica → título real, ou null quando alguma coluna
+ * obrigatória não é encontrada. Prefixos mais específicos vêm
  * primeiro na especificação; cada título só serve a uma coluna. */
-function columnMap(rows: Row[], spec: SetSpec): Map<string, string> | null {
-  if (!rows.length) return null;
-  const headers = Object.keys(rows[0]).map(h => ({ raw: h, norm: normalizeHeader(h) }));
+function columnMapForHeaders(headers: string[], spec: SetSpec): Map<string, string> | null {
+  const hs = headers.map(h => ({ raw: h, norm: normalizeHeader(h) }));
   const used = new Set<string>();
   const map = new Map<string, string>();
   for (const c of spec.columns) {
-    const hit = headers.find(h => !used.has(h.raw)
+    const hit = hs.find(h => !used.has(h.raw)
       && c.prefixes.some(p => h.norm === p || h.norm.startsWith(`${p} `)));
     if (hit) { map.set(c.key, hit.raw); used.add(hit.raw); }
     else if (c.required) return null;
   }
   return map;
+}
+
+function columnMap(rows: Row[], spec: SetSpec): Map<string, string> | null {
+  if (!rows.length) return null;
+  return columnMapForHeaders(Object.keys(rows[0]), spec);
 }
 
 export function detectSetBySheetName(name: string): PlanilhaSetKey | null {
@@ -178,6 +191,13 @@ export function detectSetBySheetName(name: string): PlanilhaSetKey | null {
 export function detectSetByHeaders(rows: Row[]): PlanilhaSetKey | null {
   for (const spec of PLANILHA_SETS) {
     if (columnMap(rows, spec)) return spec.key;
+  }
+  return null;
+}
+
+function detectSetByHeaderList(headers: string[]): PlanilhaSetKey | null {
+  for (const spec of PLANILHA_SETS) {
+    if (columnMapForHeaders(headers, spec)) return spec.key;
   }
   return null;
 }
@@ -207,7 +227,9 @@ export interface HistoricoInput {
 export type MatrizKind = 'obrigatoria' | 'optativa' | 'atividades_complementares' | 'estagio' | 'tcc' | 'extensao';
 export interface MatrizComponentInput {
   courseName: string; grade: string; code: string; name: string;
-  period: number; hours: number; kind: MatrizKind;
+  /** null quando a fonte não declara o período (optativa sem
+   * período vira pendência no servidor, não problema de leitura). */
+  period: number | null; hours: number; kind: MatrizKind;
 }
 export interface ProfessorInput {
   code: string; name: string; degree: string; regime: string;
@@ -236,8 +258,11 @@ export interface ParsedPlanilhaFile {
   frequencia?: ParsedSet<FrequenciaInput>;
   /** Abas que não são nenhum conjunto do modelo (ex.: LEIA-ME). */
   ignoredSheets: string[];
-  /** Abas com nome de conjunto mas sem as colunas obrigatórias. */
-  brokenSheets: { sheet: string; set: PlanilhaSetKey }[];
+  /** Abas de conjunto não lidas. Sem `reason`: faltam as colunas
+   * obrigatórias do modelo. Com `reason`: a leitura falhou pelo
+   * motivo real (ex.: teto de linhas do leitor) — a tela exibe o
+   * motivo, nunca o disfarça de "faltam colunas". */
+  brokenSheets: { sheet: string; set: PlanilhaSetKey; reason?: string }[];
 }
 
 // ---------------------------------------------------------------------------
@@ -278,31 +303,27 @@ function missingProblem(line: number, labels: string[]): string {
 
 const parseCursos: ParseRows<CursoInput> = (rows, map) => {
   const problems: string[] = []; const inputs: CursoInput[] = [];
-  const seenCode = new Set<string>(); const seenName = new Set<string>();
   rows.forEach((row, i) => {
     const line = i + 2;
+    const semesterRaw = cellOf(row, map, 'referenceSemester');
     const input: CursoInput = {
       name: cellOf(row, map, 'name'), code: idOf(row, map, 'code'),
       modality: cellOf(row, map, 'modality'), shift: cellOf(row, map, 'shift'),
       degree: cellOf(row, map, 'degree'),
       totalHoursDeclared: toInt(cellOf(row, map, 'totalHoursDeclared')),
       currentGrade: cellOf(row, map, 'currentGrade'),
-      referenceSemester: parseSemester(cellOf(row, map, 'referenceSemester')),
+      referenceSemester: parseSemester(semesterRaw),
     };
-    const missing: string[] = ([['curso', input.name], ['modalidade', input.modality]] as [string, string][])
-      .filter(([, v]) => !v).map(([l]) => l);
-    if (input.totalHoursDeclared === null || input.totalHoursDeclared <= 0) missing.push('CH total declarada');
-    if (!input.referenceSemester) missing.push('semestre de referência (AAAA/S)');
+    // Identidade do curso é o nome. Modalidade, CH declarada e
+    // semestre vazios NÃO bloqueiam: a linha é enviada e o servidor
+    // a rotula como pendência (ch_declarada_ausente/campo_obrigatorio).
+    // Duplicidade também entra — o servidor marca chave_repetida.
+    const missing: string[] = [];
+    if (!input.name) missing.push('curso');
+    if (semesterRaw && !input.referenceSemester) {
+      missing.push(`semestre de referência válido (veio "${semesterRaw}")`);
+    }
     if (missing.length) { problems.push(missingProblem(line, missing)); return; }
-    if (input.code && seenCode.has(input.code)) {
-      problems.push(`Linha ${line}: código de curso ${input.code} repetido.`); return;
-    }
-    const nameKey = normName(input.name);
-    if (seenName.has(nameKey)) {
-      problems.push(`Linha ${line}: curso ${input.name} repetido.`); return;
-    }
-    if (input.code) seenCode.add(input.code);
-    seenName.add(nameKey);
     inputs.push(input);
   });
   return { set: 'cursos', inputs, problems };
@@ -314,7 +335,6 @@ const ALUNO_STATUS: Record<string, AlunoStatus> = {
 };
 const parseAlunos: ParseRows<AlunoInput> = (rows, map) => {
   const problems: string[] = []; const inputs: AlunoInput[] = [];
-  const seen = new Set<string>();
   rows.forEach((row, i) => {
     const line = i + 2;
     const statusRaw = cellOf(row, map, 'status');
@@ -326,14 +346,13 @@ const parseAlunos: ParseRows<AlunoInput> = (rows, map) => {
       entrySemester: cellOf(row, map, 'entrySemester'), entryForm: cellOf(row, map, 'entryForm'),
       cpf: idOf(row, map, 'cpf'), email: cellOf(row, map, 'email'), phone: cellOf(row, map, 'phone'),
     };
-    const missing: string[] = ([['matrícula', input.enrollment], ['nome', input.name], ['curso', input.courseName]] as [string, string][])
-      .filter(([, v]) => !v).map(([l]) => l);
+    // Identidade do aluno é a matrícula; sem ela não há registro.
+    // Nome/curso vazios e matrícula repetida entram: o servidor
+    // rotula a pendência (campo_obrigatorio/chave_repetida).
+    const missing: string[] = [];
+    if (!input.enrollment) missing.push('matrícula');
     if (!ALUNO_STATUS[normName(statusRaw)]) missing.push(`status válido (veio "${statusRaw || 'vazio'}")`);
     if (missing.length) { problems.push(missingProblem(line, missing)); return; }
-    if (seen.has(input.enrollment)) {
-      problems.push(`Linha ${line}: matrícula ${input.enrollment} repetida.`); return;
-    }
-    seen.add(input.enrollment);
     inputs.push(input);
   });
   return { set: 'alunos', inputs, problems };
@@ -342,34 +361,34 @@ const parseAlunos: ParseRows<AlunoInput> = (rows, map) => {
 const HISTORICO_SITUATIONS = ['AP', 'RN', 'RF', 'AD', 'AF', 'AC', 'EQ', 'TR', 'CU'];
 const parseHistoricos: ParseRows<HistoricoInput> = (rows, map) => {
   const problems: string[] = []; const inputs: HistoricoInput[] = [];
-  const seen = new Set<string>();
   rows.forEach((row, i) => {
     const line = i + 2;
-    const situation = cellOf(row, map, 'situation').toUpperCase();
+    const semesterRaw = cellOf(row, map, 'semester');
+    const situationRaw = cellOf(row, map, 'situation');
+    const hoursRaw = cellOf(row, map, 'hours');
+    const situation = situationRaw.toUpperCase();
     const input: HistoricoInput = {
       enrollment: idOf(row, map, 'enrollment'),
       disciplineCode: idOf(row, map, 'disciplineCode').toUpperCase(),
       disciplineName: cellOf(row, map, 'disciplineName'),
-      hours: toInt(cellOf(row, map, 'hours')) ?? -1,
+      hours: toInt(hoursRaw) ?? -1,
       period: periodOf(cellOf(row, map, 'period')),
-      semester: parseSemester(cellOf(row, map, 'semester')),
+      semester: parseSemester(semesterRaw),
       grade: toNumber(cellOf(row, map, 'grade')),
       absences: toInt(cellOf(row, map, 'absences')),
       situation,
     };
-    const missing: string[] = ([['matrícula', input.enrollment], ['código da disciplina', input.disciplineCode],
-      ['nome da disciplina', input.disciplineName]] as [string, string][])
-      .filter(([, v]) => !v).map(([l]) => l);
-    if (input.hours < 0) missing.push('CH cursada');
-    if (!input.semester) missing.push('ano/semestre cursado (AAAA/S)');
-    if (!HISTORICO_SITUATIONS.includes(situation)) missing.push(`situação válida (veio "${situation || 'vazia'}")`);
+    // Identidade é a matrícula. Código/nome/CH/semestre/situação
+    // VAZIOS entram e viram pendência no servidor (campo_obrigatorio);
+    // valor presente mas fora do domínio segue como problema, e a
+    // duplicidade entra para o servidor marcar chave_repetida.
+    const missing: string[] = [];
+    if (!input.enrollment) missing.push('matrícula');
+    if (semesterRaw && !input.semester) missing.push('ano/semestre cursado válido (AAAA/S)');
+    if (situationRaw && !HISTORICO_SITUATIONS.includes(situation)) missing.push(`situação válida (veio "${situationRaw}")`);
+    if (hoursRaw && toInt(hoursRaw) === null) missing.push('CH cursada válida');
     if (input.grade !== null && (input.grade < 0 || input.grade > 10)) missing.push('nota/MF entre 0 e 10');
     if (missing.length) { problems.push(missingProblem(line, missing)); return; }
-    const key = `${input.enrollment}|${input.disciplineCode}|${input.semester}`;
-    if (seen.has(key)) {
-      problems.push(`Linha ${line}: disciplina ${input.disciplineCode} da matrícula ${input.enrollment} repetida no semestre ${input.semester}.`); return;
-    }
-    seen.add(key);
     inputs.push(input);
   });
   return { set: 'historicos', inputs, problems };
@@ -382,30 +401,33 @@ const KIND_BY_LABEL: Record<string, MatrizKind> = {
 };
 const parseMatrizes: ParseRows<MatrizComponentInput> = (rows, map) => {
   const problems: string[] = []; const inputs: MatrizComponentInput[] = [];
-  const seen = new Set<string>();
   rows.forEach((row, i) => {
     const line = i + 2;
     const kindRaw = cellOf(row, map, 'kind');
+    const periodRaw = cellOf(row, map, 'period');
+    const hoursRaw = cellOf(row, map, 'hours');
     const kind = KIND_BY_LABEL[normName(kindRaw)];
     const input: MatrizComponentInput = {
       courseName: cellOf(row, map, 'courseName'), grade: cellOf(row, map, 'grade'),
       code: idOf(row, map, 'code').toUpperCase(), name: cellOf(row, map, 'name'),
-      period: periodOf(cellOf(row, map, 'period')) ?? -1,
-      hours: toInt(cellOf(row, map, 'hours')) ?? -1,
+      period: periodOf(periodRaw),
+      hours: toInt(hoursRaw) ?? -1,
       kind: kind ?? 'obrigatoria',
     };
-    const missing: string[] = ([['curso', input.courseName], ['grade', input.grade],
-      ['código do componente', input.code], ['nome do componente', input.name]] as [string, string][])
-      .filter(([, v]) => !v).map(([l]) => l);
-    if (input.period < 0) missing.push('período na grade (1 a 12)');
-    if (input.hours < 0) missing.push('CH do componente');
-    if (!kind) missing.push(`tipo válido (veio "${kindRaw}")`);
+    // Identidade do componente: curso + grade + código. Nome e CH
+    // vazios e optativa sem período entram (pendências do servidor:
+    // campo_obrigatorio/periodo_ausente_optativa); código repetido
+    // na mesma grade entra para o servidor marcar
+    // codigo_repetido_na_grade. Valor presente fora do domínio
+    // (período 13, tipo desconhecido, CH não numérica) é problema.
+    const missing: string[] = [];
+    if (!input.courseName) missing.push('curso');
+    if (!input.grade) missing.push('grade');
+    if (!input.code) missing.push('código do componente');
+    if (periodRaw && input.period === null) missing.push('período na grade válido (1 a 12)');
+    if (hoursRaw && toInt(hoursRaw) === null) missing.push('CH do componente válida');
+    if (kindRaw && !kind) missing.push(`tipo válido (veio "${kindRaw}")`);
     if (missing.length) { problems.push(missingProblem(line, missing)); return; }
-    const key = `${normName(input.courseName)}|${normName(input.grade)}|${input.code}`;
-    if (seen.has(key)) {
-      problems.push(`Linha ${line}: componente ${input.code} repetido na grade ${input.grade} de ${input.courseName}.`); return;
-    }
-    seen.add(key);
     inputs.push(input);
   });
   return { set: 'matrizes', inputs, problems };
@@ -413,7 +435,6 @@ const parseMatrizes: ParseRows<MatrizComponentInput> = (rows, map) => {
 
 const parseProfessores: ParseRows<ProfessorInput> = (rows, map) => {
   const problems: string[] = []; const inputs: ProfessorInput[] = [];
-  const seen = new Set<string>();
   rows.forEach((row, i) => {
     const line = i + 2;
     const input: ProfessorInput = {
@@ -423,11 +444,9 @@ const parseProfessores: ParseRows<ProfessorInput> = (rows, map) => {
       email: cellOf(row, map, 'email'), phone: cellOf(row, map, 'phone'),
     };
     if (!input.name) { problems.push(missingProblem(line, ['nome'])); return; }
-    const key = normName(input.name);
-    if (seen.has(key)) {
-      problems.push(`Linha ${line}: professor ${input.name} repetido.`); return;
-    }
-    seen.add(key);
+    // Nome repetido (com o mesmo código ou com códigos diferentes)
+    // entra: o servidor marca nome_duplicado_cadastro e a promoção
+    // NÃO une os cadastros em silêncio.
     inputs.push(input);
   });
   return { set: 'professores', inputs, problems };
@@ -435,12 +454,12 @@ const parseProfessores: ParseRows<ProfessorInput> = (rows, map) => {
 
 const parseAlocacoes: ParseRows<AlocacaoInput> = (rows, map) => {
   const problems: string[] = []; const inputs: AlocacaoInput[] = [];
-  const seen = new Set<string>();
   rows.forEach((row, i) => {
     const line = i + 2;
+    const semesterRaw = cellOf(row, map, 'semester');
     const input: AlocacaoInput = {
       courseName: cellOf(row, map, 'courseName'),
-      semester: parseSemester(cellOf(row, map, 'semester')),
+      semester: parseSemester(semesterRaw),
       period: periodOf(cellOf(row, map, 'period')),
       classCode: cellOf(row, map, 'classCode'),
       disciplineCode: idOf(row, map, 'disciplineCode').toUpperCase(),
@@ -448,17 +467,18 @@ const parseAlocacoes: ParseRows<AlocacaoInput> = (rows, map) => {
       teacherName: cellOf(row, map, 'teacherName'),
       teacherCode: idOf(row, map, 'teacherCode'),
     };
-    const missing: string[] = ([['curso', input.courseName], ['código da disciplina', input.disciplineCode],
-      ['disciplina', input.disciplineName], ['professor', input.teacherName]] as [string, string][])
-      .filter(([, v]) => !v).map(([l]) => l);
-    if (!input.semester) missing.push('ano/semestre (AAAA/S)');
+    // Identidade da alocação: curso + disciplina (nome) + professor
+    // — é o que a Base Limpa e o Corpo Docente trazem. O CÓDIGO da
+    // disciplina vazio entra: sem ele o servidor não promove, mas
+    // rotula a pendência (campo_obrigatorio) em vez de a leitura
+    // descartar a linha. Semestre vazio entra; duplicidade entra
+    // (chave_repetida no servidor).
+    const missing: string[] = [];
+    if (!input.courseName) missing.push('curso');
+    if (!input.disciplineName) missing.push('disciplina');
+    if (!input.teacherName) missing.push('professor');
+    if (semesterRaw && !input.semester) missing.push('ano/semestre válido (AAAA/S)');
     if (missing.length) { problems.push(missingProblem(line, missing)); return; }
-    const key = [normName(input.courseName), input.semester, normName(input.classCode),
-      input.disciplineCode, normName(input.teacherName)].join('|');
-    if (seen.has(key)) {
-      problems.push(`Linha ${line}: alocação repetida (${input.disciplineCode} · ${input.teacherName} · ${input.semester}).`); return;
-    }
-    seen.add(key);
     inputs.push(input);
   });
   return { set: 'alocacoes', inputs, problems };
@@ -467,10 +487,11 @@ const parseAlocacoes: ParseRows<AlocacaoInput> = (rows, map) => {
 const FREQUENCIA_SITUATIONS = ['AP', 'RF', 'RN', 'TR', 'CU', 'DP', 'OU'];
 const parseFrequencia: ParseRows<FrequenciaInput> = (rows, map) => {
   const problems: string[] = []; const inputs: FrequenciaInput[] = [];
-  const seen = new Set<string>();
   rows.forEach((row, i) => {
     const line = i + 2;
     const situationRaw = cellOf(row, map, 'situation').toUpperCase();
+    const semesterRaw = cellOf(row, map, 'semester');
+    const absencesRaw = cellOf(row, map, 'absences');
     const input: FrequenciaInput = {
       enrollment: idOf(row, map, 'enrollment'),
       courseName: cellOf(row, map, 'courseName'),
@@ -478,27 +499,25 @@ const parseFrequencia: ParseRows<FrequenciaInput> = (rows, map) => {
       disciplineName: cellOf(row, map, 'disciplineName'),
       classCode: cellOf(row, map, 'classCode'),
       teacherName: cellOf(row, map, 'teacherName'),
-      semester: parseSemester(cellOf(row, map, 'semester')),
-      absences: toInt(cellOf(row, map, 'absences')) ?? -1,
+      semester: parseSemester(semesterRaw),
+      absences: toInt(absencesRaw) ?? -1,
       lessonsTotal: toInt(cellOf(row, map, 'lessonsTotal')),
       av1: toNumber(cellOf(row, map, 'av1')), av2: toNumber(cellOf(row, map, 'av2')),
       ef: toNumber(cellOf(row, map, 'ef')), mf: toNumber(cellOf(row, map, 'mf')),
       situation: FREQUENCIA_SITUATIONS.includes(situationRaw) ? situationRaw : 'OU',
     };
-    const missing: string[] = ([['matrícula', input.enrollment], ['curso', input.courseName],
-      ['código da disciplina', input.disciplineCode]] as [string, string][])
-      .filter(([, v]) => !v).map(([l]) => l);
-    if (!input.semester) missing.push('ano/semestre (AAAA/S)');
-    if (input.absences < 0) missing.push('faltas');
+    // Identidade é a matrícula. Curso/disciplina/semestre/faltas
+    // vazios entram (pendência do servidor); duplicidade entra
+    // (chave_repetida no servidor); valor presente fora do domínio
+    // segue como problema.
+    const missing: string[] = [];
+    if (!input.enrollment) missing.push('matrícula');
+    if (semesterRaw && !input.semester) missing.push('ano/semestre válido (AAAA/S)');
+    if (absencesRaw && toInt(absencesRaw) === null) missing.push('faltas válidas');
     if (situationRaw && !FREQUENCIA_SITUATIONS.includes(situationRaw)) {
       missing.push(`situação válida (veio "${situationRaw}")`);
     }
     if (missing.length) { problems.push(missingProblem(line, missing)); return; }
-    const key = [input.enrollment, normName(input.courseName), input.disciplineCode, input.semester].join('|');
-    if (seen.has(key)) {
-      problems.push(`Linha ${line}: frequência da matrícula ${input.enrollment} em ${input.disciplineCode} repetida no semestre ${input.semester}.`); return;
-    }
-    seen.add(key);
     inputs.push(input);
   });
   return { set: 'frequencia', inputs, problems };
@@ -514,37 +533,70 @@ const PARSERS: Record<PlanilhaSetKey, ParseRows<never>> = {
   frequencia: parseFrequencia as ParseRows<never>,
 };
 
+export interface PlanilhaSheetInput {
+  name: string;
+  /** Linhas de dados (sem o cabeçalho); null quando a aba não foi lida. */
+  rows: Row[] | null;
+  /** Cabeçalhos da aba, quando a leitura os separou das linhas —
+   * é o que permite validar uma aba só com cabeçalho (0 linhas). */
+  header?: string[] | null;
+  /** Motivo real da falha de leitura (ex.: teto de linhas), quando
+   * a extração da aba lançou erro. */
+  error?: string | null;
+}
+
 /**
- * Lê as abas já extraídas do XLSX (nome + linhas) e devolve os
- * conjuntos do modelo encontrados, com as linhas válidas e os
- * problemas de cada um. Aba com nome de conjunto mas sem as colunas
- * obrigatórias vai para `brokenSheets` — nunca é lida "mais ou
- * menos". Aba estranha ao modelo vai para `ignoredSheets`.
+ * Lê as abas já extraídas do XLSX e devolve os conjuntos do modelo
+ * encontrados, com as linhas válidas e os problemas de cada um.
+ * Aba com nome de conjunto mas sem as colunas obrigatórias vai para
+ * `brokenSheets` — nunca é lida "mais ou menos". Aba cuja leitura
+ * falhou vai para `brokenSheets` COM o motivo real. Aba só com o
+ * cabeçalho e colunas válidas é um conjunto VAZIO (0 linhas), não
+ * uma aba quebrada. Aba estranha ao modelo vai para `ignoredSheets`.
  */
-export function parsePlanilhaSheets(
-  sheets: { name: string; rows: Row[] | null }[],
-): ParsedPlanilhaFile {
+export function parsePlanilhaSheets(sheets: PlanilhaSheetInput[]): ParsedPlanilhaFile {
   const out: ParsedPlanilhaFile = { ignoredSheets: [], brokenSheets: [] };
+  const merge = (parsed: ParsedSet<never>) => {
+    const bag = out as unknown as Record<PlanilhaSetKey, ParsedSet<never> | undefined>;
+    const previous = bag[parsed.set];
+    if (previous) {
+      previous.inputs.push(...parsed.inputs);
+      previous.problems.push(...parsed.problems);
+    } else {
+      bag[parsed.set] = parsed;
+    }
+  };
   for (const sheet of sheets) {
     const byName = detectSetBySheetName(sheet.name);
+    if (sheet.error) {
+      const set = byName ?? (sheet.header?.length ? detectSetByHeaderList(sheet.header) : null);
+      if (set) out.brokenSheets.push({ sheet: sheet.name, set, reason: sheet.error });
+      else out.ignoredSheets.push(sheet.name);
+      continue;
+    }
     if (!sheet.rows) {
       if (byName) out.brokenSheets.push({ sheet: sheet.name, set: byName });
       else out.ignoredSheets.push(sheet.name);
+      continue;
+    }
+    if (!sheet.rows.length) {
+      // Aba só com o cabeçalho: conjunto vazio quando as colunas são
+      // as do modelo; sem cabeçalho conhecido, não é conjunto.
+      const headers = sheet.header ?? [];
+      const set = byName ?? (headers.length ? detectSetByHeaderList(headers) : null);
+      if (!set) { out.ignoredSheets.push(sheet.name); continue; }
+      if (!headers.length || !columnMapForHeaders(headers, SET_SPEC[set])) {
+        out.brokenSheets.push({ sheet: sheet.name, set });
+        continue;
+      }
+      merge({ set, inputs: [], problems: [] } as ParsedSet<never>);
       continue;
     }
     const set = byName ?? detectSetByHeaders(sheet.rows);
     if (!set) { out.ignoredSheets.push(sheet.name); continue; }
     const map = columnMap(sheet.rows, SET_SPEC[set]);
     if (!map) { out.brokenSheets.push({ sheet: sheet.name, set }); continue; }
-    const parsed = PARSERS[set](sheet.rows, map) as ParsedSet<never>;
-    const bag = out as unknown as Record<PlanilhaSetKey, ParsedSet<never> | undefined>;
-    const previous = bag[set];
-    if (previous) {
-      previous.inputs.push(...parsed.inputs);
-      previous.problems.push(...parsed.problems);
-    } else {
-      bag[set] = parsed;
-    }
+    merge(PARSERS[set](sheet.rows, map) as ParsedSet<never>);
   }
   return out;
 }
