@@ -4,6 +4,9 @@ on:
     paths:
       - 'supabase/migrations_nao_aplicadas/*observatorio_cientifico.sql'
       - 'supabase/tests/avalia360_scientific_observatory.sql'
+      - 'supabase/migrations_nao_aplicadas/*observatorio_pdi.sql'
+      - 'supabase/tests/avalia360_scientific_pdi.sql'
+      - 'source-overrides/client/src/lib/avalia360/ScientificPdiPanel.tsx'
       - 'source-overrides/client/src/lib/avalia360/*scientific*'
       - 'source-overrides/client/src/lib/avalia360/ScientificObservatory.tsx'
       - 'source-overrides/client/src/components/area/SapiensPanel.tsx'
@@ -32,4 +35,6 @@ jobs:
             -f supabase/tests/fixtures/avalia360_stubs.sql \
             -f supabase/migrations/20261121174942_avalia360_persistence.sql \
             -f supabase/migrations_nao_aplicadas/20261227093000_avalia360_observatorio_cientifico.sql \
-            -f supabase/tests/avalia360_scientific_observatory.sql
+            -f supabase/tests/avalia360_scientific_observatory.sql \
+            -f supabase/migrations_nao_aplicadas/20261227110000_avalia360_observatorio_pdi.sql \
+            -f supabase/tests/avalia360_scientific_pdi.sql

@@ -1,4 +1,6 @@
 import {useEffect,useState,type FormEvent} from 'react';
+import ScientificPdiPanel from './ScientificPdiPanel';
+import {parseRadarEvidence} from './scientific-radar-import';
 import {evidenceCounts,observatory,OBSERVATORY_RULES,STATUS_LABELS,type Evidence,type EvidenceInput,type EvidenceList,type Topic} from './scientific-observatory';
 const box={border:'1px solid #DCE7F4',borderRadius:12,padding:16,marginBottom:12,background:'#fff'};
 const label={display:'grid',gap:5,fontSize:13,fontWeight:600} as const;
@@ -28,7 +30,7 @@ function EvidenceCard({item,review,disabled}:{item:Evidence;review?:(id:string,d
 }
 function ObservatoryScope({institutionId,courseId,readOnly}:{institutionId:string;courseId:string|null;readOnly:boolean}){
  const [data,setData]=useState<EvidenceList|null>(null),[message,setMessage]=useState(''),[busy,setBusy]=useState(false),[refresh,setRefresh]=useState(0);
- const [form,setForm]=useState<EvidenceInput>(empty),[showForm,setShowForm]=useState(false),[topic,setTopic]=useState(''),[status,setStatus]=useState('');
+ const [form,setForm]=useState<EvidenceInput>(empty),[showForm,setShowForm]=useState(false),[radar,setRadar]=useState(''),[topic,setTopic]=useState(''),[status,setStatus]=useState('');
  useEffect(()=>{let active=true;setData(null);setMessage('');observatory(institutionId,courseId,readOnly?'approved':'list').then(r=>{if(active)setData(r);}).catch(e=>{if(active)setMessage(e instanceof Error?e.message:'Não foi possível carregar as evidências.');});return()=>{active=false;};},[institutionId,courseId,readOnly,refresh]);
  const submit=async(e:FormEvent)=>{e.preventDefault();setBusy(true);setMessage('');try{await observatory(institutionId,courseId,'submit',form);setForm(empty());setShowForm(false);setRefresh(v=>v+1);}catch(e){setMessage(e instanceof Error?e.message:'Falha ao cadastrar.');}finally{setBusy(false);}};
  const review=async(id:string,decision:'approved'|'rejected',note:string)=>{setBusy(true);setMessage('');try{await observatory(institutionId,courseId,'review',{id,decision,note});setRefresh(v=>v+1);}catch(e){setMessage(e instanceof Error?e.message:'Falha ao revisar.');}finally{setBusy(false);}};
@@ -44,6 +46,7 @@ function ObservatoryScope({institutionId,courseId,readOnly}:{institutionId:strin
    {!readOnly&&data.canSubmit&&<button type="button" style={button} onClick={()=>setShowForm(v=>!v)}>{showForm?'Fechar cadastro':'Registrar evidência científica'}</button>}
    {showForm&&!readOnly&&<form onSubmit={submit} style={{...box,display:'grid',gap:12,marginTop:12}}>
     <h3 style={{margin:0}}>Nova evidência · revisão obrigatória</h3>
+    <details><summary>Preencher a partir do Radar Científico (JSON)</summary><label style={label}>Registro estruturado<textarea style={input} rows={4} maxLength={30000} value={radar} onChange={e=>setRadar(e.target.value)}/></label><button type="button" style={button} onClick={()=>{try{setForm(parseRadarEvidence(radar));setRadar('');setMessage('');}catch(e){setMessage(e instanceof Error?e.message:'JSON inválido.');}}}>Preencher para conferência</button><p>Importação apenas para o formulário; confira a fonte e submeta à revisão.</p></details>
     <label style={label}>Título<input style={input} value={form.title} required minLength={5} maxLength={500} onChange={e=>setForm({...form,title:e.target.value})}/></label>
     <label style={label}>Link HTTPS da fonte<input style={input} type="url" pattern="https://.+" value={form.source_url} required maxLength={2000} onChange={e=>setForm({...form,source_url:e.target.value})}/></label>
     <label style={label}>DOI (opcional)<input style={input} value={form.doi} maxLength={250} onChange={e=>setForm({...form,doi:e.target.value})}/></label>
@@ -62,6 +65,7 @@ function ObservatoryScope({institutionId,courseId,readOnly}:{institutionId:strin
     {!readOnly&&<label style={label}>Situação<select style={input} value={status} onChange={e=>setStatus(e.target.value)}><option value="">Todas</option>{Object.entries(STATUS_LABELS).map(([v,n])=><option key={v} value={v}>{n}</option>)}</select></label>}
    </div>
    {!filtered.length?<p>Não há evidências neste recorte.</p>:filtered.map(item=><EvidenceCard key={item.id} item={item} review={readOnly?undefined:review} disabled={busy}/>)}
+   <ScientificPdiPanel institutionId={institutionId} courseId={courseId} evidence={items} readOnly={readOnly}/>
   </>}
  </>;
 }

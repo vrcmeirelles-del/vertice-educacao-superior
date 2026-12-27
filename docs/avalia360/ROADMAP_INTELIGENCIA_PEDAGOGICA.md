@@ -199,3 +199,6 @@ sem recriar tabela, regra ou tela paralela.
 ## Observatório Científico Vértice 2030 — candidato V1 (2026-12)
 
 Catálogo auditável e revisão independente, no Avalia 360° e leitura homologada no Sapiens. Ver [protocolo e roadmap](OBSERVATORIO_CIENTIFICO_2030.md). A V1 não modifica algoritmos existentes e aguarda homologação técnica e aplicação do SQL.
+
+### V2 — gestão de PD&I (candidato)
+Projetos com maturidade 3–7, etapas auditadas e independência da validação, catálogo transversal e preenchimento por JSON do Radar. [Regimento](REGIMENTO_OBSERVATORIO_2030.md). Não altera cálculos nem publica intervenções automaticamente.
