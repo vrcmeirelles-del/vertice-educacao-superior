@@ -36,6 +36,47 @@
 -- alocações sem código da disciplina casam pelo NOME dentro do
 -- curso (nome único, desempate por período, desempate pela turma,
 -- nome ambíguo, nome sem casamento e código preenchido intacto).
+-- Cobre também a corretiva 20261228060000 (item × prévia de
+-- históricos): os corpos VERBATIM das três funções com as
+-- configurações DEFAULT do PostgreSQL — a bancada do PR #417 só
+-- passava com plpgsql.variable_conflict='use_column', acomodação
+-- que mascarava a ambiguidade real da variável `item` contra as
+-- colunas `item` dos SRFs (em produção: Cursos, Alunos, Matrizes
+-- e Alocações com "column reference item is ambiguous"). NENHUM
+-- arquivo desta cadeia usa variable_conflict; a seção final
+-- assevera current_setting = 'error' (o default) e que nenhum
+-- corpo contém a diretiva nem o token `item` fora de
+-- v_item/row_item. Como os corpos vivos finais são os da
+-- corretiva nova, TODAS as seções rodam contra eles: as
+-- migrações 20261227240000 e 20261228060000 são incluídas já no
+-- bloco inicial (e a nova é reaplicada após a seção da 240000,
+-- cujo include histórico ficou como ponteiro). A única asserção
+-- de era ajustada é a do statement_timeout da seção da
+-- 20261227230000 — a declaração existiu naquele corpo, foi
+-- removida pela 20261227240000 e o assert acompanha o corpo vivo,
+-- com a história registrada no comentário da seção. As asserções
+-- que liam desfechos de linhas promovidas/staging dos outcomes
+-- da PRÉVIA foram adaptadas ao contrato da prévia leve (a RPC
+-- só devolve pendências): os desfechos completos são conferidos
+-- na chamada direta ao plano ou no apply, com comentários nos
+-- pontos. A seção
+-- final mede a prévia de Históricos em shape de produção
+-- (45 cursos, 2.520 componentes, 87.507 linhas): o defeito era o
+-- acesso p_payload->'enrollmentCourses'->> POR LINHA dentro do
+-- laço PL/pgSQL (23,6 s em 5.000 linhas medidos; ~412 s
+-- extrapolados), corrigido içando os sub-objetos do payload
+-- para fora do laço. Rodar as seções contra os corpos finais
+-- expôs ainda dois defeitos latentes desde a 240000: (i) a
+-- gravação da staging em uma operação explodia com ON CONFLICT
+-- "cannot affect row a second time" em aplicações com chave
+-- repetida (Matrizes G02 e Professores duplicados desta suíte);
+-- a corretiva nova deduplica por chave mantendo a última
+-- ocorrência — a semântica do laço que a 240000 substituiu;
+-- (ii) a checagem de escopo do coordenador lia os courseIds dos
+-- outcomes, que na prévia leve só contêm pendências — uma
+-- prévia fora do vínculo sem pendências passava; o plano passa
+-- a devolver courseIds e a checagem cobre os dois conjuntos
+-- (a seção da 20261227220000 exercita o bloqueio).
 create role anon; create role authenticated;
 create schema auth; create schema vertice_private; grant usage on schema auth to authenticated;
 create function auth.uid() returns uuid language sql stable as $$ select '50000000-0000-0000-0000-000000000001'::uuid $$;
@@ -82,6 +123,10 @@ create table vertice_private.vertice_student_transcripts(
 \i supabase/migrations_nao_aplicadas/20261227220000_planilha_ies_ambiguidade_o.sql
 \i supabase/migrations_nao_aplicadas/20261227230000_planilha_ies_previa_desempenho.sql
 \i supabase/migrations_nao_aplicadas/20261227230000_planilha_ies_previa_desempenho.sql
+\i supabase/migrations_nao_aplicadas/20261227240000_planilha_ies_previa_leve.sql
+\i supabase/migrations_nao_aplicadas/20261227240000_planilha_ies_previa_leve.sql
+\i supabase/migrations_nao_aplicadas/20261228060000_planilha_ies_item_previa_historicos.sql
+\i supabase/migrations_nao_aplicadas/20261228060000_planilha_ies_item_previa_historicos.sql
 select set_config('t.role','gestor',false);
 do $$
 declare
@@ -321,9 +366,13 @@ begin
      'degree','Bacharelado','totalHoursDeclared',4200,'currentGrade','G01','referenceSemester','2026/2'),
    jsonb_build_object('name','MEDICINA','code','','modality','Presencial','shift','',
      'degree','Bacharelado','totalHoursDeclared',7200,'currentGrade','','referenceSemester','2026/2')));
- r := public.vertice_planilha_ies(i, null, 'import_preview', p);
- assert (r->'plan'->'outcomes'->0->>'courseId') = c1::text, r::text;
- assert (r->'plan'->'outcomes'->1->>'courseId') = '20000000-0000-0000-0000-000000000002', r::text;
+ -- (Chamada direta ao plano, modo completo: desde a 240000 a
+ -- prévia da RPC é leve e só devolve as pendências em outcomes —
+ -- os desfechos por linha são conferidos aqui no plano, como na
+ -- seção de alocações por nome.)
+ r := vertice_private.planilha_ies_plan(i, p);
+ assert (r->'outcomes'->0->>'courseId') = c1::text, r::text;
+ assert (r->'outcomes'->1->>'courseId') = '20000000-0000-0000-0000-000000000002', r::text;
 
  -- ---------- Históricos (prévia): casamento por nome sem min(uuid) ----------
  -- O mesmo erro morava no casamento por NOME do plano
@@ -334,10 +383,10 @@ begin
    'rows', jsonb_build_array(jsonb_build_object(
      'enrollment','00102439','disciplineCode','XXX99','disciplineName','TEORIA DO CRIME',
      'hours',80,'period',3,'semester','2026/1','grade',7.5,'absences',4,'situation','OU')));
- r := public.vertice_planilha_ies(i, null, 'import_preview', p);
- assert (r->'plan'->>'staging')::int = 1, r::text;
- assert (r->'plan'->'outcomes'->0->'evidence'->>'rule') = 'nome', r::text;
- assert (r->'plan'->'outcomes'->0->'evidence'->>'componentId') is not null, r::text;
+ r := vertice_private.planilha_ies_plan(i, p);
+ assert (r->>'staging')::int = 1, r::text;
+ assert (r->'outcomes'->0->'evidence'->>'rule') = 'nome', r::text;
+ assert (r->'outcomes'->0->'evidence'->>'componentId') is not null, r::text;
 
  raise notice 'planilha_ies_correcoes: todas as asserções passaram';
 end $$;
@@ -366,9 +415,11 @@ begin
      'degree','Bacharelado','totalHoursDeclared',4200,'currentGrade','G01','referenceSemester','2026/2')));
  r := public.vertice_planilha_ies(i, null, 'import_preview', p);
  assert (r->'plan'->>'promovido')::int = 1, r::text;
- assert (r->'plan'->'outcomes'->0->>'courseId') = c1::text, r::text;
+ -- (O courseId da linha promovida não vem na prévia leve — só as
+ -- pendências vêm; ele é conferido no apply, de modo completo.)
  r := public.vertice_planilha_ies(i, null, 'import_apply', p);
  assert (r->>'promovido')::int = 1, r::text;
+ assert (r->'outcomes'->0->>'courseId') = c1::text, r::text;
 
  -- ---------- Coordenador fora do vínculo: bloqueio 42501 ----------
  -- MEDICINA resolve para o curso ...0002, fora do vínculo do
@@ -416,9 +467,11 @@ begin
      'hours',80,'period',3,'semester','2026/1','grade',7.5,'absences',4,'situation','AP')));
  r := public.vertice_planilha_ies(i, null, 'import_preview', p);
  assert (r->'plan'->>'staging')::int = 1, r::text;
- assert (r->'plan'->'outcomes'->0->'evidence'->>'rule') = 'codigo_exato', r::text;
+ -- (A evidência da linha em staging não vem na prévia leve; ela
+ -- é conferida no apply, de modo completo.)
  r := public.vertice_planilha_ies(i, null, 'import_apply', p);
  assert (r->>'staging')::int = 1, r::text;
+ assert (r->'outcomes'->0->'evidence'->>'rule') = 'codigo_exato', r::text;
 
  -- ---------- Matrizes: prévia + aplicação como coordenador ----------
  -- (Exercita, no apply, os laços de grupo/linha e o merge de
@@ -482,13 +535,19 @@ declare
  i uuid := '10000000-0000-0000-0000-000000000001';
  p jsonb; r jsonb; v_rows jsonb; v_ec jsonb;
 begin
- -- ---------- statement_timeout declarado nas duas funções ----------
- assert exists(select 1 from pg_proc pr, unnest(pr.proconfig) as cfg
+ -- ---------- statement_timeout: a história e o corpo vivo ----------
+ -- O corpo da 20261227230000 DECLARAVA statement_timeout=120s no
+ -- plano e na RPC, e esta asserção conferia a declaração. A
+ -- 20261227240000 provou que o proconfig não governa a instrução
+ -- em curso e REMOVEU a declaração; como esta suíte roda todas as
+ -- seções contra os corpos vivos finais (ver o cabeçalho), a
+ -- asserção acompanha o corpo vivo: a declaração NÃO existe mais.
+ assert not exists(select 1 from pg_proc pr, unnest(pr.proconfig) as cfg
    where pr.oid = 'vertice_private.planilha_ies_plan(uuid, jsonb)'::regprocedure
-     and cfg = 'statement_timeout=120s'), 'plano sem statement_timeout=120s';
- assert exists(select 1 from pg_proc pr, unnest(pr.proconfig) as cfg
+     and cfg like 'statement_timeout%'), 'plano voltou a declarar statement_timeout';
+ assert not exists(select 1 from pg_proc pr, unnest(pr.proconfig) as cfg
    where pr.oid = 'public.vertice_planilha_ies(uuid, uuid, text, jsonb)'::regprocedure
-     and cfg = 'statement_timeout=120s'), 'RPC sem statement_timeout=120s';
+     and cfg like 'statement_timeout%'), 'RPC voltou a declarar statement_timeout';
 
  -- ---------- Históricos em volume: casamento em conjunto ----------
  -- 3.010 linhas geradas: 1.500 por código exato (DIR15), 1.500 por
@@ -531,13 +590,17 @@ begin
  -- passe final, mas MANTÊM a evidência do casamento (o passe só
  -- troca outcome/reason) — a expectativa original deste assert
  -- nunca tinha sido executada e contava só as originais.
- assert (select count(*) from jsonb_array_elements(r->'plan'->'outcomes') oc
+ -- (As contagens por evidência são do modo completo: a prévia
+ -- leve da RPC só devolve as 10 pendências. O plano é chamado
+ -- direto com o mesmo payload, sem a marca de prévia.)
+ r := vertice_private.planilha_ies_plan(i, p);
+ assert (select count(*) from jsonb_array_elements(r->'outcomes') oc
           where oc->'evidence'->>'rule' = 'codigo_exato') = 1510,
    'volume: regra codigo_exato';
- assert (select count(*) from jsonb_array_elements(r->'plan'->'outcomes') oc
+ assert (select count(*) from jsonb_array_elements(r->'outcomes') oc
           where oc->'evidence'->>'rule' = 'nome') = 1500,
    'volume: regra nome';
- assert (select count(*) from jsonb_array_elements(r->'plan'->'outcomes') oc
+ assert (select count(*) from jsonb_array_elements(r->'outcomes') oc
           where oc->>'reason' = 'chave_repetida') = 10,
    'volume: duplicadas viram chave_repetida';
 
@@ -557,12 +620,14 @@ begin
      'classCode', 'DIR-3A', 'teacherName', 'DOCENTE TESTE',
      'semester', '2026/2', 'absences', 0, 'lessonsTotal', 40,
      'av1', null, 'av2', null, 'ef', null, 'mf', null, 'situation', 'AP')));
- r := public.vertice_planilha_ies(i, null, 'import_preview', p);
- assert (r->'plan'->>'promovido')::int = 1
-    and (r->'plan'->>'pendencia')::int = 1, 'frequencia: contadores';
- assert (r->'plan'->'outcomes'->0->'evidence'->>'studentName') = 'ALUNO TESTE',
+ -- (Modo completo, chamada direta ao plano: a evidência da linha
+ -- promovida não faz parte da prévia leve da RPC.)
+ r := vertice_private.planilha_ies_plan(i, p);
+ assert (r->>'promovido')::int = 1
+    and (r->>'pendencia')::int = 1, 'frequencia: contadores';
+ assert (r->'outcomes'->0->'evidence'->>'studentName') = 'ALUNO TESTE',
    'frequencia: nome veio da staging de alunos';
- assert (r->'plan'->'outcomes'->1->>'reason') = 'sem_nome_aluno',
+ assert (r->'outcomes'->1->>'reason') = 'sem_nome_aluno',
    'frequencia: matrícula desconhecida segue sem_nome_aluno';
 
  raise notice 'planilha_ies_previa_desempenho: todas as asserções passaram';
@@ -571,8 +636,12 @@ end $$;
 -- =====================================================================
 -- Corretiva 20261227240000 — prévia leve e corpo vivo garantido
 -- =====================================================================
-\i supabase/migrations_nao_aplicadas/20261227240000_planilha_ies_previa_leve.sql
-\i supabase/migrations_nao_aplicadas/20261227240000_planilha_ies_previa_leve.sql
+-- As migrações 20261227240000 e 20261228060000 já foram incluídas
+-- no bloco inicial (os corpos vivos são os da corretiva nova, que
+-- preserva a prévia leve); a corretiva nova é reaplicada aqui
+-- para deixar explícito o corpo vigente ao fim da cadeia.
+\i supabase/migrations_nao_aplicadas/20261228060000_planilha_ies_item_previa_historicos.sql
+\i supabase/migrations_nao_aplicadas/20261228060000_planilha_ies_item_previa_historicos.sql
 do $$
 declare
  i uuid := '10000000-0000-0000-0000-000000000001';
@@ -774,4 +843,94 @@ begin
     and (r->'plan'->'outcomes'->1->>'reason') = 'sem_casamento_por_nome',
    'alocações por nome: pendências da prévia';
  raise notice 'planilha_ies_alocacoes_nome: todas as asserções passaram';
+end $$;
+
+-- =====================================================================
+-- Corretiva 20261228060000 — a classe `item` e a prévia de Históricos
+-- =====================================================================
+-- Referência em shape de produção para a medição de Históricos:
+-- 45 cursos com matriz publicada e ~56 componentes cada (2.520).
+insert into public.vertice_courses
+select ('30000000-0000-0000-0000-' || lpad(c::text, 12, '0'))::uuid,
+       '10000000-0000-0000-0000-000000000001',
+       'CURSO ' || lpad(c::text, 2, '0'), 'C' || c
+  from generate_series(1, 45) c;
+insert into vertice_private.vertice_curricular_matrices
+ (id, institution_id, course_id, label, status, version)
+select ('40000000-0000-0000-0000-' || lpad(c::text, 12, '0'))::uuid,
+       '10000000-0000-0000-0000-000000000001',
+       ('30000000-0000-0000-0000-' || lpad(c::text, 12, '0'))::uuid,
+       'G01', 'published', 1
+  from generate_series(1, 45) c;
+insert into vertice_private.vertice_curricular_components
+ (matrix_id, code, name, name_norm, period, kind, hours_total, sort_order)
+select ('40000000-0000-0000-0000-' || lpad(c::text, 12, '0'))::uuid,
+       'D' || c || '-' || k,
+       'DISCIPLINA ' || c || ' ' || k,
+       vertice_private.vertice_norm_key('DISCIPLINA ' || c || ' ' || k),
+       (k % 10) + 1, 'obrigatoria', 80, k
+  from generate_series(1, 45) c, generate_series(1, 56) k;
+do $$
+declare
+ i uuid := '10000000-0000-0000-0000-000000000001';
+ p jsonb; r jsonb; v_rows jsonb; v_ec jsonb;
+ v_def text; v_t timestamptz; v_ms numeric;
+begin
+ -- ---------- A sessão está nas configurações DEFAULT ----------
+ -- (É a garantia de que esta suíte roda os corpos verbatim, sem a
+ -- acomodação use_column da bancada do PR #417: o default do
+ -- PostgreSQL para plpgsql.variable_conflict é 'error'.)
+ assert current_setting('plpgsql.variable_conflict') = 'error',
+   'a suíte deve rodar com plpgsql.variable_conflict no default (error)';
+
+ -- ---------- Nenhum corpo contém a muleta nem o token da classe ----------
+ for v_def in
+  select pg_get_functiondef('vertice_private.planilha_ies_resolve_course(uuid, text, text)'::regprocedure)
+  union all
+  select pg_get_functiondef('vertice_private.planilha_ies_plan(uuid, jsonb)'::regprocedure)
+  union all
+  select pg_get_functiondef('public.vertice_planilha_ies(uuid, uuid, text, jsonb)'::regprocedure)
+ loop
+  assert v_def not ilike '%variable_conflict%',
+    'corpo do importador contém variable_conflict';
+  assert regexp_replace(v_def, 'v_item|row_item', '', 'g') !~ '\mitem\M',
+    'corpo do importador ainda tem o token `item` fora de v_item/row_item';
+ end loop;
+
+ -- ---------- Históricos em shape de produção, com tempo ----------
+ -- 3.241 matrículas × 27 linhas = 87.507 linhas (o arquivo real
+ -- tem 87.222), disciplinas dos componentes publicados do curso
+ -- de cada matrícula, enrollmentCourses completo. Antes da
+ -- corretiva, o estágio dominante (p_payload->'enrollmentCourses'
+ -- por linha) media 23,6 s em 5.000 linhas (~412 s extrapolados)
+ -- e a prévia morria no statement timeout; com os sub-objetos
+ -- içados para fora do laço, a prévia inteira tem de caber com
+ -- folga no relógio — o teto de 60 s desta asserção é ~15× o
+ -- tempo medido na bancada e existe para a regressão da classe
+ -- não voltar em silêncio.
+ select jsonb_agg(row_obj order by e, rr) into v_rows from (
+   select e, rr, jsonb_build_object(
+     'enrollment', 'E' || lpad(e::text, 7, '0'),
+     'disciplineCode', 'D' || ((e % 45) + 1) || '-' || (((e * 7 + rr * 13) % 56) + 1),
+     'disciplineName', 'DISCIPLINA ' || ((e % 45) + 1) || ' ' || (((e * 7 + rr * 13) % 56) + 1),
+     'hours', 80, 'period', (rr % 10) + 1, 'semester', '2026/1',
+     'grade', 7.0, 'absences', 0, 'situation', 'AP') as row_obj
+     from generate_series(1, 3241) e, generate_series(1, 27) rr) s;
+ select jsonb_object_agg('E' || lpad(e::text, 7, '0'),
+          'CURSO ' || lpad(((e % 45) + 1)::text, 2, '0'))
+   into v_ec from generate_series(1, 3241) e;
+ p := jsonb_build_object('set', 'historicos',
+   'enrollmentCourses', v_ec, 'rows', v_rows);
+ v_t := clock_timestamp();
+ r := public.vertice_planilha_ies(i, null, 'import_preview', p);
+ v_ms := round(extract(epoch from clock_timestamp() - v_t) * 1000);
+ assert (r->'plan'->>'rows')::int = 87507, 'históricos produção: total';
+ assert (r->'plan'->>'staging')::int = 87507, 'históricos produção: staging';
+ assert jsonb_array_length(r->'plan'->'outcomes') = 0,
+   'históricos produção: prévia leve sem pendências';
+ assert v_ms < 60000,
+   'históricos produção: prévia acima de 60 s (' || v_ms || ' ms)';
+ raise notice 'planilha_ies_item_historicos: prévia de 87.507 linhas em % ms', v_ms;
+
+ raise notice 'planilha_ies_item_historicos: todas as asserções passaram';
 end $$;
