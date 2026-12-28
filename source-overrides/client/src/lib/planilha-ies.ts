@@ -6,7 +6,7 @@
  * 6_Alocacoes e 7_Frequencia. Os cabeçalhos do arquivo CONTÊM o "*"
  * das obrigatórias e dicas entre parênteses (ex.: "Curso*",
  * "Modalidade (Presencial/EAD/Semipresencial)*",
- * "Situação* (AP/RN/RF/AD/AF/AC/EQ/TR/CU)"). O contrato primário é o
+ * "Situação* (AP/RN/RF/AD/AF/AC/EQ/TR/CU/OU)"). O contrato primário é o
  * título exato; a leitura normaliza o cabeçalho (remove "*" e o sufixo
  * entre parênteses, trim, comparação insensível a caso e acentos) para
  * casar cada coluna com a sua especificação.
@@ -358,7 +358,12 @@ const parseAlunos: ParseRows<AlunoInput> = (rows, map) => {
   return { set: 'alunos', inputs, problems };
 };
 
-const HISTORICO_SITUATIONS = ['AP', 'RN', 'RF', 'AD', 'AF', 'AC', 'EQ', 'TR', 'CU'];
+// OU é situação VÁLIDA (decisão do Virgilio, 2026-12-27): é o código
+// que o próprio leitor de históricos da Vértice grava para as siglas
+// da fonte TR/PF/CA/TI/TF. No arquivo real da UNITOP, 4.175 linhas de
+// históricos trazem OU — sem ele no vocabulário, todas viravam
+// "problema de leitura" sem serem.
+const HISTORICO_SITUATIONS = ['AP', 'RN', 'RF', 'AD', 'AF', 'AC', 'EQ', 'TR', 'CU', 'OU'];
 const parseHistoricos: ParseRows<HistoricoInput> = (rows, map) => {
   const problems: string[] = []; const inputs: HistoricoInput[] = [];
   rows.forEach((row, i) => {

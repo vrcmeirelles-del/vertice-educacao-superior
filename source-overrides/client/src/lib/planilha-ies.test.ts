@@ -226,6 +226,19 @@ describe('regra de pendência (decisão do Virgilio, 2026-12-27)', () => {
     expect(parsed.professores?.inputs.map(p => p.code)).toEqual(['111', '222']);
   });
 
+  it('históricos: situação OU é válida (código que o leitor da Vértice grava para TR/PF/CA/TI/TF da fonte)', () => {
+    const parsed = parsePlanilhaSheets([
+      { name: '3_Historicos', rows: [mk('3_Historicos', {
+        'Matrícula*': '00102439', 'Código da disciplina cursada*': 'DIR15',
+        'Nome da disciplina*': 'TEORIA DO CRIME', 'CH cursada*': '80',
+        'Ano/semestre cursado*': '2025/2',
+        'Situação* (AP/RN/RF/AD/AF/AC/EQ/TR/CU)': 'OU' })] },
+    ]);
+    expect(parsed.historicos?.problems).toEqual([]);
+    expect(parsed.historicos?.inputs).toHaveLength(1);
+    expect(parsed.historicos?.inputs[0].situation).toBe('OU');
+  });
+
   it('históricos: matrícula presente com código/semestre/situação vazios entra (pendência do servidor)', () => {
     const parsed = parsePlanilhaSheets([
       { name: '3_Historicos', rows: [mk('3_Historicos', { 'Matrícula*': '00102439' })] },

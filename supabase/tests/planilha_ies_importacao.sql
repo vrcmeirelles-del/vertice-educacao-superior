@@ -12,6 +12,11 @@
 -- pendência de 2026-12-27 (obrigatório vazio e duplicidade viram
 -- pendência rotulada: ch_declarada_ausente, codigo_repetido_na_grade,
 -- periodo_ausente_optativa, nome_duplicado_cadastro).
+-- Cobre também a corretiva 20261227210000: a PRÉVIA de Cursos com o
+-- curso resolvido por código e por nome, e a de Históricos com
+-- casamento por nome — a regressão "function min(uuid) does not
+-- exist" (min() sobre id uuid em planilha_ies_resolve_course e no
+-- casamento por nome do plano) nascia exatamente nessas chamadas.
 create role anon; create role authenticated;
 create schema auth; create schema vertice_private; grant usage on schema auth to authenticated;
 create function auth.uid() returns uuid language sql stable as $$ select '50000000-0000-0000-0000-000000000001'::uuid $$;
@@ -45,6 +50,8 @@ insert into vertice_private.vertice_curricular_components(matrix_id,code,name,na
 \i supabase/migrations_nao_aplicadas/20261227120000_planilha_ies_importacao.sql
 \i supabase/migrations_nao_aplicadas/20261227200000_planilha_ies_correcoes.sql
 \i supabase/migrations_nao_aplicadas/20261227200000_planilha_ies_correcoes.sql
+\i supabase/migrations_nao_aplicadas/20261227210000_planilha_ies_previa_min_uuid.sql
+\i supabase/migrations_nao_aplicadas/20261227210000_planilha_ies_previa_min_uuid.sql
 select set_config('t.role','gestor',false);
 do $$
 declare
@@ -272,6 +279,35 @@ begin
           where eorbit_code in ('111','222')) = 1, 'os dois códigos foram gravados';
  assert (select eorbit_code from vertice_private.vertice_teacher_registrations
           where eorbit_code in ('111','222')) = '111', 'só o código da primeira ocorrência';
+
+ -- ---------- Cursos (prévia): resolve por código e por nome ----------
+ -- Regressão 2026-12-27 (corretiva 20261227210000): a prévia
+ -- devolvia "function min(uuid) does not exist" —
+ -- planilha_ies_resolve_course usava min(c.id) sobre o id uuid de
+ -- vertice_courses nos DOIS ramos (por código e por nome). A chamada
+ -- abaixo exercita os dois e confere o curso resolvido de cada linha.
+ p := jsonb_build_object('set','cursos','rows', jsonb_build_array(
+   jsonb_build_object('name','DIREITO','code','46','modality','Presencial','shift','Noturno',
+     'degree','Bacharelado','totalHoursDeclared',4200,'currentGrade','G01','referenceSemester','2026/2'),
+   jsonb_build_object('name','MEDICINA','code','','modality','Presencial','shift','',
+     'degree','Bacharelado','totalHoursDeclared',7200,'currentGrade','','referenceSemester','2026/2')));
+ r := public.vertice_planilha_ies(i, null, 'import_preview', p);
+ assert (r->'plan'->'outcomes'->0->>'courseId') = c1::text, r::text;
+ assert (r->'plan'->'outcomes'->1->>'courseId') = '20000000-0000-0000-0000-000000000002', r::text;
+
+ -- ---------- Históricos (prévia): casamento por nome sem min(uuid) ----------
+ -- O mesmo erro morava no casamento por NOME do plano
+ -- (min(k.id) sobre o id uuid de vertice_curricular_components):
+ -- código inexistente cai no ramo do nome e casa pelo nome único.
+ p := jsonb_build_object('set','historicos',
+   'enrollmentCourses', jsonb_build_object('00102439','DIREITO'),
+   'rows', jsonb_build_array(jsonb_build_object(
+     'enrollment','00102439','disciplineCode','XXX99','disciplineName','TEORIA DO CRIME',
+     'hours',80,'period',3,'semester','2026/1','grade',7.5,'absences',4,'situation','OU')));
+ r := public.vertice_planilha_ies(i, null, 'import_preview', p);
+ assert (r->'plan'->>'staging')::int = 1, r::text;
+ assert (r->'plan'->'outcomes'->0->'evidence'->>'rule') = 'nome', r::text;
+ assert (r->'plan'->'outcomes'->0->'evidence'->>'componentId') is not null, r::text;
 
  raise notice 'planilha_ies_correcoes: todas as asserções passaram';
 end $$;
