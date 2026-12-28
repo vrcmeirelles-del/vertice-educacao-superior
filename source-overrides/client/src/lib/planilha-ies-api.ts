@@ -135,7 +135,11 @@ export const listPlanilhaImports = (institutionId: string) =>
  * O progresso é reportado por fatia concluída; um erro no meio
  * para a execução com o estado parcial visível no servidor. */
 export interface PlanilhaProgress { done: number; total: number }
-const chunkPayload = (payload: Record<string, unknown>, rows: unknown[],
+/** Payload de uma fatia: o payload do conjunto com `rows`
+ * trocadas pela fatia e o metadado `chunk` (sessão/índice/total).
+ * Exportado para o gerador de fixture e os testes montarem
+ * exatamente o que vai ao servidor. */
+export const chunkPayload = (payload: Record<string, unknown>, rows: unknown[],
   session: string, index: number, total: number): Record<string, unknown> => ({
   ...payload, rows, chunk: { session, index, total },
 });

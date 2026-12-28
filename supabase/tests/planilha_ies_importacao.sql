@@ -92,6 +92,19 @@
 -- da 20261227240000 reaplica a 20261228060000 no meio da suíte, a
 -- migração do fatiamento é reaplicada no início da seção dela —
 -- os corpos vivos ao fim são os do fatiamento.
+-- Cobre também a corretiva 20261228180000 (históricos sem
+-- semestre cursado): a seção final roda os payloads da FORMA
+-- REAL do arquivo (fixture gerado pelo código do cliente a
+-- partir da amostra real da UNITOP — semestre vazio em 100% das
+-- linhas de históricos, como o arquivo entregue), em chamada
+-- única e fatiada: semestre vazio entra em staging com
+-- semesterMissing na evidência, a duplicidade sem semestre vira
+-- chave_repetida, semestre malformado segue campo_obrigatorio e
+-- os demais conjuntos fatiados (alunos, matrizes, alocações)
+-- conferem com a chamada única sobre os payloads reais. Foi a
+-- forma sintética (semestre sempre preenchido) que escondeu o
+-- defeito até a produção: 87.222 pendências campo_obrigatorio
+-- e 0 em staging na prévia fatiada de 2026-12-28.
 create role anon; create role authenticated;
 create schema auth; create schema vertice_private; grant usage on schema auth to authenticated;
 create function auth.uid() returns uuid language sql stable as $$ select '50000000-0000-0000-0000-000000000001'::uuid $$;
@@ -1333,4 +1346,188 @@ begin
           where set_key = 'professores' and row_key = 'NOME:mariafatiada') = 'pendencia',
    'professores fatiados: a linha da staging guarda a pendência da duplicada';
  raise notice 'planilha_ies_fatiamento_grupos: todas as asserções passaram';
+end $$;
+
+-- =====================================================================
+-- Corretiva 20261228180000 + FORMA REAL do arquivo (fixture gerado
+-- pelo código do cliente a partir da amostra real da UNITOP —
+-- supabase/tests/fixtures/planilha_ies_payload_real.sql; os
+-- payloads NÃO foram escritos à mão: buildSetPayload,
+-- slicePlanilhaRows e chunkPayload sobre
+-- client/src/lib/planilha-ies-real.fixture.ts).
+--
+-- O defeito: TODAS as seções anteriores geram históricos com
+-- `semester` PREENCHIDO; o arquivo real o traz VAZIO em 100% das
+-- linhas (o hisd não declara semestre por disciplina e projetar
+-- é proibido). O plano tratava a ausência como campo_obrigatorio
+-- e cortava a linha antes do casamento — em produção, a prévia
+-- fatiada de Históricos fechou 44/44 fatias com 87.222
+-- pendências campo_obrigatorio e 0 em staging (a chamada única
+-- morria de timeout antes de mostrar os contadores; a bancada
+-- reproduziu 0/0/87.222 nos DOIS caminhos com o payload real).
+-- A corretiva: semestre vazio não bloqueia — a linha entra em
+-- staging com `semesterMissing: true` na evidência; semestre
+-- presente e malformado segue campo_obrigatorio.
+-- Amostra: 73 linhas reais (66 chaves distintas; 7 chaves com a
+-- mesma disciplina cursada 2x — sem semestre declarado, a
+-- segunda ocorrência é indistinguível e vira chave_repetida).
+-- =====================================================================
+\i supabase/migrations_nao_aplicadas/20261228180000_planilha_ies_historicos_semestre_ausente.sql
+\i supabase/migrations_nao_aplicadas/20261228180000_planilha_ies_historicos_semestre_ausente.sql
+\i supabase/tests/fixtures/planilha_ies_payload_real.sql
+select set_config('t.role','gestor',false);
+do $$
+declare
+ i uuid := '10000000-0000-0000-0000-000000000001';
+ v_def text;
+begin
+ assert current_setting('plpgsql.variable_conflict') = 'error',
+   'forma real: a suíte deve rodar com variable_conflict no default';
+ v_def := pg_get_functiondef('vertice_private.planilha_ies_plan(uuid, jsonb)'::regprocedure);
+ assert v_def ilike '%semesterMissing%', 'forma real: plano sem o rótulo semesterMissing';
+ assert v_def not ilike '%variable_conflict%', 'forma real: plano contém variable_conflict';
+ raise notice 'planilha_ies_forma_real_corpos: asserções passaram';
+end $$;
+
+do $$
+declare
+ i uuid := '10000000-0000-0000-0000-000000000001';
+ p jsonb; r jsonb; v_nome text;
+ v_p int; v_s int; v_d int;
+ v_sp int := 0; v_ss int := 0; v_sd int := 0;
+ v_batch uuid; v_stored int; v_stored_staging int; v_stored_pend int; v_rotuladas int;
+begin
+ -- ---------- Históricos, payload REAL, chamada única ----------
+ select payload into p from pies_real_fixture where nome = 'historicos:whole';
+ r := public.vertice_planilha_ies(i, null, 'import_preview', p);
+ assert (r->'plan'->>'promovido')::int = 0
+    and (r->'plan'->>'staging')::int = 66
+    and (r->'plan'->>'pendencia')::int = 7,
+   'forma real: prévia de históricos diferente de 0/66/7 ('
+   || (r->'plan'->>'promovido') || '/' || (r->'plan'->>'staging')
+   || '/' || (r->'plan'->>'pendencia') || ')';
+ assert not exists(select 1 from jsonb_array_elements(r->'plan'->'outcomes') oc
+                    where oc->>'reason' = 'campo_obrigatorio'),
+   'forma real: campo_obrigatorio em massa voltou para históricos';
+ assert (select count(*) from jsonb_array_elements(r->'plan'->'outcomes') oc
+          where oc->>'reason' = 'chave_repetida') = 7,
+   'forma real: as 7 pendências da amostra são chave_repetida';
+
+ -- ---------- Históricos, payload REAL, fatiado ≡ chamada única ----------
+ for v_nome in select f.nome from pies_real_fixture f
+              where f.nome like 'historicos:preview:%' order by f.nome loop
+  select f.payload into p from pies_real_fixture f where f.nome = v_nome;
+  r := public.vertice_planilha_ies(i, null, 'import_preview', p);
+  v_sp := v_sp + (r->'plan'->>'promovido')::int;
+  v_ss := v_ss + (r->'plan'->>'staging')::int;
+  v_sd := v_sd + (r->'plan'->>'pendencia')::int;
+ end loop;
+ assert v_sp = 0 and v_ss = 66 and v_sd = 7,
+   'forma real: soma das fatias de históricos difere da chamada única';
+ assert (select chunks_done from vertice_private.vertice_planilha_ies_sessions
+          where session_id = '80000000-0000-0000-0000-000000000001') = 3,
+   'forma real: sessão de prévia de históricos não avançou';
+
+ -- ---------- Históricos, aplicação fatiada: staging rotulada ----------
+ for v_nome in select f.nome from pies_real_fixture f
+              where f.nome like 'historicos:apply:%' order by f.nome loop
+  select f.payload into p from pies_real_fixture f where f.nome = v_nome;
+  r := public.vertice_planilha_ies(i, null, 'import_apply', p);
+ end loop;
+ assert (r->>'promovido')::int = 0 and (r->>'staging')::int = 66
+    and (r->>'pendencia')::int = 7,
+   'forma real: totais acumulados da aplicação fatiada de históricos';
+ v_batch := (r->>'batchId')::uuid;
+ select count(*), count(*) filter (where outcome = 'staging'),
+        count(*) filter (where outcome = 'pendencia'),
+        count(*) filter (where evidence->>'semesterMissing' = 'true')
+   into v_stored, v_stored_staging, v_stored_pend, v_rotuladas
+   from vertice_private.vertice_planilha_ies_rows
+  where batch_id = v_batch and set_key = 'historicos';
+ assert v_stored = 66 and v_stored_staging = 59 and v_stored_pend = 7,
+   'forma real: staging gravada por chave (última ocorrência) difere de 66/59/7';
+ assert v_rotuladas = 66,
+   'forma real: toda linha gravada de históricos carrega semesterMissing';
+
+ -- ---------- Controles: malformado bloqueia; preenchido não rotula ----------
+ select payload into p from pies_real_fixture where nome = 'historicos:whole';
+ p := jsonb_build_object('set', 'historicos',
+   'enrollmentCourses', p->'enrollmentCourses',
+   'rows', jsonb_build_array((p->'rows'->0)
+     || jsonb_build_object('semester', '2026/3')));
+ r := public.vertice_planilha_ies(i, null, 'import_preview', p);
+ assert (r->'plan'->>'pendencia')::int = 1
+    and (r->'plan'->'outcomes'->0->>'reason') = 'campo_obrigatorio',
+   'forma real: semestre presente e malformado segue campo_obrigatorio';
+ p := jsonb_build_object('set', 'historicos',
+   'enrollmentCourses', p->'enrollmentCourses',
+   'rows', jsonb_build_array((p->'rows'->0)
+     || jsonb_build_object('semester', '2026/1')));
+ r := public.vertice_planilha_ies(i, null, 'import_apply', p);
+ assert (r->>'staging')::int = 1, 'forma real: semestre preenchido entra em staging';
+ assert (select evidence->>'semesterMissing'
+           from vertice_private.vertice_planilha_ies_rows
+          where set_key = 'historicos'
+            and row_key = '01490001|A110|2026/1') is null,
+   'forma real: semestre preenchido NÃO carrega semesterMissing';
+ raise notice 'planilha_ies_forma_real_historicos: todas as asserções passaram';
+end $$;
+
+do $$
+declare
+ i uuid := '10000000-0000-0000-0000-000000000001';
+ p jsonb; r jsonb; v_nome text;
+ v_p int; v_s int; v_d int;
+ v_sp int := 0; v_ss int := 0; v_sd int := 0;
+begin
+ -- ---------- Alunos reais: fatiado ≡ chamada única ----------
+ select payload into p from pies_real_fixture where nome = 'alunos:whole';
+ r := public.vertice_planilha_ies(i, null, 'import_preview', p);
+ assert (r->'plan'->>'staging')::int = 3 and (r->'plan'->>'pendencia')::int = 0,
+   'forma real: prévia de alunos diferente de 3 em staging';
+ for v_nome in select f.nome from pies_real_fixture f
+              where f.nome like 'alunos:preview:%' order by f.nome loop
+  select f.payload into p from pies_real_fixture f where f.nome = v_nome;
+  r := public.vertice_planilha_ies(i, null, 'import_preview', p);
+  v_ss := v_ss + (r->'plan'->>'staging')::int;
+  v_sd := v_sd + (r->'plan'->>'pendencia')::int;
+ end loop;
+ assert v_ss = 3 and v_sd = 0, 'forma real: fatias de alunos diferem da chamada única';
+
+ -- ---------- Matrizes reais: fatiado ≡ chamada única ----------
+ select payload into p from pies_real_fixture where nome = 'matrizes:whole';
+ r := public.vertice_planilha_ies(i, null, 'import_preview', p);
+ v_p := (r->'plan'->>'promovido')::int; v_s := (r->'plan'->>'staging')::int;
+ v_d := (r->'plan'->>'pendencia')::int;
+ v_sp := 0; v_ss := 0; v_sd := 0;
+ for v_nome in select f.nome from pies_real_fixture f
+              where f.nome like 'matrizes:preview:%' order by f.nome loop
+  select f.payload into p from pies_real_fixture f where f.nome = v_nome;
+  r := public.vertice_planilha_ies(i, null, 'import_preview', p);
+  v_sp := v_sp + (r->'plan'->>'promovido')::int;
+  v_ss := v_ss + (r->'plan'->>'staging')::int;
+  v_sd := v_sd + (r->'plan'->>'pendencia')::int;
+ end loop;
+ assert v_sp = v_p and v_ss = v_s and v_sd = v_d,
+   'forma real: fatias de matrizes diferem da chamada única ('
+   || v_sp || '/' || v_ss || '/' || v_sd || ' vs '
+   || v_p || '/' || v_s || '/' || v_d || ')';
+
+ -- ---------- Alocações reais: aplicação fatiada ≡ chamada única ----------
+ select payload into p from pies_real_fixture where nome = 'alocacoes:whole';
+ r := public.vertice_planilha_ies(i, null, 'import_apply', p);
+ v_p := (r->>'promovido')::int; v_s := (r->>'staging')::int; v_d := (r->>'pendencia')::int;
+ for v_nome in select f.nome from pies_real_fixture f
+              where f.nome like 'alocacoes:apply:%' order by f.nome loop
+  select f.payload into p from pies_real_fixture f where f.nome = v_nome;
+  r := public.vertice_planilha_ies(i, null, 'import_apply', p);
+ end loop;
+ assert (r->>'promovido')::int = v_p and (r->>'staging')::int = v_s
+    and (r->>'pendencia')::int = v_d,
+   'forma real: aplicação fatiada de alocações difere da chamada única';
+ assert (select (summary->>'complete')::boolean
+           from vertice_private.vertice_planilha_ies_batches
+          where id = (r->>'batchId')::uuid),
+   'forma real: lote fatiado de alocações não fechou complete=true';
+ raise notice 'planilha_ies_forma_real_demais_conjuntos: todas as asserções passaram';
 end $$;

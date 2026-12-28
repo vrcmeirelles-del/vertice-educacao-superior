@@ -383,9 +383,15 @@ const parseHistoricos: ParseRows<HistoricoInput> = (rows, map) => {
       absences: toInt(cellOf(row, map, 'absences')),
       situation,
     };
-    // Identidade é a matrícula. Código/nome/CH/semestre/situação
-    // VAZIOS entram e viram pendência no servidor (campo_obrigatorio);
-    // valor presente mas fora do domínio segue como problema, e a
+    // Identidade é a matrícula. Código/nome/CH/situação VAZIOS
+    // entram e viram pendência no servidor (campo_obrigatorio).
+    // Semestre VAZIO também entra — mas NÃO é pendência: o
+    // documento-fonte (hisd) não declara semestre por disciplina
+    // e projetar é proibido, então no arquivo real da UNITOP a
+    // coluna vem vazia em 100% das linhas; o servidor registra a
+    // linha em staging com a ausência rotulada na evidência
+    // (semesterMissing, corretiva 20261228180000). Semestre
+    // PRESENTE mas fora do domínio segue como problema, e a
     // duplicidade entra para o servidor marcar chave_repetida.
     const missing: string[] = [];
     if (!input.enrollment) missing.push('matrícula');
