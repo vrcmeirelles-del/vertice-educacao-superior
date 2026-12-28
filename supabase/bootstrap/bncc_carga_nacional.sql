@@ -1,0 +1,34 @@
+-- Carga nacional BNCC → public.bncc_items (referência do produto).
+--
+-- FONTE: somente o texto oficial da BNCC homologada (MEC). A regra registrada
+-- na criação de bncc_items (migração 20261120230000) vale aqui: a carga é
+-- conferida contra a fonte oficial, NUNCA digitada de memória.
+--
+-- ESTADO NESTA ENTREGA: 0 itens carregados. O repositório não contém o
+-- conjunto oficial de códigos/descrições da BNCC, e bncc_items nasceu vazia
+-- pelo mesmo motivo. O mecanismo de carga está pronto e é idempotente
+-- (vertice_private.bncc_reference_upsert: upsert por (stage, kind, code) —
+-- rodar a mesma carga duas vezes não duplica; atualiza os textos da fonte).
+--
+-- PARA A CARGA COMPLETA, falta: o arquivo oficial do MEC (planilha/PDF da
+-- BNCC homologada — EF e EM; EI usa kind='objetivo_ei'), convertido para o
+-- formato abaixo e executado em lotes de até 5.000 itens. Enquanto a carga
+-- não acontece, o Catálogo BNCC das escolas funciona com o complemento local
+-- de cada escola, e a importação da referência devolve lista vazia.
+--
+-- Formato de cada item do lote (jsonb):
+--   {"stage":"EF","kind":"habilidade","code":"EF05MA01",
+--    "component":"Matemática","year_label":"5º ano",
+--    "description":"<texto oficial da habilidade>",
+--    "source":"BNCC homologada (MEC), versão 2018"}
+--
+-- Exemplo de chamada de lote (preencher com os dados oficiais):
+--   select vertice_private.bncc_reference_upsert('[
+--     {"stage":"EF","kind":"habilidade","code":"...","component":"...",
+--      "year_label":"...","description":"...","source":"..."}
+--   ]'::jsonb);
+--
+-- Chamada desta entrega (lote vazio — apenas registra o mecanismo):
+select vertice_private.bncc_reference_upsert('[]'::jsonb) as itens_processados;
+
+-- Conferência: select count(*) from public.bncc_items where kind='habilidade';

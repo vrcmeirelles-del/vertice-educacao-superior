@@ -18,6 +18,9 @@ import EscolaSpreadsheetImport from '@/lib/avalia360-escola/EscolaSpreadsheetImp
 import EscolaChecklistPanel from '@/lib/avalia360-escola/EscolaChecklistPanel';
 import EscolaReviewPanel from '@/lib/avalia360-escola/EscolaReviewPanel';
 import EscolaApplicationPanel from '@/lib/avalia360-escola/EscolaApplicationPanel';
+import EscolaBnccCatalogPanel from '@/lib/avalia360-escola/EscolaBnccCatalogPanel';
+import {searchEscolaBnccSkills} from '@/lib/avalia360-escola/bncc-api';
+import {stageForSegment, type EscolaBnccSkill} from '@/lib/avalia360-escola/bncc';
 import {checkEscolaAssessment} from '@/lib/avalia360-escola/checklist';
 import {submitEscolaForReview} from '@/lib/avalia360-escola/review-api';
 import {checklistSummary} from '@/lib/avalia360-escola/review';
@@ -73,6 +76,8 @@ export default function Avalia360Escolar({institutionId}: Props) {
   const [segmentsError, setSegmentsError] = useState('');
   const [view, setView] = useState<'lista' | 'editor' | 'consulta' | 'aplicar'>('lista');
   const [showReview, setShowReview] = useState(false);
+  const [showCatalog, setShowCatalog] = useState(false);
+  const [catalogSkills, setCatalogSkills] = useState<EscolaBnccSkill[]>([]);
   const [applying, setApplying] = useState<{draft: EscolaDraftSummary; meta: EscolaDraftMeta; questions: EscolaQuestion[]} | null>(null);
   // Filtros da lista
   const [fSegment, setFSegment] = useState('');
@@ -134,6 +139,21 @@ export default function Avalia360Escolar({institutionId}: Props) {
     const found = segments.find(s => s.id === id);
     return found ? schoolSegmentLabel(found.segment) : 'Etapa';
   };
+  // Catálogo BNCC publicado: fonte da escolha de habilidade no editor.
+  const editorStage = stageForSegment(segments.find(s => s.id === segmentId)?.segment ?? '');
+  useEffect(() => {
+    if (view !== 'editor') return;
+    let active = true;
+    void searchEscolaBnccSkills(institutionId, {stage: editorStage}).then(list => {
+      if (active) setCatalogSkills(list);
+    });
+    return () => { active = false; };
+  }, [institutionId, view, segmentId, editorStage]);
+  const editorCatalogSkills = useMemo(() => {
+    const disc = discipline.trim().toLowerCase();
+    const pool = disc ? catalogSkills.filter(s => s.component.toLowerCase() === disc) : catalogSkills;
+    return (pool.length ? pool : catalogSkills).map(s => ({code: s.code, title: s.title, description: s.description ?? ''}));
+  }, [catalogSkills, discipline]);
   const currentFingerprint = () => fingerprintOf({questions, title, schoolYear, termPeriod, purpose, instructions, teacherName, segmentId, discipline});
   const dirty = receipt ? savedFingerprint !== currentFingerprint() : Boolean(title.trim() || questions.length || instructions.trim());
   const checklist = useMemo(() => checkEscolaAssessment(questions, purpose), [questions, purpose]);
@@ -437,6 +457,8 @@ export default function Avalia360Escolar({institutionId}: Props) {
     <button type="button" style={btn(view === 'editor')} aria-pressed={view === 'editor'} onClick={startNew}>Nova avaliação</button>
     <button type="button" style={btn(showReview && view === 'lista')} aria-pressed={showReview && view === 'lista'}
       onClick={() => { setView('lista'); setShowReview(v => !v); setErrors([]); }}>Validação pedagógica</button>
+    <button type="button" style={btn(showCatalog && view === 'lista')} aria-pressed={showCatalog && view === 'lista'}
+      onClick={() => { setView('lista'); setShowCatalog(v => !v); setErrors([]); }}>Catálogo BNCC</button>
   </nav>;
 
   if (!segments.length && !segmentsError) {
@@ -484,6 +506,7 @@ export default function Avalia360Escolar({institutionId}: Props) {
     {navigation}
     {showReview && <EscolaReviewPanel institutionId={institutionId} segments={segments}
       onOpenDraft={d => void openDraft(d)} onChanged={() => void refreshList()} />}
+    {showCatalog && <EscolaBnccCatalogPanel institutionId={institutionId} />}
     <div style={cardStyle}>
       <div className="avalia-list-heading" style={{display: 'flex', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', alignItems: 'center'}}>
         <h2 style={{margin: 0}}>Minhas avaliações</h2>
@@ -617,7 +640,7 @@ export default function Avalia360Escolar({institutionId}: Props) {
         </span>)}
       </div>}
       {q
-        ? <EscolaQuestionEditor question={q} onChange={updateQuestion} disabled={busy} />
+        ? <EscolaQuestionEditor question={q} onChange={updateQuestion} disabled={busy} catalogSkills={editorCatalogSkills} />
         : <p style={{fontSize: 13}}>Nenhuma questão ainda. Adicione a primeira questão ou importe a planilha-modelo.</p>}
       <EscolaBankPanel institutionId={institutionId} segmentId={segmentId} discipline={discipline.trim()}
         currentQuestion={q} onReuse={reuseFromBank} />
