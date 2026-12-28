@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   detectSetByHeaders, detectSetBySheetName, normalizeHeader, parsePlanilhaSheets,
-  parseSemester, studentNamesByEnrollment, teachersForAllocations,
+  parseSemester, planilhaChunkSize, planilhaGroupKey, planilhaNeedsChunks,
+  slicePlanilhaRows, studentNamesByEnrollment, teachersForAllocations,
 } from './planilha-ies';
 import { MODEL_SHEETS } from './planilha-ies.fixture';
 
@@ -309,5 +310,77 @@ describe('abas vazias e falhas de leitura', () => {
       sheet: '3_Historicos', set: 'historicos',
       reason: expect.stringContaining('200.000'),
     }]);
+  });
+});
+
+describe('fatiamento (migração 20261228120000)', () => {
+  it('gatilhos: volume fatia prévia e aplicação; alocações/frequência fatiam a aplicação por custo', () => {
+    expect(planilhaChunkSize('historicos', 'preview')).toBe(2000);
+    expect(planilhaChunkSize('historicos', 'apply')).toBe(2000);
+    expect(planilhaChunkSize('alocacoes', 'preview')).toBe(2000);
+    expect(planilhaChunkSize('alocacoes', 'apply')).toBe(200);
+    expect(planilhaChunkSize('frequencia', 'apply')).toBe(200);
+    expect(planilhaChunkSize('professores', 'apply')).toBe(2000);
+    expect(planilhaNeedsChunks('historicos', 2000, 'preview')).toBe(false);
+    expect(planilhaNeedsChunks('historicos', 2001, 'preview')).toBe(true);
+    expect(planilhaNeedsChunks('alocacoes', 634, 'preview')).toBe(false);
+    expect(planilhaNeedsChunks('alocacoes', 634, 'apply')).toBe(true);
+    expect(planilhaNeedsChunks('alocacoes', 200, 'apply')).toBe(false);
+    expect(planilhaNeedsChunks('professores', 775, 'apply')).toBe(false);
+  });
+
+  it('conjuntos sem grupo: fatias simples de até o tamanho, ordem preservada', () => {
+    const rows = Array.from({ length: 4500 }, (_, n) => ({ enrollment: String(n) }));
+    const slices = slicePlanilhaRows('historicos', rows, 2000);
+    expect(slices.map(s => s.length)).toEqual([2000, 2000, 500]);
+    expect(slices.flat()).toEqual(rows);
+    expect(slicePlanilhaRows('historicos', [], 2000)).toEqual([]);
+  });
+
+  it('matrizes: a fatia nunca divide um grupo (curso + grade)', () => {
+    const mkRow = (grade: string, code: string) => ({
+      courseName: 'Direito', grade, code, name: code, period: 1, hours: 40, kind: 'obrigatoria',
+    });
+    const rows = [
+      ...Array.from({ length: 1500 }, (_, n) => mkRow('G02', `A${n}`)),
+      ...Array.from({ length: 700 }, (_, n) => mkRow('G03', `B${n}`)),
+    ];
+    const slices = slicePlanilhaRows('matrizes', rows, 2000);
+    // 2.200 linhas caberiam em [2000, 200], mas o grupo G02 fecha
+    // a primeira fatia com 1.500 e a G03 vai inteira na segunda.
+    expect(slices.map(s => s.length)).toEqual([1500, 700]);
+    expect(slices.flat()).toEqual(rows);
+  });
+
+  it('matrizes: grupo maior que a fatia vai sozinho numa fatia maior', () => {
+    const rows = Array.from({ length: 2500 }, (_, n) => ({
+      courseName: 'Direito', grade: 'G02', code: `A${n}`, name: `A${n}`,
+      period: 1, hours: 40, kind: 'obrigatoria',
+    }));
+    const slices = slicePlanilhaRows('matrizes', rows, 2000);
+    expect(slices.map(s => s.length)).toEqual([2500]);
+  });
+
+  it('frequência: grupos por disciplina/turma/professor não se dividem', () => {
+    const mkRow = (disciplineCode: string, enrollment: string) => ({
+      enrollment, courseName: 'Direito', disciplineCode, disciplineName: disciplineCode,
+      classCode: 'DIR-1A', teacherName: 'Docente', semester: '2026/2', absences: 0,
+      lessonsTotal: 40, av1: null, av2: null, ef: null, mf: null, situation: 'AP',
+    });
+    const rows = [
+      ...Array.from({ length: 150 }, (_, n) => mkRow('DIR1', `E${n}`)),
+      ...Array.from({ length: 150 }, (_, n) => mkRow('DIR2', `F${n}`)),
+    ];
+    const slices = slicePlanilhaRows('frequencia', rows, 200);
+    expect(slices.map(s => s.length)).toEqual([150, 150]);
+    expect(planilhaGroupKey('frequencia', rows[0])).not.toBe(planilhaGroupKey('frequencia', rows[150]));
+    expect(planilhaGroupKey('historicos', rows[0])).toBeNull();
+  });
+
+  it('alocações: grupo é curso + semestre', () => {
+    const a = { courseName: 'Direito', semester: '2026/2' };
+    const b = { courseName: 'Direito', semester: '2026/1' };
+    expect(planilhaGroupKey('alocacoes', a)).toBe(planilhaGroupKey('alocacoes', { ...a }));
+    expect(planilhaGroupKey('alocacoes', a)).not.toBe(planilhaGroupKey('alocacoes', b));
   });
 });

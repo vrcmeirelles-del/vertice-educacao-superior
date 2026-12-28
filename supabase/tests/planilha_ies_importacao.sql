@@ -77,6 +77,21 @@
 -- prévia fora do vínculo sem pendências passava; o plano passa
 -- a devolver courseIds e a checagem cobre os dois conjuntos
 -- (a seção da 20261227220000 exercita o bloqueio).
+-- Cobre também a migração 20261228120000 (fatiamento): prévia e
+-- aplicação executadas em fatias por sessão (payload `chunk`),
+-- com contadores finais IDÊNTICOS aos da chamada única sobre o
+-- mesmo arquivo — Históricos em shape de produção (87.507 linhas
+-- + 3 duplicadas plantadas entre fatias: a duplicidade vale para
+-- o arquivo inteiro via chaves vistas persistidas), tempos por
+-- fatia medidos, repetição da última fatia sem somar de novo,
+-- fatia fora de sequência recusada, estado parcial visível no
+-- list_imports (lote complete=false), aplicação fatiada de
+-- Alocações (o conjunto cujo apply estourou o relógio em
+-- produção com 634 linhas), grupos de Matrizes íntegros entre
+-- fatias e duplicidade de Professores entre fatias. Como a seção
+-- da 20261227240000 reaplica a 20261228060000 no meio da suíte, a
+-- migração do fatiamento é reaplicada no início da seção dela —
+-- os corpos vivos ao fim são os do fatiamento.
 create role anon; create role authenticated;
 create schema auth; create schema vertice_private; grant usage on schema auth to authenticated;
 create function auth.uid() returns uuid language sql stable as $$ select '50000000-0000-0000-0000-000000000001'::uuid $$;
@@ -127,6 +142,8 @@ create table vertice_private.vertice_student_transcripts(
 \i supabase/migrations_nao_aplicadas/20261227240000_planilha_ies_previa_leve.sql
 \i supabase/migrations_nao_aplicadas/20261228060000_planilha_ies_item_previa_historicos.sql
 \i supabase/migrations_nao_aplicadas/20261228060000_planilha_ies_item_previa_historicos.sql
+\i supabase/migrations_nao_aplicadas/20261228120000_planilha_ies_fatiamento.sql
+\i supabase/migrations_nao_aplicadas/20261228120000_planilha_ies_fatiamento.sql
 select set_config('t.role','gestor',false);
 do $$
 declare
@@ -933,4 +950,387 @@ begin
  raise notice 'planilha_ies_item_historicos: prévia de 87.507 linhas em % ms', v_ms;
 
  raise notice 'planilha_ies_item_historicos: todas as asserções passaram';
+end $$;
+
+-- =====================================================================
+-- Migração 20261228120000 — prévia e aplicação FATIADAS por sessão
+-- =====================================================================
+-- A seção da 20261227240000 reaplicou a 20261228060000 no meio da
+-- suíte; os corpos vivos voltam a ser os do fatiamento aqui.
+\i supabase/migrations_nao_aplicadas/20261228120000_planilha_ies_fatiamento.sql
+\i supabase/migrations_nao_aplicadas/20261228120000_planilha_ies_fatiamento.sql
+do $$
+declare
+ i uuid := '10000000-0000-0000-0000-000000000001';
+ v_def text;
+begin
+ -- ---------- Corpos do fatiamento, sem muleta ----------
+ assert current_setting('plpgsql.variable_conflict') = 'error',
+   'fatiamento: a suíte deve rodar com variable_conflict no default';
+ assert to_regclass('vertice_private.vertice_planilha_ies_sessions') is not null
+    and to_regclass('vertice_private.vertice_planilha_ies_seen_keys') is not null,
+   'fatiamento: tabelas de sessão/chaves vistas não criadas';
+ for v_def in
+  select pg_get_functiondef('vertice_private.planilha_ies_plan(uuid, jsonb)'::regprocedure)
+  union all
+  select pg_get_functiondef('public.vertice_planilha_ies(uuid, uuid, text, jsonb)'::regprocedure)
+ loop
+  assert v_def not ilike '%variable_conflict%',
+    'fatiamento: corpo contém variable_conflict';
+  assert regexp_replace(v_def, 'v_item|row_item', '', 'g') !~ '\mitem\M',
+    'fatiamento: corpo ainda tem o token `item` fora de v_item/row_item';
+ end loop;
+ assert pg_get_functiondef('vertice_private.planilha_ies_plan(uuid, jsonb)'::regprocedure)
+          ilike '%_seenKeys%', 'fatiamento: plano não lê _seenKeys';
+ assert pg_get_functiondef('public.vertice_planilha_ies(uuid, uuid, text, jsonb)'::regprocedure)
+          ilike '%vertice_planilha_ies_sessions%', 'fatiamento: RPC não usa as sessões';
+ raise notice 'planilha_ies_fatiamento_corpos: asserções passaram';
+end $$;
+
+do $$
+declare
+ i uuid := '10000000-0000-0000-0000-000000000001';
+ s1 uuid := '70000000-0000-0000-0000-000000000001';
+ s2 uuid := '70000000-0000-0000-0000-000000000002';
+ p jsonb; r jsonb; v_rows jsonb; v_ec jsonb; v_slice jsonb;
+ v_whole jsonb; v_keys_whole text[]; v_keys_chunk text[];
+ v_sum_p integer := 0; v_sum_s integer := 0; v_sum_d integer := 0;
+ v_k integer; v_total integer; v_t timestamptz; v_ms numeric; v_max_ms numeric := 0;
+ v_batch uuid; v_before integer;
+begin
+ -- ---------- Históricos 87.507 + 3 duplicadas plantadas ----------
+ -- O mesmo shape de produção da seção anterior, com três cópias
+ -- plantadas no fim: da 1ª linha, da 1ª linha da fatia 2 e de uma
+ -- linha do meio — a duplicidade tem de valer para o arquivo
+ -- inteiro, não só dentro da fatia.
+ select jsonb_agg(row_obj order by e, rr) into v_rows from (
+   select e, rr, jsonb_build_object(
+     'enrollment', 'E' || lpad(e::text, 7, '0'),
+     'disciplineCode', 'D' || ((e % 45) + 1) || '-' || (((e * 7 + rr * 13) % 56) + 1),
+     'disciplineName', 'DISCIPLINA ' || ((e % 45) + 1) || ' ' || (((e * 7 + rr * 13) % 56) + 1),
+     'hours', 80, 'period', (rr % 10) + 1, 'semester', '2026/1',
+     'grade', 7.0, 'absences', 0, 'situation', 'AP') as row_obj
+     from generate_series(1, 3241) e, generate_series(1, 27) rr) s;
+ select jsonb_object_agg('E' || lpad(e::text, 7, '0'),
+          'CURSO ' || lpad(((e % 45) + 1)::text, 2, '0'))
+   into v_ec from generate_series(1, 3241) e;
+ v_rows := v_rows || jsonb_build_array(v_rows->0, v_rows->2000, v_rows->50000);
+ assert jsonb_array_length(v_rows) = 87510, 'fatiamento: massa com 87.510 linhas';
+
+ -- Chamada única (o equivalente): 87.507 staging, 3 pendências.
+ p := jsonb_build_object('set', 'historicos',
+   'enrollmentCourses', v_ec, 'rows', v_rows);
+ v_whole := public.vertice_planilha_ies(i, null, 'import_preview', p);
+ assert (v_whole->'plan'->>'staging')::int = 87507
+    and (v_whole->'plan'->>'pendencia')::int = 3,
+   'fatiamento: contadores da chamada única';
+ select array_agg(oc->>'key' order by oc->>'key') into v_keys_whole
+   from jsonb_array_elements(v_whole->'plan'->'outcomes') oc;
+
+ -- Prévia fatiada: 44 fatias de até 2.000, somando os contadores.
+ v_total := 44;
+ for v_k in 0 .. v_total - 1 loop
+  select jsonb_agg(x.value order by x.ord) into v_slice
+    from jsonb_array_elements(v_rows) with ordinality as x(value, ord)
+   where x.ord > v_k * 2000 and x.ord <= (v_k + 1) * 2000;
+  p := jsonb_build_object('set', 'historicos',
+    'enrollmentCourses', v_ec, 'rows', v_slice,
+    'chunk', jsonb_build_object('session', s1, 'index', v_k, 'total', v_total));
+  v_t := clock_timestamp();
+  r := public.vertice_planilha_ies(i, null, 'import_preview', p);
+  v_ms := round(extract(epoch from clock_timestamp() - v_t) * 1000);
+  v_max_ms := greatest(v_max_ms, v_ms);
+  assert v_ms < 5000, 'fatiamento: fatia de prévia acima de 5 s (' || v_ms || ' ms)';
+  v_sum_p := v_sum_p + (r->'plan'->>'promovido')::int;
+  v_sum_s := v_sum_s + (r->'plan'->>'staging')::int;
+  v_sum_d := v_sum_d + (r->'plan'->>'pendencia')::int;
+  v_keys_chunk := coalesce(v_keys_chunk, '{}'::text[]) || coalesce(
+    (select array_agg(oc->>'key')
+       from jsonb_array_elements(r->'plan'->'outcomes') oc), '{}'::text[]);
+ end loop;
+ select array_agg(k order by k) into v_keys_chunk from unnest(v_keys_chunk) as k;
+ assert v_sum_s = 87507 and v_sum_d = 3 and v_sum_p = 0,
+   'fatiamento: soma das fatias difere da chamada única ('
+   || v_sum_p || '/' || v_sum_s || '/' || v_sum_d || ')';
+ assert v_keys_chunk = v_keys_whole,
+   'fatiamento: as pendências das fatias não são as da chamada única';
+ assert (select chunks_done from vertice_private.vertice_planilha_ies_sessions
+          where session_id = s1) = 44, 'fatiamento: sessão de prévia não avançou';
+ raise notice 'planilha_ies_fatiamento: prévia de 87.510 linhas em 44 fatias, maior fatia em % ms', v_max_ms;
+
+ -- Aplicação de chamada única primeiro (a leitura anterior que a
+ -- fatiada vai substituir).
+ p := jsonb_build_object('set', 'historicos',
+   'enrollmentCourses', v_ec, 'rows', v_rows);
+ r := public.vertice_planilha_ies(i, null, 'import_apply', p);
+ assert (r->>'staging')::int = 87507 and (r->>'pendencia')::int = 3,
+   'fatiamento: apply de chamada única';
+ select count(*) into v_before
+   from vertice_private.vertice_planilha_ies_rows where set_key = 'historicos';
+ assert v_before = 87507, 'fatiamento: staging antes da aplicação fatiada';
+
+ -- Aplicação fatiada: mesmos contadores, lote único, substituição
+ -- da leitura anterior só no fim.
+ v_max_ms := 0;
+ for v_k in 0 .. v_total - 1 loop
+  select jsonb_agg(x.value order by x.ord) into v_slice
+    from jsonb_array_elements(v_rows) with ordinality as x(value, ord)
+   where x.ord > v_k * 2000 and x.ord <= (v_k + 1) * 2000;
+  p := jsonb_build_object('set', 'historicos',
+    'enrollmentCourses', v_ec, 'rows', v_slice,
+    'chunk', jsonb_build_object('session', s2, 'index', v_k, 'total', v_total));
+  v_t := clock_timestamp();
+  r := public.vertice_planilha_ies(i, null, 'import_apply', p);
+  v_ms := round(extract(epoch from clock_timestamp() - v_t) * 1000);
+  v_max_ms := greatest(v_max_ms, v_ms);
+  assert v_ms < 5000, 'fatiamento: fatia de aplicação acima de 5 s (' || v_ms || ' ms)';
+ end loop;
+ v_batch := (r->>'batchId')::uuid;
+ assert (r->>'rows')::int = 87510 and (r->>'staging')::int = 87507
+    and (r->>'pendencia')::int = 3, 'fatiamento: totais da aplicação fatiada';
+ assert (r->>'replacedRows')::int = v_before,
+   'fatiamento: replacedRows da aplicação fatiada';
+ assert (r->'chunk'->>'complete')::boolean, 'fatiamento: fechamento não marcado';
+ assert (select count(*) from vertice_private.vertice_planilha_ies_rows
+          where set_key = 'historicos') = 87507,
+   'fatiamento: staging final da aplicação fatiada';
+ assert (select count(*) from vertice_private.vertice_planilha_ies_rows
+          where set_key = 'historicos' and batch_id = v_batch) = 87507,
+   'fatiamento: staging final não é toda do lote fatiado';
+ assert (select (summary->>'complete')::boolean
+           from vertice_private.vertice_planilha_ies_batches where id = v_batch),
+   'fatiamento: summary do lote sem complete=true';
+ assert (select count(*) from vertice_private.vertice_planilha_ies_audit
+          where batch_id = v_batch and action = 'import_chunk') = 44
+    and (select count(*) from vertice_private.vertice_planilha_ies_audit
+          where batch_id = v_batch and action = 'import') = 1,
+   'fatiamento: auditoria por fatia + fechamento';
+
+ -- Repetição da última fatia: mesmos totais, nada duplica.
+ select jsonb_agg(x.value order by x.ord) into v_slice
+   from jsonb_array_elements(v_rows) with ordinality as x(value, ord)
+  where x.ord > 43 * 2000;
+ p := jsonb_build_object('set', 'historicos',
+   'enrollmentCourses', v_ec, 'rows', v_slice,
+   'chunk', jsonb_build_object('session', s2, 'index', 43, 'total', 44));
+ r := public.vertice_planilha_ies(i, null, 'import_apply', p);
+ assert (r->>'staging')::int = 87507 and (r->>'pendencia')::int = 3,
+   'fatiamento: repetição da última fatia somou de novo';
+ assert (select count(*) from vertice_private.vertice_planilha_ies_rows
+          where set_key = 'historicos') = 87507,
+   'fatiamento: repetição alterou a staging';
+
+ -- Fatia fora de sequência (10, com a execução completa): recusada.
+ begin
+  perform public.vertice_planilha_ies(i, null, 'import_apply',
+    jsonb_build_object('set', 'historicos', 'enrollmentCourses', v_ec,
+      'rows', jsonb_build_array(v_rows->0),
+      'chunk', jsonb_build_object('session', s2, 'index', 10, 'total', 44)));
+  assert false, 'fatiamento: fatia fora de sequência foi aceita';
+ exception when sqlstate '22023' then null;
+ end;
+ raise notice 'planilha_ies_fatiamento_historicos: todas as asserções passaram';
+end $$;
+
+do $$
+declare
+ i uuid := '10000000-0000-0000-0000-000000000001';
+ s3 uuid := '70000000-0000-0000-0000-000000000003';
+ p jsonb; r jsonb; v_rows jsonb; v_slice jsonb; v_k integer;
+ v_overview jsonb; v_set_rows integer; v_batch uuid;
+begin
+ -- ---------- Alunos 5.000 em 3 fatias: estado parcial visível ----------
+ select jsonb_agg(jsonb_build_object(
+   'enrollment', '6' || lpad(n::text, 7, '0'), 'name', 'ALUNO FATIADO ' || n,
+   'courseName', 'DIREITO', 'grade', 'G01', 'currentPeriod', 1,
+   'status', 'matriculado', 'entrySemester', '2026/1', 'entryForm', '',
+   'cpf', '', 'email', '', 'phone', '') order by n) into v_rows
+   from generate_series(1, 5000) n;
+ for v_k in 0 .. 1 loop
+  select jsonb_agg(x.value order by x.ord) into v_slice
+    from jsonb_array_elements(v_rows) with ordinality as x(value, ord)
+   where x.ord > v_k * 2000 and x.ord <= (v_k + 1) * 2000;
+  p := jsonb_build_object('set', 'alunos', 'rows', v_slice,
+    'chunk', jsonb_build_object('session', s3, 'index', v_k, 'total', 3));
+  r := public.vertice_planilha_ies(i, null, 'import_apply', p);
+ end loop;
+ v_batch := (r->>'batchId')::uuid;
+ assert not (r->'chunk'->>'complete')::boolean,
+   'fatiamento parcial: fatia do meio marcada como completa';
+ v_overview := public.vertice_planilha_ies(i, null, 'list_imports', '{}'::jsonb);
+ select (s->>'rows')::int into v_set_rows
+   from jsonb_array_elements(v_overview->'sets') s where s->>'set' = 'alunos';
+ assert v_set_rows = 4000,
+   'fatiamento parcial: list_imports deveria mostrar as 4.000 linhas já aplicadas, veio ' || v_set_rows;
+ assert (select (summary->>'complete')::boolean
+           from vertice_private.vertice_planilha_ies_batches where id = v_batch) = false
+    and (select (summary->'chunks'->>'done')::int
+           from vertice_private.vertice_planilha_ies_batches where id = v_batch) = 2,
+   'fatiamento parcial: summary do lote não relata o parcial';
+ -- Fecha a execução: a terceira fatia completa o conjunto.
+ select jsonb_agg(x.value order by x.ord) into v_slice
+   from jsonb_array_elements(v_rows) with ordinality as x(value, ord)
+  where x.ord > 4000;
+ p := jsonb_build_object('set', 'alunos', 'rows', v_slice,
+   'chunk', jsonb_build_object('session', s3, 'index', 2, 'total', 3));
+ r := public.vertice_planilha_ies(i, null, 'import_apply', p);
+ assert (r->>'staging')::int = 5000 and (r->'chunk'->>'complete')::boolean,
+   'fatiamento parcial: fechamento';
+ v_overview := public.vertice_planilha_ies(i, null, 'list_imports', '{}'::jsonb);
+ select (s->>'rows')::int into v_set_rows
+   from jsonb_array_elements(v_overview->'sets') s where s->>'set' = 'alunos';
+ assert v_set_rows = 5000, 'fatiamento parcial: leitura final de alunos';
+ raise notice 'planilha_ies_fatiamento_parcial: todas as asserções passaram';
+end $$;
+
+do $$
+declare
+ i uuid := '10000000-0000-0000-0000-000000000001';
+ s4 uuid := '70000000-0000-0000-0000-000000000004';
+ p jsonb; r jsonb; v_rows jsonb; v_slice jsonb;
+ v_allocs_before integer; v_allocs_after integer;
+begin
+ -- ---------- Alocações: aplicação fatiada de 250 linhas ----------
+ -- O conjunto cujo apply estourou o relógio em produção com 634
+ -- linhas: a promoção chama o importador de alocações por grupo.
+ -- Aqui, 250 promovidas por nome (DIREITO ROMANO, nome único),
+ -- turmas distintas; chamada única e fatiada (200 + 50) têm de
+ -- produzir o mesmo destino, sem duplicar alocações.
+ select jsonb_agg(jsonb_build_object(
+   'courseName', 'DIREITO', 'semester', '2026/2', 'period', 1,
+   'classCode', 'DIR-1A' || n, 'disciplineCode', '',
+   'disciplineName', 'DIREITO ROMANO', 'teacherName', 'DOCENTE TESTE',
+   'teacherCode', '') order by n) into v_rows
+   from generate_series(1, 250) n;
+ p := jsonb_build_object('set', 'alocacoes',
+   'teachers', jsonb_build_array(jsonb_build_object(
+     'name','DOCENTE TESTE','email','','coordination','','codes', jsonb_build_array('42926'))),
+   'rows', v_rows);
+ select count(*) into v_allocs_before
+   from vertice_private.vertice_teacher_allocations where source = 'planilha_ies';
+ r := public.vertice_planilha_ies(i, null, 'import_apply', p);
+ assert (r->>'promovido')::int = 250, 'alocações fatiadas: chamada única';
+ select count(*) into v_allocs_after
+   from vertice_private.vertice_teacher_allocations where source = 'planilha_ies';
+ assert v_allocs_after = v_allocs_before + 250,
+   'alocações fatiadas: destino após a chamada única';
+ -- Fatiada (2 fatias de 200/50, como o cliente faz para o
+ -- conjunto): mesmos contadores, destino idêntico (upserts).
+ select jsonb_agg(x.value order by x.ord) into v_slice
+   from jsonb_array_elements(v_rows) with ordinality as x(value, ord)
+  where x.ord <= 200;
+ p := jsonb_build_object('set', 'alocacoes',
+   'teachers', jsonb_build_array(jsonb_build_object(
+     'name','DOCENTE TESTE','email','','coordination','','codes', jsonb_build_array('42926'))),
+   'rows', v_slice,
+   'chunk', jsonb_build_object('session', s4, 'index', 0, 'total', 2));
+ r := public.vertice_planilha_ies(i, null, 'import_apply', p);
+ assert (r->>'promovido')::int = 200, 'alocações fatiadas: fatia 1';
+ select jsonb_agg(x.value order by x.ord) into v_slice
+   from jsonb_array_elements(v_rows) with ordinality as x(value, ord)
+  where x.ord > 200;
+ p := jsonb_build_object('set', 'alocacoes',
+   'teachers', jsonb_build_array(jsonb_build_object(
+     'name','DOCENTE TESTE','email','','coordination','','codes', jsonb_build_array('42926'))),
+   'rows', v_slice,
+   'chunk', jsonb_build_object('session', s4, 'index', 1, 'total', 2));
+ r := public.vertice_planilha_ies(i, null, 'import_apply', p);
+ assert (r->>'promovido')::int = 250 and (r->'chunk'->>'complete')::boolean,
+   'alocações fatiadas: totais acumulados';
+ select count(*) into v_allocs_after
+   from vertice_private.vertice_teacher_allocations where source = 'planilha_ies';
+ assert v_allocs_after = v_allocs_before + 250,
+   'alocações fatiadas: a aplicação fatiada duplicou alocações no destino';
+ raise notice 'planilha_ies_fatiamento_alocacoes: todas as asserções passaram';
+end $$;
+
+do $$
+declare
+ i uuid := '10000000-0000-0000-0000-000000000001';
+ c1 uuid := '20000000-0000-0000-0000-000000000001';
+ s5 uuid := '70000000-0000-0000-0000-000000000005';
+ s6 uuid := '70000000-0000-0000-0000-000000000006';
+ s7 uuid := '70000000-0000-0000-0000-000000000007';
+ p jsonb; r jsonb;
+begin
+ -- ---------- Matrizes: grupos íntegros entre fatias ----------
+ -- G02 com 1.500 componentes e G03 com 700: o cliente fatia por
+ -- grupo ([1500] e [700]); cada grupo é promovido inteiro na sua
+ -- fatia e o rascunho nasce com todos os componentes.
+ p := jsonb_build_object('set', 'matrizes',
+   'courseDeclarations', jsonb_build_array(
+     jsonb_build_object('courseName','DIREITO','grade','G02','totalHoursDeclared',4200,
+       'modality','Presencial','shift','Noturno','referenceSemester','2026/2'),
+     jsonb_build_object('courseName','DIREITO','grade','G03','totalHoursDeclared',4200,
+       'modality','Presencial','shift','Noturno','referenceSemester','2026/2')),
+   'rows', (select jsonb_agg(jsonb_build_object(
+      'courseName','DIREITO','grade','G02','code','M2-' || n,
+      'name','COMPONENTE G02 ' || n,'period',1,'hours',40,'kind','obrigatoria') order by n)
+     from generate_series(1, 1500) n),
+   'chunk', jsonb_build_object('session', s5, 'index', 0, 'total', 2));
+ r := public.vertice_planilha_ies(i, null, 'import_apply', p);
+ assert (r->>'promovido')::int = 1500, 'matrizes fatiadas: fatia do grupo G02';
+ p := jsonb_build_object('set', 'matrizes',
+   'courseDeclarations', jsonb_build_array(
+     jsonb_build_object('courseName','DIREITO','grade','G02','totalHoursDeclared',4200,
+       'modality','Presencial','shift','Noturno','referenceSemester','2026/2'),
+     jsonb_build_object('courseName','DIREITO','grade','G03','totalHoursDeclared',4200,
+       'modality','Presencial','shift','Noturno','referenceSemester','2026/2')),
+   'rows', (select jsonb_agg(jsonb_build_object(
+      'courseName','DIREITO','grade','G03','code','M3-' || n,
+      'name','COMPONENTE G03 ' || n,'period',1,'hours',40,'kind','obrigatoria') order by n)
+     from generate_series(1, 700) n),
+   'chunk', jsonb_build_object('session', s5, 'index', 1, 'total', 2));
+ r := public.vertice_planilha_ies(i, null, 'import_apply', p);
+ assert (r->>'promovido')::int = 2200, 'matrizes fatiadas: totais';
+ assert (select count(*) from vertice_private.vertice_curricular_components k
+          join vertice_private.vertice_curricular_matrices m on m.id = k.matrix_id
+         where m.course_id = c1 and m.label = 'G02'
+           and m.source_filename like 'planilha_ies:%') = 1500,
+   'matrizes fatiadas: componentes da G02';
+ assert (select count(*) from vertice_private.vertice_curricular_components k
+          join vertice_private.vertice_curricular_matrices m on m.id = k.matrix_id
+         where m.course_id = c1 and m.label = 'G03'
+           and m.source_filename like 'planilha_ies:%') = 700,
+   'matrizes fatiadas: componentes da G03';
+
+ -- ---------- Professores: duplicidade ENTRE fatias ----------
+ p := jsonb_build_object('set', 'professores', 'rows', jsonb_build_array(
+   jsonb_build_object('code','901','name','MARIA FATIADA','degree','','regime','',
+     'coordination','','email','','phone',''),
+   jsonb_build_object('code','902','name','JOSE FATIADO','degree','','regime','',
+     'coordination','','email','','phone','')),
+   'chunk', jsonb_build_object('session', s6, 'index', 0, 'total', 2));
+ r := public.vertice_planilha_ies(i, null, 'import_preview', p);
+ assert (r->'plan'->>'promovido')::int = 2, 'professores fatiados: prévia da fatia 1';
+ p := jsonb_build_object('set', 'professores', 'rows', jsonb_build_array(
+   jsonb_build_object('code','903','name','MARIA FATIADA','degree','','regime','',
+     'coordination','','email','','phone','')),
+   'chunk', jsonb_build_object('session', s6, 'index', 1, 'total', 2));
+ r := public.vertice_planilha_ies(i, null, 'import_preview', p);
+ assert (r->'plan'->>'pendencia')::int = 1
+    and (r->'plan'->'outcomes'->0->>'reason') = 'nome_duplicado_cadastro',
+   'professores fatiados: a duplicada da fatia 2 vira pendência pelo nome visto';
+ -- E na aplicação fatiada: um cadastro só para MARIA FATIADA.
+ p := jsonb_build_object('set', 'professores', 'rows', jsonb_build_array(
+   jsonb_build_object('code','901','name','MARIA FATIADA','degree','','regime','',
+     'coordination','','email','','phone',''),
+   jsonb_build_object('code','902','name','JOSE FATIADO','degree','','regime','',
+     'coordination','','email','','phone','')),
+   'chunk', jsonb_build_object('session', s7, 'index', 0, 'total', 2));
+ perform public.vertice_planilha_ies(i, null, 'import_apply', p);
+ p := jsonb_build_object('set', 'professores', 'rows', jsonb_build_array(
+   jsonb_build_object('code','903','name','MARIA FATIADA','degree','','regime','',
+     'coordination','','email','','phone','')),
+   'chunk', jsonb_build_object('session', s7, 'index', 1, 'total', 2));
+ r := public.vertice_planilha_ies(i, null, 'import_apply', p);
+ assert (r->>'promovido')::int = 2 and (r->>'pendencia')::int = 1,
+   'professores fatiados: totais da aplicação';
+ assert (select count(*) from vertice_private.vertice_teachers
+          where name = 'MARIA FATIADA') = 1,
+   'professores fatiados: cadastros não unidos nem duplicados';
+ assert (select outcome from vertice_private.vertice_planilha_ies_rows
+          where set_key = 'professores' and row_key = 'NOME:mariafatiada') = 'pendencia',
+   'professores fatiados: a linha da staging guarda a pendência da duplicada';
+ raise notice 'planilha_ies_fatiamento_grupos: todas as asserções passaram';
 end $$;

@@ -10,7 +10,8 @@ import { supabase } from '@/lib/supabase';
 import { SUPABASE_REQUEST_TIMEOUT_MS } from '@/lib/fetch-timeout';
 import { XlsxArchive, readXlsxSheet, xlsxSheets } from '@/lib/xlsx-preview';
 import {
-  parsePlanilhaSheets, studentNamesByEnrollment, teachersForAllocations,
+  parsePlanilhaSheets, planilhaChunkSize, planilhaNeedsChunks, slicePlanilhaRows,
+  studentNamesByEnrollment, teachersForAllocations,
   type ParsedPlanilhaFile, type PlanilhaSetKey, type PlanilhaSheetInput,
 } from '@/lib/planilha-ies';
 
@@ -31,7 +32,14 @@ export interface PlanilhaSetResult extends PlanilhaSetPlan {
 export interface PlanilhaImportBatch {
   id: string; set: PlanilhaSetKey;
   sourceFilename: string | null; sourceSha256: string | null;
-  summary: { rows: number; promovido: number; staging: number; pendencia: number };
+  summary: {
+    rows: number; promovido: number; staging: number; pendencia: number;
+    /** Aplicação fatiada interrompida: o lote está parcial
+     * (migração 20261228120000). Ausente nos lotes de chamada
+     * única e nos anteriores ao fatiamento = completo. */
+    complete?: boolean;
+    chunks?: { done: number; total: number };
+  };
   createdAt: string;
 }
 export interface PlanilhaImportsOverview {
@@ -117,6 +125,66 @@ export const applyPlanilhaSet = (institutionId: string, payload: Record<string, 
   call<PlanilhaSetResult>(institutionId, 'import_apply', payload);
 export const listPlanilhaImports = (institutionId: string) =>
   call<PlanilhaImportsOverview>(institutionId, 'list_imports', {});
+
+/** Execução fatiada (migração 20261228120000): conjuntos acima do
+ * limiar (planilhaNeedsChunks) têm prévia/aplicação em fatias
+ * sequenciais, cada uma com o seu payload pequeno — o servidor
+ * guarda a sessão da execução, as chaves vistas (a duplicidade
+ * vale para o arquivo inteiro) e, na aplicação, o lote que as
+ * fatias acumulam. Abaixo do limiar, é a chamada única de sempre.
+ * O progresso é reportado por fatia concluída; um erro no meio
+ * para a execução com o estado parcial visível no servidor. */
+export interface PlanilhaProgress { done: number; total: number }
+const chunkPayload = (payload: Record<string, unknown>, rows: unknown[],
+  session: string, index: number, total: number): Record<string, unknown> => ({
+  ...payload, rows, chunk: { session, index, total },
+});
+
+export async function previewPlanilhaSetChunked(
+  institutionId: string, set: PlanilhaSetKey, payload: Record<string, unknown>,
+  onProgress?: (p: PlanilhaProgress) => void,
+): Promise<PlanilhaSetPlan> {
+  const rows = (payload.rows as unknown[] | undefined) ?? [];
+  if (!planilhaNeedsChunks(set, rows.length, 'preview')) {
+    return previewPlanilhaSet(institutionId, payload);
+  }
+  const slices = slicePlanilhaRows(set, rows, planilhaChunkSize(set, 'preview'));
+  const session = crypto.randomUUID();
+  let promovido = 0; let staging = 0; let pendencia = 0;
+  const outcomes: PlanilhaRowOutcome[] = [];
+  for (let index = 0; index < slices.length; index++) {
+    const plan = await previewPlanilhaSet(institutionId,
+      chunkPayload(payload, slices[index], session, index, slices.length));
+    promovido += plan.promovido; staging += plan.staging; pendencia += plan.pendencia;
+    outcomes.push(...plan.outcomes);
+    onProgress?.({ done: index + 1, total: slices.length });
+  }
+  return { set, rows: rows.length, promovido, staging, pendencia, outcomes, issues: [] };
+}
+
+export async function applyPlanilhaSetChunked(
+  institutionId: string, set: PlanilhaSetKey, payload: Record<string, unknown>,
+  onProgress?: (p: PlanilhaProgress) => void,
+): Promise<PlanilhaSetResult> {
+  const rows = (payload.rows as unknown[] | undefined) ?? [];
+  if (!planilhaNeedsChunks(set, rows.length, 'apply')) {
+    return applyPlanilhaSet(institutionId, payload);
+  }
+  const slices = slicePlanilhaRows(set, rows, planilhaChunkSize(set, 'apply'));
+  const session = crypto.randomUUID();
+  const pendencias: PlanilhaRowOutcome[] = [];
+  let last: PlanilhaSetResult | null = null;
+  for (let index = 0; index < slices.length; index++) {
+    last = await applyPlanilhaSet(institutionId,
+      chunkPayload(payload, slices[index], session, index, slices.length));
+    // Do resultado acumulado só a lista de pendências interessa à
+    // tela (é o que ela exibe do aplicado); os contadores vêm do
+    // servidor, acumulados na sessão, na resposta de cada fatia.
+    pendencias.push(...last.outcomes.filter(o => o.outcome === 'pendencia'));
+    onProgress?.({ done: index + 1, total: slices.length });
+  }
+  return { ...last!, outcomes: pendencias };
+}
 
 /** Lê o .xlsx do modelo no navegador e devolve a leitura validada +
  * SHA-256. Nada vai ao servidor nesta etapa. */
