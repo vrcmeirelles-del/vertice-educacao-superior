@@ -16,7 +16,11 @@ import EscolaQuestionEditor from '@/lib/avalia360-escola/EscolaQuestionEditor';
 import EscolaBankPanel from '@/lib/avalia360-escola/EscolaBankPanel';
 import EscolaSpreadsheetImport from '@/lib/avalia360-escola/EscolaSpreadsheetImport';
 import EscolaChecklistPanel from '@/lib/avalia360-escola/EscolaChecklistPanel';
+import EscolaReviewPanel from '@/lib/avalia360-escola/EscolaReviewPanel';
+import EscolaApplicationPanel from '@/lib/avalia360-escola/EscolaApplicationPanel';
 import {checkEscolaAssessment} from '@/lib/avalia360-escola/checklist';
+import {submitEscolaForReview} from '@/lib/avalia360-escola/review-api';
+import {checklistSummary} from '@/lib/avalia360-escola/review';
 import {
   deleteEscolaDraft, duplicateEscolaDraft, listEscolaDrafts, loadEscolaDraft, saveEscolaDraft,
   type EscolaDraftMeta, type EscolaDraftReceipt, type EscolaDraftSummary, type StoredEscolaDraft,
@@ -44,8 +48,8 @@ const btn = (primary: boolean) => ({padding: '10px 16px', borderRadius: 9, borde
 
 const ETAPAS: {titulo: string; descricao: string; estado: string}[] = [
   {titulo: 'Etapa 0 — Fundação escolar do Avalia', descricao: 'Base de dados própria do tier escolas: cadernos, revisões, banco de questões e mídia privada, com acesso restrito à direção e à coordenação pedagógica (com segundo fator).', estado: 'Concluída'},
-  {titulo: 'Etapa 1 — Estúdio escolar: cadernos e banco', descricao: 'Editor de questões objetivas e discursivas, importação por planilha-modelo com etapa e habilidade BNCC, banco de questões com curadoria simples e checklist técnico.', estado: 'Nesta entrega'},
-  {titulo: 'Etapa 2 — Validação e aplicação', descricao: 'Validação pela coordenação pedagógica, lista de alunos da turma escolar (ou importada por planilha), cadernos com QR e planilha de resultados.', estado: 'Planejada'},
+  {titulo: 'Etapa 1 — Estúdio escolar: cadernos e banco', descricao: 'Editor de questões objetivas e discursivas, importação por planilha-modelo com etapa e habilidade BNCC, banco de questões com curadoria simples e checklist técnico.', estado: 'Concluída'},
+  {titulo: 'Etapa 2 — Validação e aplicação', descricao: 'Validação pela coordenação pedagógica, lista de alunos da turma escolar (ou importada por planilha), cadernos com QR e planilha de resultados.', estado: 'Nesta entrega'},
   {titulo: 'Etapa 3 — Análises: itens, erros, recuperação, diagnóstico por habilidade', descricao: 'Análise de itens (TCT), mapa de erros, plano de recuperação e diagnóstico por habilidade (chave hab:) com recorte por etapa, turma e disciplina.', estado: 'Planejada'},
   {titulo: 'Etapa 4 — Qualidade: dupla correção e justiça entre versões', descricao: 'Dupla correção cega de discursivas e justiça entre versões de cadernos.', estado: 'Planejada'},
   {titulo: 'Etapa 5 — BI escolar e fechamento', descricao: 'Volume por ano letivo e período avaliativo, desempenho por etapa, turma e disciplina no BI do módulo.', estado: 'Planejada'},
@@ -65,8 +69,11 @@ function fingerprintOf(v: {questions: EscolaQuestion[]; title: string; schoolYea
 
 export default function Avalia360Escolar({institutionId}: Props) {
   const [segments, setSegments] = useState<SchoolSnapshot['segments']>([]);
+  const [classes, setClasses] = useState<SchoolSnapshot['classes']>([]);
   const [segmentsError, setSegmentsError] = useState('');
-  const [view, setView] = useState<'lista' | 'editor' | 'consulta'>('lista');
+  const [view, setView] = useState<'lista' | 'editor' | 'consulta' | 'aplicar'>('lista');
+  const [showReview, setShowReview] = useState(false);
+  const [applying, setApplying] = useState<{draft: EscolaDraftSummary; meta: EscolaDraftMeta; questions: EscolaQuestion[]} | null>(null);
   // Filtros da lista
   const [fSegment, setFSegment] = useState('');
   const [fDiscipline, setFDiscipline] = useState('');
@@ -106,6 +113,7 @@ export default function Avalia360Escolar({institutionId}: Props) {
         if (error) { setSegmentsError(error.message || 'Não foi possível carregar as etapas da escola.'); return; }
         const snapshot = data as SchoolSnapshot;
         setSegments(snapshot?.segments ?? []);
+        setClasses(snapshot?.classes ?? []);
         if (snapshot?.segments?.length) setSegmentId(current => current || snapshot.segments[0].id);
       } catch { if (active) setSegmentsError('Não foi possível carregar as etapas da escola.'); }
     })();
@@ -353,10 +361,82 @@ export default function Avalia360Escolar({institutionId}: Props) {
     setBusy(false);
   };
 
+  const submitForReview = async (summary: EscolaDraftSummary) => {
+    setBusy(true); setErrors([]);
+    // O resumo do checklist é só leitura: quem decide os bloqueios é o servidor.
+    let summaryChecklist: ReturnType<typeof checklistSummary> | undefined;
+    const found = await loadEscolaDraft({institutionId, segmentId: summary.segmentId, discipline: summary.discipline, draftId: summary.id});
+    if (found.ok) {
+      const rebuilt = escolaQuestionsFromSnapshot(found.value.snapshot);
+      if (rebuilt) summaryChecklist = checklistSummary(checkEscolaAssessment(rebuilt.questions, summary.purpose));
+    }
+    const out = await submitEscolaForReview(institutionId, {
+      draftId: summary.id, expectedRevision: summary.revision,
+      ...(summaryChecklist ? {checklist: summaryChecklist} : {}),
+    });
+    if (out.ok) {
+      setStatus('Avaliação enviada para validação da coordenação pedagógica.');
+      if (receipt?.id === summary.id) setReceipt({...receipt, status: 'submitted'});
+      await refreshList();
+    } else { setStatus('Não foi possível enviar.'); setErrors([out.error.message]); }
+    setBusy(false);
+  };
+  const submitCurrentForReview = async () => {
+    if (!receipt) return;
+    setBusy(true); setErrors([]);
+    const out = await submitEscolaForReview(institutionId, {
+      draftId: receipt.id, expectedRevision: receipt.revision,
+      checklist: checklistSummary(checklist),
+    });
+    if (out.ok) {
+      setReceipt({...receipt, status: 'submitted'});
+      setStatus('Avaliação enviada para validação da coordenação pedagógica.');
+      setView('lista');
+      await refreshList();
+    } else { setStatus('Não foi possível enviar.'); setErrors([out.error.message]); }
+    setBusy(false);
+  };
+  const openApply = async (summary: EscolaDraftSummary) => {
+    setBusy(true); setErrors([]); setStatus('Preparando a aplicação…');
+    const found = await loadEscolaDraft({institutionId, segmentId: summary.segmentId, discipline: summary.discipline, draftId: summary.id});
+    if (!found.ok) { setBusy(false); setStatus('Não foi possível abrir.'); setErrors([found.error.message]); return; }
+    const stored = found.value;
+    let restored: Map<string, {file: File; receipt: ScopedEscolaReceipt['receipt']; questionId: string}> | undefined;
+    if (escolaSnapshotHasImages(stored.snapshot)) {
+      try {
+        restored = await downloadEscolaDraftImages({institutionId, segmentId: summary.segmentId, disciplineId: summary.discipline, draftId: summary.id});
+      } catch {
+        setBusy(false); setStatus('Não foi possível preparar a aplicação.');
+        setErrors(['Não foi possível recuperar as imagens do caderno com integridade conferida.']);
+        return;
+      }
+    }
+    const rebuilt = escolaQuestionsFromSnapshot(stored.snapshot, restored);
+    if (!rebuilt) {
+      setBusy(false); setStatus('Não foi possível preparar a aplicação.');
+      setErrors(['Alguma imagem citada no caderno não está mais disponível no armazenamento privado.']);
+      return;
+    }
+    const meta: Partial<EscolaDraftMeta> = stored.snapshot.meta ?? {};
+    setApplying({
+      draft: summary,
+      meta: {title: meta.title || summary.title, schoolYear: meta.schoolYear || summary.schoolYear,
+        termPeriod: meta.termPeriod || summary.termPeriod, purpose: meta.purpose || summary.purpose,
+        ...(meta.teacherName ? {teacherName: meta.teacherName} : {}),
+        ...(meta.instructions ? {instructions: meta.instructions} : {})},
+      questions: rebuilt.questions,
+    });
+    setBusy(false);
+    setStatus('');
+    setView('aplicar');
+  };
+
   const navigation = <nav className="avalia-view-nav" aria-label="Navegação do Avalia 360° Escolar">
     <button type="button" style={btn(view === 'lista')} aria-pressed={view === 'lista'}
       onClick={() => { setView('lista'); setStatus(''); setErrors([]); }}>Minhas avaliações</button>
     <button type="button" style={btn(view === 'editor')} aria-pressed={view === 'editor'} onClick={startNew}>Nova avaliação</button>
+    <button type="button" style={btn(showReview && view === 'lista')} aria-pressed={showReview && view === 'lista'}
+      onClick={() => { setView('lista'); setShowReview(v => !v); setErrors([]); }}>Validação pedagógica</button>
   </nav>;
 
   if (!segments.length && !segmentsError) {
@@ -393,8 +473,17 @@ export default function Avalia360Escolar({institutionId}: Props) {
     </section>;
   }
 
+  if (view === 'aplicar' && applying) return <section className="avalia-wizard" aria-label="Aplicação — Avalia 360° Escolar">
+    {navigation}
+    <EscolaApplicationPanel institutionId={institutionId} institutionName="" segmentLabel={segmentLabel(applying.draft.segmentId)}
+      draft={applying.draft} meta={applying.meta} questions={applying.questions} classes={classes}
+      onBack={() => { setView('lista'); setApplying(null); void refreshList(); }} />
+  </section>;
+
   if (view === 'lista') return <section className="avalia-wizard" aria-label="Minhas avaliações — Avalia 360° Escolar">
     {navigation}
+    {showReview && <EscolaReviewPanel institutionId={institutionId} segments={segments}
+      onOpenDraft={d => void openDraft(d)} onChanged={() => void refreshList()} />}
     <div style={cardStyle}>
       <div className="avalia-list-heading" style={{display: 'flex', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', alignItems: 'center'}}>
         <h2 style={{margin: 0}}>Minhas avaliações</h2>
@@ -440,6 +529,8 @@ export default function Avalia360Escolar({institutionId}: Props) {
           <div style={{display: 'flex', gap: 8, flexWrap: 'wrap'}}>
             <button type="button" style={btn(true)} disabled={busy} onClick={() => void openDraft(d)}>Abrir</button>
             <button type="button" style={btn(false)} disabled={busy} onClick={() => void duplicate(d)}>Duplicar</button>
+            {d.status === 'draft' && <button type="button" style={btn(false)} disabled={busy} onClick={() => void submitForReview(d)}>Enviar para validação</button>}
+            {d.status === 'validated' && <button type="button" style={btn(false)} disabled={busy} onClick={() => void openApply(d)}>Aplicar</button>}
             {confirmDeleteId === d.id
               ? <>
                   <button type="button" style={{...btn(false), borderColor: '#b84a4a', color: '#982f2f'}} disabled={busy} onClick={() => void remove(d)}>Confirmar exclusão</button>
@@ -536,6 +627,8 @@ export default function Avalia360Escolar({institutionId}: Props) {
         <button type="button" style={btn(true)} disabled={busy || !questions.length} onClick={() => void save()}>
           {busy ? 'Salvando…' : receipt ? 'Salvar nova versão' : 'Salvar avaliação'}
         </button>
+        {receipt?.status === 'draft' && !dirty && <button type="button" style={btn(false)} disabled={busy} onClick={() => void submitCurrentForReview()}>Enviar para validação</button>}
+        {receipt?.status === 'draft' && dirty && <span style={{fontSize: 12, color: '#64748b', alignSelf: 'center'}}>Salve as alterações para enviar à validação.</span>}
         <button type="button" style={btn(false)} disabled={busy} onClick={() => { setView('lista'); setErrors([]); }}>Voltar às minhas avaliações</button>
       </div>
     </div>

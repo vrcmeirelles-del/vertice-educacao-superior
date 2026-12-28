@@ -35,6 +35,11 @@ insert into public.vertice_institutions values
 insert into public.vertice_school_segments values
  ('55555555-0000-0000-0000-000000000001','eeeeeeee-0000-0000-0000-000000000001','fundamental_2'),
  ('55555555-0000-0000-0000-000000000002','eeeeeeee-0000-0000-0000-000000000002','fundamental_2');
+create table public.vertice_school_classes(id uuid primary key,institution_id uuid not null references public.vertice_institutions(id),segment_id uuid references public.vertice_school_segments(id),name text not null,grade text,shift text,year integer not null,status text not null default 'active');
+insert into public.vertice_school_classes values
+ ('66666666-0000-0000-0000-000000000001','eeeeeeee-0000-0000-0000-000000000001','55555555-0000-0000-0000-000000000001','Turma 601','6º ano','Manhã',2029,'active'),
+ ('66666666-0000-0000-0000-000000000002','eeeeeeee-0000-0000-0000-000000000002','55555555-0000-0000-0000-000000000002','Turma 601','6º ano','Manhã',2029,'active'),
+ ('66666666-0000-0000-0000-000000000003','eeeeeeee-0000-0000-0000-000000000001','55555555-0000-0000-0000-000000000001','Turma 501','5º ano','Tarde',2028,'active');
 insert into public.role_stub values
  ('11111111-1111-1111-1111-111111111111','eeeeeeee-0000-0000-0000-000000000001','diretor_pedagogico'),
  ('22222222-2222-2222-2222-222222222222','eeeeeeee-0000-0000-0000-000000000001','master'),
