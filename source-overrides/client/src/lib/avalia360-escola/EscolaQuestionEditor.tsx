@@ -1,6 +1,7 @@
 import {QuestionImageField} from '../avalia360/QuestionImageField';
 import {BLOOM_LABELS, type BloomLevel} from '../avalia360/bloom';
 import {normalizeSkillPart, skillKeyOf, type EscolaPurpose, type EscolaQuestion, type EscolaQuestionKind} from './question';
+import type {EscolaCatalogSkillOption} from './bncc';
 
 const OPTION_IDS = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
 const labelStyle = {display: 'grid', gap: 5, fontWeight: 600, fontSize: 13} as const;
@@ -10,6 +11,8 @@ interface Props {
   question: EscolaQuestion;
   onChange: (question: EscolaQuestion) => void;
   disabled?: boolean;
+  /** Habilidades do Catálogo BNCC publicado da escola (etapa/disciplina do caderno); vazio mantém o código livre. */
+  catalogSkills?: EscolaCatalogSkillOption[];
 }
 
 /**
@@ -18,7 +21,7 @@ interface Props {
  * padrão de resposta e rubrica em texto e em critérios), com habilidade
  * BNCC opcional e imagem privada pelo campo compartilhado do Avalia.
  */
-export default function EscolaQuestionEditor({question: q, onChange, disabled = false}: Props) {
+export default function EscolaQuestionEditor({question: q, onChange, disabled = false, catalogSkills = []}: Props) {
   const patch = (part: Partial<EscolaQuestion>) => onChange({...q, ...part});
   const togglePurpose = (value: EscolaPurpose, checked: boolean) =>
     patch({purpose: checked ? [...q.purpose, value] : q.purpose.filter(p => p !== value)});
@@ -126,6 +129,15 @@ export default function EscolaQuestionEditor({question: q, onChange, disabled = 
     </>}
     <fieldset style={{border: '1px solid #DCE7F4', borderRadius: 10, padding: 12, marginTop: 12}}>
       <legend style={{fontWeight: 600, fontSize: 13}}>Habilidade BNCC (opcional)</legend>
+      {catalogSkills.length > 0 && <label style={{...labelStyle, marginBottom: 10}}>Escolher do Catálogo BNCC da escola
+        <select style={inputStyle} value="" onChange={e => {
+          const picked = catalogSkills.find(s => s.code === e.target.value);
+          if (picked) setSkill({code: picked.code, title: picked.title});
+        }}>
+          <option value="">Selecione uma habilidade do catálogo…</option>
+          {catalogSkills.map(s => <option key={s.code} value={s.code}>{s.code} — {s.title}</option>)}
+        </select>
+      </label>}
       <div style={{display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(min(100%,170px),1fr))', gap: 12}}>
         <label style={labelStyle}>Código
           <input style={inputStyle} type="text" value={skill.code} placeholder="Ex.: EF05MA01"
@@ -138,7 +150,7 @@ export default function EscolaQuestionEditor({question: q, onChange, disabled = 
       </div>
       {normalizeSkillPart(skill.code) && normalizeSkillPart(skill.title)
         ? <p style={{fontSize: 12, margin: '8px 0 0'}}>Chave da habilidade: <code>{skillKeyOf(skill)}</code></p>
-        : <p style={{fontSize: 12, margin: '8px 0 0', color: '#64748b'}}>Preencha código e título juntos, ou deixe os dois em branco: questão sem habilidade continua utilizável.</p>}
+        : <p style={{fontSize: 12, margin: '8px 0 0', color: '#64748b'}}>Preencha código e título juntos, ou deixe os dois em branco: questão sem habilidade continua utilizável.{catalogSkills.length > 0 ? ' Preferir a escolha pelo catálogo mantém o código governado pela escola.' : ''}</p>}
     </fieldset>
     <fieldset style={{border: '1px solid #DCE7F4', borderRadius: 10, padding: 12, marginTop: 12}}>
       <legend style={{fontWeight: 600, fontSize: 13}}>Finalidade pedagógica da questão</legend>
