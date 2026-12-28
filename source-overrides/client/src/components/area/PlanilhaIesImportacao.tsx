@@ -15,6 +15,8 @@ const REASON_LABEL: Record<string, string> = {
   rascunho_outra_origem: 'já existe rascunho desta grade criado por outra via — nada foi tocado',
   sem_nome_aluno: 'nome do aluno não veio no arquivo nem foi encontrado nos cadastros',
   sem_componente: 'disciplina sem componente nas matrizes publicadas do curso',
+  sem_casamento_por_nome: 'disciplina sem componente com esse nome nas matrizes publicadas do curso',
+  nome_ambiguo_no_curso: 'nome da disciplina com mais de um componente nas matrizes publicadas do curso',
   ambiguo: 'mais de um componente possível nas matrizes publicadas',
   docente_ambiguo: 'docente com nome repetido no cadastro',
   campo_obrigatorio: 'campo obrigatório vazio ou inválido no arquivo',

@@ -28,6 +28,14 @@
 -- exato e por nome em massa, duplicidade no passe final), o nome
 -- do aluno da frequência resolvido da staging de alunos e o
 -- statement_timeout de 120s declarado no plano e na RPC.
+-- Cobre também a corretiva 20261227240000 (prévia leve): a prévia
+-- pela RPC em volume (alunos 3.400; históricos 87.000) devolve em
+-- outcomes só as pendências, com contadores idênticos aos do modo
+-- completo; a aplicação grava as 87.000 linhas na staging em uma
+-- operação; o statement_timeout declarado sai das duas funções; e
+-- alocações sem código da disciplina casam pelo NOME dentro do
+-- curso (nome único, desempate por período, desempate pela turma,
+-- nome ambíguo, nome sem casamento e código preenchido intacto).
 create role anon; create role authenticated;
 create schema auth; create schema vertice_private; grant usage on schema auth to authenticated;
 create function auth.uid() returns uuid language sql stable as $$ select '50000000-0000-0000-0000-000000000001'::uuid $$;
@@ -54,6 +62,13 @@ insert into vertice_private.vertice_curricular_matrices
          '20000000-0000-0000-0000-000000000001','GPUB','published',1);
 insert into vertice_private.vertice_curricular_components(matrix_id,code,name,name_norm,period,hours_total,sort_order)
  values ('60000000-0000-0000-0000-000000000001','DIR15','TEORIA DO CRIME','teoria do crime',3,80,1);
+-- Stub mínimo dos históricos importados: a tabela real é da
+-- 20261217220000 (aplicada em produção, fora da cadeia de
+-- includes deste arquivo) e o importador só lê dela enrollment,
+-- student_name, institution_id e updated_at.
+create table vertice_private.vertice_student_transcripts(
+ enrollment text, student_name text, institution_id uuid,
+ updated_at timestamptz default now());
 \i supabase/migrations_nao_aplicadas/20261221120000_professores_vinculo_alocacoes.sql
 \i supabase/migrations_nao_aplicadas/20261224150000_professor_turma.sql
 \i supabase/migrations_nao_aplicadas/20261223120000_frequencia_resumo_final.sql
@@ -512,8 +527,12 @@ begin
  assert (r->'plan'->>'rows')::int = 3010, 'volume: total de linhas';
  assert (r->'plan'->>'staging')::int = 3000, 'volume: staging';
  assert (r->'plan'->>'pendencia')::int = 10, 'volume: pendencia';
+ -- 1.510, não 1.500: as 10 duplicadas viram chave_repetida no
+ -- passe final, mas MANTÊM a evidência do casamento (o passe só
+ -- troca outcome/reason) — a expectativa original deste assert
+ -- nunca tinha sido executada e contava só as originais.
  assert (select count(*) from jsonb_array_elements(r->'plan'->'outcomes') oc
-          where oc->'evidence'->>'rule' = 'codigo_exato') = 1500,
+          where oc->'evidence'->>'rule' = 'codigo_exato') = 1510,
    'volume: regra codigo_exato';
  assert (select count(*) from jsonb_array_elements(r->'plan'->'outcomes') oc
           where oc->'evidence'->>'rule' = 'nome') = 1500,
@@ -547,4 +566,212 @@ begin
    'frequencia: matrícula desconhecida segue sem_nome_aluno';
 
  raise notice 'planilha_ies_previa_desempenho: todas as asserções passaram';
+end $$;
+
+-- =====================================================================
+-- Corretiva 20261227240000 — prévia leve e corpo vivo garantido
+-- =====================================================================
+\i supabase/migrations_nao_aplicadas/20261227240000_planilha_ies_previa_leve.sql
+\i supabase/migrations_nao_aplicadas/20261227240000_planilha_ies_previa_leve.sql
+do $$
+declare
+ i uuid := '10000000-0000-0000-0000-000000000001';
+ p jsonb; r jsonb; v_rows jsonb; v_ec jsonb;
+begin
+ -- ---------- Sem o relógio declarado que não governa a instrução ----------
+ -- A 20261227230000 declarava statement_timeout='120s' no plano e
+ -- na RPC; a bancada provou que o proconfig não rearma o relógio
+ -- da instrução em curso (quem manda é o papel da sessão). A
+ -- corretiva recria as funções sem a declaração.
+ assert not exists(select 1 from pg_proc pr, unnest(pr.proconfig) as cfg
+   where pr.oid = 'vertice_private.planilha_ies_plan(uuid, jsonb)'::regprocedure
+     and cfg like 'statement_timeout%'), 'plano ainda declara statement_timeout';
+ assert not exists(select 1 from pg_proc pr, unnest(pr.proconfig) as cfg
+   where pr.oid = 'public.vertice_planilha_ies(uuid, uuid, text, jsonb)'::regprocedure
+     and cfg like 'statement_timeout%'), 'RPC ainda declara statement_timeout';
+
+ -- ---------- Prévia leve: outcomes só com as pendências ----------
+ -- Cursos: 1 promovido + 1 pendência (curso fantasma). No modo
+ -- completo (apply), outcomes traz as 2 linhas; na prévia, só a
+ -- pendência — contadores idênticos nos dois.
+ p := jsonb_build_object('set','cursos','rows', jsonb_build_array(
+   jsonb_build_object('name','DIREITO','code','46','modality','Presencial','shift','Noturno',
+     'degree','Bacharelado','totalHoursDeclared',4200,'currentGrade','G01','referenceSemester','2026/2'),
+   jsonb_build_object('name','CURSO FANTASMA','code','','modality','EAD','shift','',
+     'degree','','totalHoursDeclared',1000,'currentGrade','','referenceSemester','2026/2')));
+ r := public.vertice_planilha_ies(i, null, 'import_preview', p);
+ assert (r->'plan'->>'promovido')::int = 1 and (r->'plan'->>'pendencia')::int = 1,
+   'prévia leve: contadores de cursos';
+ assert jsonb_array_length(r->'plan'->'outcomes') = 1,
+   'prévia leve: outcomes deveria trazer só a pendência';
+ assert (r->'plan'->'outcomes'->0->>'outcome') = 'pendencia'
+    and (r->'plan'->'outcomes'->0->>'reason') = 'curso_nao_resolvido',
+   'prévia leve: a pendência é a do curso fantasma';
+ r := public.vertice_planilha_ies(i, null, 'import_apply', p);
+ assert jsonb_array_length(r->'outcomes') = 2,
+   'apply segue no modo completo: outcomes com as 2 linhas';
+
+ -- ---------- Prévia leve em volume: duplicidade preservada ----------
+ -- As 3.010 linhas da seção da 20261227230000 pela PRÉVIA: os
+ -- contadores são os mesmos (3.000 staging, 10 pendências) e os
+ -- outcomes são exatamente as 10 duplicadas, com a evidência do
+ -- casamento preservada (rule=codigo_exato).
+ select jsonb_agg(row_obj order by grp, ord) into v_rows from (
+   select 1 as grp, n as ord, jsonb_build_object(
+     'enrollment', '9' || lpad(n::text, 7, '0'),
+     'disciplineCode', 'DIR15', 'disciplineName', 'HISTORICO VOLUME CODIGO',
+     'hours', 80, 'period', 3, 'semester', '2026/1', 'grade', 7.0,
+     'absences', 0, 'situation', 'AP') as row_obj
+     from generate_series(1, 1500) n
+   union all
+   select 2, n, jsonb_build_object(
+     'enrollment', '8' || lpad(n::text, 7, '0'),
+     'disciplineCode', 'XXX99', 'disciplineName', 'TEORIA DO CRIME',
+     'hours', 80, 'period', 3, 'semester', '2026/1', 'grade', 7.0,
+     'absences', 0, 'situation', 'AP')
+     from generate_series(1, 1500) n
+   union all
+   select 3, n, jsonb_build_object(
+     'enrollment', '9' || lpad(n::text, 7, '0'),
+     'disciplineCode', 'DIR15', 'disciplineName', 'HISTORICO VOLUME CODIGO',
+     'hours', 80, 'period', 3, 'semester', '2026/1', 'grade', 7.0,
+     'absences', 0, 'situation', 'AP')
+     from generate_series(1, 10) n) s;
+ select jsonb_object_agg(enr, 'DIREITO') into v_ec from (
+   select '9' || lpad(n::text, 7, '0') as enr from generate_series(1, 1500) n
+   union all
+   select '8' || lpad(n::text, 7, '0') from generate_series(1, 1500) n) s;
+ p := jsonb_build_object('set', 'historicos',
+   'enrollmentCourses', v_ec, 'rows', v_rows);
+ r := public.vertice_planilha_ies(i, null, 'import_preview', p);
+ assert (r->'plan'->>'staging')::int = 3000 and (r->'plan'->>'pendencia')::int = 10,
+   'prévia leve em volume: contadores';
+ assert jsonb_array_length(r->'plan'->'outcomes') = 10,
+   'prévia leve em volume: outcomes só com as duplicadas';
+ assert (select count(*) from jsonb_array_elements(r->'plan'->'outcomes') oc
+          where oc->>'reason' = 'chave_repetida'
+            and oc->'evidence'->>'rule' = 'codigo_exato') = 10,
+   'prévia leve em volume: evidência das duplicadas preservada';
+
+ -- ---------- Alunos em volume pela RPC (3.400 linhas) ----------
+ select jsonb_agg(jsonb_build_object(
+   'enrollment', '5' || lpad(n::text, 7, '0'), 'name', 'ALUNO VOLUME ' || n,
+   'courseName', 'DIREITO', 'grade', 'G01', 'currentPeriod', 1,
+   'status', 'matriculado', 'entrySemester', '2026/1', 'entryForm', '',
+   'cpf', '', 'email', '', 'phone', '') order by n) into v_rows
+   from generate_series(1, 3400) n;
+ p := jsonb_build_object('set', 'alunos', 'rows', v_rows);
+ r := public.vertice_planilha_ies(i, null, 'import_preview', p);
+ assert (r->'plan'->>'staging')::int = 3400, 'alunos em volume: staging';
+ assert jsonb_array_length(r->'plan'->'outcomes') = 0,
+   'alunos em volume: prévia sem pendências devolve outcomes vazio';
+
+ -- ---------- Históricos em volume pela RPC (87.000 linhas) ----------
+ -- O caminho COMPLETO da prévia (a RPC, não só o plano) na escala
+ -- do arquivo real da UNITOP: 87.000 matrículas distintas, código
+ -- DIR15 (casamento exato), curso por enrollmentCourses.
+ select jsonb_agg(jsonb_build_object(
+   'enrollment', '7' || lpad(n::text, 7, '0'),
+   'disciplineCode', 'DIR15', 'disciplineName', 'HISTORICO VOLUME',
+   'hours', 80, 'period', 3, 'semester', '2026/1', 'grade', 7.0,
+   'absences', 0, 'situation', 'AP') order by n) into v_rows
+   from generate_series(1, 87000) n;
+ select jsonb_object_agg('7' || lpad(n::text, 7, '0'), 'DIREITO') into v_ec
+   from generate_series(1, 87000) n;
+ p := jsonb_build_object('set', 'historicos',
+   'enrollmentCourses', v_ec, 'rows', v_rows);
+ r := public.vertice_planilha_ies(i, null, 'import_preview', p);
+ assert (r->'plan'->>'rows')::int = 87000, 'históricos 87k: total';
+ assert (r->'plan'->>'staging')::int = 87000, 'históricos 87k: staging';
+ assert jsonb_array_length(r->'plan'->'outcomes') = 0,
+   'históricos 87k: prévia leve sem outcomes de staging';
+ -- E a aplicação no modo completo grava as 87.000 na staging em
+ -- uma operação (insert ... select da corretiva), substituindo a
+ -- leitura anterior do conjunto.
+ r := public.vertice_planilha_ies(i, null, 'import_apply', p);
+ assert (r->>'staging')::int = 87000, 'históricos 87k: apply staging';
+ assert jsonb_array_length(r->'outcomes') = 87000,
+   'históricos 87k: apply no modo completo traz todos os outcomes';
+ assert (select count(*) from vertice_private.vertice_planilha_ies_rows
+          where set_key = 'historicos') = 87000,
+   'históricos 87k: staging gravada em conjunto, leitura substituída';
+
+ raise notice 'planilha_ies_previa_leve: todas as asserções passaram';
+end $$;
+
+-- ---------- Alocações sem código: casamento por nome ----------
+-- (Decisão do Virgilio, 2026-12-27: código em branco casa pelo
+-- nome da disciplina dentro do curso — candidato único, com
+-- desempate por período/turma da própria linha. DIR10 tem nome
+-- único no curso; TEORIA DO CRIME passa a existir em dois
+-- períodos da matriz publicada: DIR15 no 3º e DIR55 no 5º.)
+insert into vertice_private.vertice_curricular_components(matrix_id,code,name,name_norm,period,hours_total,sort_order)
+ values ('60000000-0000-0000-0000-000000000001','DIR10','DIREITO ROMANO','direito romano',1,60,2),
+        ('60000000-0000-0000-0000-000000000001','DIR55','TEORIA DO CRIME','teoria do crime',5,80,3);
+do $$
+declare
+ i uuid := '10000000-0000-0000-0000-000000000001';
+ p jsonb; r jsonb;
+ v_dir10 uuid; v_dir15 uuid; v_dir55 uuid;
+begin
+ select id into v_dir10 from vertice_private.vertice_curricular_components where code = 'DIR10';
+ select id into v_dir15 from vertice_private.vertice_curricular_components where code = 'DIR15';
+ select id into v_dir55 from vertice_private.vertice_curricular_components where code = 'DIR55';
+ p := jsonb_build_object('set','alocacoes',
+   'teachers', jsonb_build_array(jsonb_build_object(
+     'name','DOCENTE TESTE','email','','coordination','','codes', jsonb_build_array('42926'))),
+   'rows', jsonb_build_array(
+     jsonb_build_object('courseName','DIREITO','semester','2026/2','period',1,
+       'classCode','DIR-1A','disciplineCode','','disciplineName','DIREITO ROMANO',
+       'teacherName','DOCENTE TESTE','teacherCode',''),
+     jsonb_build_object('courseName','DIREITO','semester','2026/2','period',3,
+       'classCode','DIR-3A','disciplineCode','','disciplineName','TEORIA DO CRIME',
+       'teacherName','DOCENTE TESTE','teacherCode',''),
+     jsonb_build_object('courseName','DIREITO','semester','2026/2','period',null,
+       'classCode','DIR-5A2026/02','disciplineCode','','disciplineName','TEORIA DO CRIME',
+       'teacherName','DOCENTE TESTE','teacherCode',''),
+     jsonb_build_object('courseName','DIREITO','semester','2026/2','period',4,
+       'classCode','DIR-4A','disciplineCode','','disciplineName','TEORIA DO CRIME',
+       'teacherName','DOCENTE TESTE','teacherCode',''),
+     jsonb_build_object('courseName','DIREITO','semester','2026/2','period',2,
+       'classCode','DIR-2A','disciplineCode','','disciplineName','DISCIPLINA INEXISTENTE',
+       'teacherName','DOCENTE TESTE','teacherCode',''),
+     jsonb_build_object('courseName','DIREITO','semester','2026/2','period',3,
+       'classCode','DIR-3B','disciplineCode','DIR15','disciplineName','TEORIA DO CRIME',
+       'teacherName','DOCENTE TESTE','teacherCode','')));
+ -- Modo completo (chamada direta ao plano): todos os desfechos.
+ r := vertice_private.planilha_ies_plan(i, p);
+ assert (r->>'promovido')::int = 4 and (r->>'pendencia')::int = 2, r::text;
+ assert (r->'outcomes'->0->>'outcome') = 'promovido'
+    and (r->'outcomes'->0->'evidence'->>'rule') = 'nome'
+    and (r->'outcomes'->0->'evidence'->>'componentId') = v_dir10::text,
+   'alocação 1: nome único promove por nome';
+ assert (r->'outcomes'->1->>'outcome') = 'promovido'
+    and (r->'outcomes'->1->'evidence'->>'rule') = 'nome_periodo'
+    and (r->'outcomes'->1->'evidence'->>'componentId') = v_dir15::text,
+   'alocação 2: desempate pelo período da linha';
+ assert (r->'outcomes'->2->>'outcome') = 'promovido'
+    and (r->'outcomes'->2->'evidence'->>'rule') = 'nome_turma'
+    and (r->'outcomes'->2->'evidence'->>'componentId') = v_dir55::text,
+   'alocação 3: desempate pela turma';
+ assert (r->'outcomes'->3->>'outcome') = 'pendencia'
+    and (r->'outcomes'->3->>'reason') = 'nome_ambiguo_no_curso',
+   'alocação 4: nome ambíguo no curso';
+ assert (r->'outcomes'->4->>'outcome') = 'pendencia'
+    and (r->'outcomes'->4->>'reason') = 'sem_casamento_por_nome',
+   'alocação 5: nome sem casamento';
+ assert (r->'outcomes'->5->>'outcome') = 'promovido'
+    and (r->'outcomes'->5->'evidence'->>'componentId') is null
+    and (r->'outcomes'->5->'evidence'->>'rule') is null,
+   'alocação 6: código preenchido, caminho atual intacto';
+ -- Prévia pela RPC: contadores iguais e outcomes só com as
+ -- duas pendências, na ordem das linhas.
+ r := public.vertice_planilha_ies(i, null, 'import_preview', p);
+ assert (r->'plan'->>'promovido')::int = 4 and (r->'plan'->>'pendencia')::int = 2,
+   'alocações por nome: contadores da prévia';
+ assert jsonb_array_length(r->'plan'->'outcomes') = 2
+    and (r->'plan'->'outcomes'->0->>'reason') = 'nome_ambiguo_no_curso'
+    and (r->'plan'->'outcomes'->1->>'reason') = 'sem_casamento_por_nome',
+   'alocações por nome: pendências da prévia';
+ raise notice 'planilha_ies_alocacoes_nome: todas as asserções passaram';
 end $$;
