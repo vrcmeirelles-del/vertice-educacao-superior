@@ -17,6 +17,17 @@
 -- casamento por nome — a regressão "function min(uuid) does not
 -- exist" (min() sobre id uuid em planilha_ies_resolve_course e no
 -- casamento por nome do plano) nascia exatamente nessas chamadas.
+-- Cobre também a corretiva 20261227220000: prévia E aplicação dos
+-- 7 conjuntos como COORDENADOR com vínculo no curso — a checagem de
+-- escopo da RPC é o caminho exato do erro
+-- column reference "o" is ambiguous (a variável `o jsonb` da RPC
+-- era homônima da coluna `o` dos jsonb_array_elements sobre os
+-- outcomes) — e o bloqueio 42501 para o curso fora do vínculo.
+-- Cobre também a corretiva 20261227230000 (desempenho do plano):
+-- históricos em volume (3.010 linhas geradas: casamento por código
+-- exato e por nome em massa, duplicidade no passe final), o nome
+-- do aluno da frequência resolvido da staging de alunos e o
+-- statement_timeout de 120s declarado no plano e na RPC.
 create role anon; create role authenticated;
 create schema auth; create schema vertice_private; grant usage on schema auth to authenticated;
 create function auth.uid() returns uuid language sql stable as $$ select '50000000-0000-0000-0000-000000000001'::uuid $$;
@@ -52,6 +63,10 @@ insert into vertice_private.vertice_curricular_components(matrix_id,code,name,na
 \i supabase/migrations_nao_aplicadas/20261227200000_planilha_ies_correcoes.sql
 \i supabase/migrations_nao_aplicadas/20261227210000_planilha_ies_previa_min_uuid.sql
 \i supabase/migrations_nao_aplicadas/20261227210000_planilha_ies_previa_min_uuid.sql
+\i supabase/migrations_nao_aplicadas/20261227220000_planilha_ies_ambiguidade_o.sql
+\i supabase/migrations_nao_aplicadas/20261227220000_planilha_ies_ambiguidade_o.sql
+\i supabase/migrations_nao_aplicadas/20261227230000_planilha_ies_previa_desempenho.sql
+\i supabase/migrations_nao_aplicadas/20261227230000_planilha_ies_previa_desempenho.sql
 select set_config('t.role','gestor',false);
 do $$
 declare
@@ -310,4 +325,226 @@ begin
  assert (r->'plan'->'outcomes'->0->'evidence'->>'componentId') is not null, r::text;
 
  raise notice 'planilha_ies_correcoes: todas as asserções passaram';
+end $$;
+
+-- =====================================================================
+-- Corretiva 20261227220000
+-- =====================================================================
+insert into public.vertice_learning_staff_scope(institution_id, course_id, user_id, active)
+ values ('10000000-0000-0000-0000-000000000001',
+         '20000000-0000-0000-0000-000000000001',
+         '50000000-0000-0000-0000-000000000001', true);
+select set_config('t.role','coordenador',false);
+do $$
+declare
+ i uuid := '10000000-0000-0000-0000-000000000001';
+ c1 uuid := '20000000-0000-0000-0000-000000000001';
+ p jsonb; r jsonb; v_blocked boolean;
+begin
+ -- ---------- Cursos: prévia como coordenador (regressão do "o") ----------
+ -- Antes da corretiva, ESTA chamada devolvia
+ -- column reference "o" is ambiguous: o plano completa e a
+ -- checagem de escopo referencia a coluna `o` do SRF, homônima da
+ -- variável `o jsonb` declarada na RPC.
+ p := jsonb_build_object('set','cursos','rows', jsonb_build_array(
+   jsonb_build_object('name','DIREITO','code','46','modality','Presencial','shift','Noturno',
+     'degree','Bacharelado','totalHoursDeclared',4200,'currentGrade','G01','referenceSemester','2026/2')));
+ r := public.vertice_planilha_ies(i, null, 'import_preview', p);
+ assert (r->'plan'->>'promovido')::int = 1, r::text;
+ assert (r->'plan'->'outcomes'->0->>'courseId') = c1::text, r::text;
+ r := public.vertice_planilha_ies(i, null, 'import_apply', p);
+ assert (r->>'promovido')::int = 1, r::text;
+
+ -- ---------- Coordenador fora do vínculo: bloqueio 42501 ----------
+ -- MEDICINA resolve para o curso ...0002, fora do vínculo do
+ -- coordenador: a mesma checagem de escopo deve RECUSAR (42501),
+ -- não explodir nem deixar passar.
+ p := jsonb_build_object('set','cursos','rows', jsonb_build_array(
+   jsonb_build_object('name','MEDICINA','code','','modality','Presencial','shift','',
+     'degree','Bacharelado','totalHoursDeclared',7200,'currentGrade','','referenceSemester','2026/2')));
+ v_blocked := false;
+ begin
+  perform public.vertice_planilha_ies(i, null, 'import_preview', p);
+ exception when insufficient_privilege then v_blocked := true;
+ end;
+ assert v_blocked, 'coordenador fora do vínculo não foi bloqueado pela checagem de escopo';
+
+ -- ---------- Professores: prévia + aplicação como coordenador ----------
+ -- (courseId nulo nos desfechos: a checagem passa sem vínculo.)
+ p := jsonb_build_object('set','professores','sourceFilename','modelo.xlsx',
+   'sourceSha256', repeat('b',64),
+   'rows', jsonb_build_array(jsonb_build_object(
+     'code','42926','name','DOCENTE TESTE','degree','Mestre','regime','Horista',
+     'coordination','GRADUAÇÃO','email','docente@exemplo.test','phone','')));
+ r := public.vertice_planilha_ies(i, null, 'import_preview', p);
+ assert (r->'plan'->>'promovido')::int = 1, r::text;
+ r := public.vertice_planilha_ies(i, null, 'import_apply', p);
+ assert (r->>'promovido')::int = 1, r::text;
+ assert (select count(*) from vertice_private.vertice_teachers) = 2,
+   'docentes após aplicação como coordenador'; -- DOCENTE TESTE + DOCENTE DUPLO (seções anteriores)
+
+ -- ---------- Alunos: prévia + aplicação como coordenador ----------
+ p := jsonb_build_object('set','alunos','rows', jsonb_build_array(jsonb_build_object(
+   'enrollment','00102439','name','ALUNO TESTE','courseName','DIREITO','grade','G01',
+   'currentPeriod',3,'status','matriculado','entrySemester','2025/1','entryForm','',
+   'cpf','','email','','phone','')));
+ r := public.vertice_planilha_ies(i, null, 'import_preview', p);
+ assert (r->'plan'->>'staging')::int = 1, r::text;
+ r := public.vertice_planilha_ies(i, null, 'import_apply', p);
+ assert (r->>'staging')::int = 1, r::text;
+
+ -- ---------- Históricos: prévia + aplicação como coordenador ----------
+ p := jsonb_build_object('set','historicos',
+   'enrollmentCourses', jsonb_build_object('00102439','DIREITO'),
+   'rows', jsonb_build_array(jsonb_build_object(
+     'enrollment','00102439','disciplineCode','DIR15','disciplineName','TEORIA DO CRIME',
+     'hours',80,'period',3,'semester','2026/1','grade',7.5,'absences',4,'situation','AP')));
+ r := public.vertice_planilha_ies(i, null, 'import_preview', p);
+ assert (r->'plan'->>'staging')::int = 1, r::text;
+ assert (r->'plan'->'outcomes'->0->'evidence'->>'rule') = 'codigo_exato', r::text;
+ r := public.vertice_planilha_ies(i, null, 'import_apply', p);
+ assert (r->>'staging')::int = 1, r::text;
+
+ -- ---------- Matrizes: prévia + aplicação como coordenador ----------
+ -- (Exercita, no apply, os laços de grupo/linha e o merge de
+ -- desfechos — todos com o alias corrigido.)
+ p := jsonb_build_object('set','matrizes',
+   'courseDeclarations', jsonb_build_array(jsonb_build_object(
+     'courseName','DIREITO','grade','G01','totalHoursDeclared',4200,
+     'modality','Presencial','shift','Noturno','referenceSemester','2026/2')),
+   'rows', jsonb_build_array(
+     jsonb_build_object('courseName','DIREITO','grade','G01','code','DIR15',
+       'name','TEORIA DO CRIME','period',3,'hours',80,'kind','obrigatoria')));
+ r := public.vertice_planilha_ies(i, null, 'import_preview', p);
+ assert (r->'plan'->>'promovido')::int = 1, r::text;
+ r := public.vertice_planilha_ies(i, null, 'import_apply', p);
+ assert (r->>'promovido')::int = 1, r::text;
+ assert (select count(*) from vertice_private.vertice_curricular_components
+          where matrix_id = (select id from vertice_private.vertice_curricular_matrices
+                              where course_id = c1 and label = 'G01' and status = 'draft')) = 1,
+   'componentes do rascunho G01 após reaplicação';
+
+ -- ---------- Alocações: prévia como coordenador ----------
+ -- (O apply de alocações chama public.vertice_teachers, cuja
+ -- política de papéis é do módulo Professor × Turma; aqui só a
+ -- prévia — que é onde a checagem de escopo e o plano rodam.)
+ p := jsonb_build_object('set','alocacoes',
+   'teachers', jsonb_build_array(jsonb_build_object(
+     'name','DOCENTE TESTE','email','','coordination','','codes', jsonb_build_array('42926'))),
+   'rows', jsonb_build_array(jsonb_build_object(
+     'courseName','DIREITO','semester','2026/2','period',3,'classCode','DIR-3A',
+     'disciplineCode','DIR15','disciplineName','TEORIA DO CRIME',
+     'teacherName','DOCENTE TESTE','teacherCode','')));
+ r := public.vertice_planilha_ies(i, null, 'import_preview', p);
+ assert (r->'plan'->>'promovido')::int = 1, r::text;
+
+ -- ---------- Frequência: prévia + aplicação como coordenador ----------
+ p := jsonb_build_object('set','frequencia',
+   'studentNames', jsonb_build_object('00102439','ALUNO TESTE'),
+   'rows', jsonb_build_array(
+     jsonb_build_object('enrollment','00102439','courseName','DIREITO','disciplineCode','DIR15',
+       'disciplineName','TEORIA DO CRIME','classCode','DIR-3A','teacherName','DOCENTE TESTE',
+       'semester','2026/2','absences',4,'lessonsTotal',40,'av1',7,'av2',8,'ef',null,'mf',7.5,'situation','AP'),
+     jsonb_build_object('enrollment','00999999','courseName','DIREITO','disciplineCode','DIR15',
+       'disciplineName','TEORIA DO CRIME','classCode','DIR-3A','teacherName','DOCENTE TESTE',
+       'semester','2026/2','absences',0,'lessonsTotal',40,'av1',null,'av2',null,'ef',null,'mf',null,'situation','AP')));
+ r := public.vertice_planilha_ies(i, null, 'import_preview', p);
+ assert (r->'plan'->>'promovido')::int = 1 and (r->'plan'->>'pendencia')::int = 1, r::text;
+ r := public.vertice_planilha_ies(i, null, 'import_apply', p);
+ assert (r->>'promovido')::int = 1 and (r->>'pendencia')::int = 1, r::text;
+ assert (select count(*) from vertice_private.vertice_student_attendance_entries) = 1,
+   'linha de frequência após aplicação como coordenador';
+
+ raise notice 'planilha_ies_ambiguidade_o: todas as asserções passaram';
+end $$;
+select set_config('t.role','gestor',false);
+
+-- =====================================================================
+-- Corretiva 20261227230000 — desempenho do plano
+-- =====================================================================
+do $$
+declare
+ i uuid := '10000000-0000-0000-0000-000000000001';
+ p jsonb; r jsonb; v_rows jsonb; v_ec jsonb;
+begin
+ -- ---------- statement_timeout declarado nas duas funções ----------
+ assert exists(select 1 from pg_proc pr, unnest(pr.proconfig) as cfg
+   where pr.oid = 'vertice_private.planilha_ies_plan(uuid, jsonb)'::regprocedure
+     and cfg = 'statement_timeout=120s'), 'plano sem statement_timeout=120s';
+ assert exists(select 1 from pg_proc pr, unnest(pr.proconfig) as cfg
+   where pr.oid = 'public.vertice_planilha_ies(uuid, uuid, text, jsonb)'::regprocedure
+     and cfg = 'statement_timeout=120s'), 'RPC sem statement_timeout=120s';
+
+ -- ---------- Históricos em volume: casamento em conjunto ----------
+ -- 3.010 linhas geradas: 1.500 por código exato (DIR15), 1.500 por
+ -- nome (código inexistente, nome TEORIA DO CRIME) e 10 repetidas
+ -- das primeiras — o plano novo resolve o curso uma vez por nome
+ -- distinto e agrega os candidatos uma vez por (curso, chave); a
+ -- duplicidade sai do passe final (row_number sobre a chave).
+ select jsonb_agg(row_obj order by grp, ord) into v_rows from (
+   select 1 as grp, n as ord, jsonb_build_object(
+     'enrollment', '9' || lpad(n::text, 7, '0'),
+     'disciplineCode', 'DIR15', 'disciplineName', 'HISTORICO VOLUME CODIGO',
+     'hours', 80, 'period', 3, 'semester', '2026/1', 'grade', 7.0,
+     'absences', 0, 'situation', 'AP') as row_obj
+     from generate_series(1, 1500) n
+   union all
+   select 2, n, jsonb_build_object(
+     'enrollment', '8' || lpad(n::text, 7, '0'),
+     'disciplineCode', 'XXX99', 'disciplineName', 'TEORIA DO CRIME',
+     'hours', 80, 'period', 3, 'semester', '2026/1', 'grade', 7.0,
+     'absences', 0, 'situation', 'AP')
+     from generate_series(1, 1500) n
+   union all
+   select 3, n, jsonb_build_object(
+     'enrollment', '9' || lpad(n::text, 7, '0'),
+     'disciplineCode', 'DIR15', 'disciplineName', 'HISTORICO VOLUME CODIGO',
+     'hours', 80, 'period', 3, 'semester', '2026/1', 'grade', 7.0,
+     'absences', 0, 'situation', 'AP')
+     from generate_series(1, 10) n) s;
+ select jsonb_object_agg(enr, 'DIREITO') into v_ec from (
+   select '9' || lpad(n::text, 7, '0') as enr from generate_series(1, 1500) n
+   union all
+   select '8' || lpad(n::text, 7, '0') from generate_series(1, 1500) n) s;
+ p := jsonb_build_object('set', 'historicos',
+   'enrollmentCourses', v_ec, 'rows', v_rows);
+ r := public.vertice_planilha_ies(i, null, 'import_preview', p);
+ assert (r->'plan'->>'rows')::int = 3010, 'volume: total de linhas';
+ assert (r->'plan'->>'staging')::int = 3000, 'volume: staging';
+ assert (r->'plan'->>'pendencia')::int = 10, 'volume: pendencia';
+ assert (select count(*) from jsonb_array_elements(r->'plan'->'outcomes') oc
+          where oc->'evidence'->>'rule' = 'codigo_exato') = 1500,
+   'volume: regra codigo_exato';
+ assert (select count(*) from jsonb_array_elements(r->'plan'->'outcomes') oc
+          where oc->'evidence'->>'rule' = 'nome') = 1500,
+   'volume: regra nome';
+ assert (select count(*) from jsonb_array_elements(r->'plan'->'outcomes') oc
+          where oc->>'reason' = 'chave_repetida') = 10,
+   'volume: duplicadas viram chave_repetida';
+
+ -- ---------- Frequência: nome resolvido da staging de alunos ----------
+ -- Sem studentNames no payload: 00102439 foi gravado na staging de
+ -- alunos pela seção da corretiva anterior (ALUNO TESTE) e o plano
+ -- novo lê o mapa por matrícula; 00777777 não existe em nenhuma
+ -- fonte e segue sem_nome_aluno.
+ p := jsonb_build_object('set', 'frequencia', 'rows', jsonb_build_array(
+   jsonb_build_object('enrollment', '00102439', 'courseName', 'DIREITO',
+     'disciplineCode', 'DIR15', 'disciplineName', 'TEORIA DO CRIME',
+     'classCode', 'DIR-3A', 'teacherName', 'DOCENTE TESTE',
+     'semester', '2026/2', 'absences', 2, 'lessonsTotal', 40,
+     'av1', null, 'av2', null, 'ef', null, 'mf', null, 'situation', 'AP'),
+   jsonb_build_object('enrollment', '00777777', 'courseName', 'DIREITO',
+     'disciplineCode', 'DIR15', 'disciplineName', 'TEORIA DO CRIME',
+     'classCode', 'DIR-3A', 'teacherName', 'DOCENTE TESTE',
+     'semester', '2026/2', 'absences', 0, 'lessonsTotal', 40,
+     'av1', null, 'av2', null, 'ef', null, 'mf', null, 'situation', 'AP')));
+ r := public.vertice_planilha_ies(i, null, 'import_preview', p);
+ assert (r->'plan'->>'promovido')::int = 1
+    and (r->'plan'->>'pendencia')::int = 1, 'frequencia: contadores';
+ assert (r->'plan'->'outcomes'->0->'evidence'->>'studentName') = 'ALUNO TESTE',
+   'frequencia: nome veio da staging de alunos';
+ assert (r->'plan'->'outcomes'->1->>'reason') = 'sem_nome_aluno',
+   'frequencia: matrícula desconhecida segue sem_nome_aluno';
+
+ raise notice 'planilha_ies_previa_desempenho: todas as asserções passaram';
 end $$;
