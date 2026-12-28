@@ -223,7 +223,7 @@ export const MODULE_HELP = [
   {
     "key": "escola-avalia",
     "term": "Avalia 360°",
-    "text": "Para Vértice Escolas. Estúdio de avaliações da educação básica: cadernos e banco de questões por etapa (segmento), disciplina e habilidade BNCC, com período estruturado (ano letivo e bimestre/trimestre) e validação pela coordenação pedagógica. Na fundação (etapa 0) estão no ar apenas a base de dados própria do tier escolas e o acesso restrito à direção e à coordenação pedagógica com segundo fator; o estúdio de edição, a aplicação e as análises chegam nas etapas seguintes. Questões e gabaritos são sigilosos e dados de menores seguem o piso da LGPD: nada individual é exposto fora dos papéis autorizados."
+    "text": "Para Vértice Escolas. Estúdio de avaliações da educação básica: cadernos e banco de questões por etapa (segmento), disciplina e habilidade BNCC, com período estruturado (ano letivo e bimestre/trimestre) e validação pela coordenação pedagógica. A fundação (etapa 0) criou a base de dados própria do tier escolas e o acesso restrito à direção e à coordenação pedagógica com segundo fator; o estúdio (etapa 1) traz a lista de avaliações com duplicar e excluir, o editor de questões objetivas e discursivas com mapa de erros e rubrica, imagem privada, importação por planilha-modelo, banco de questões com curadoria e checklist técnico. A aplicação das avaliações e as análises chegam nas etapas seguintes. Questões e gabaritos são sigilosos e dados de menores seguem o piso da LGPD: nada individual é exposto fora dos papéis autorizados."
   },
   {
     "key": "escola-egressos",
