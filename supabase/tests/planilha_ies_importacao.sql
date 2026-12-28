@@ -105,6 +105,22 @@
 -- forma sintética (semestre sempre preenchido) que escondeu o
 -- defeito até a produção: 87.222 pendências campo_obrigatorio
 -- e 0 em staging na prévia fatiada de 2026-12-28.
+-- Cobre também a corretiva 20261228190000 (aplicação de
+-- alocações: destino com custo quadrático no payload de
+-- docentes): a seção final monta a ESCALA REAL do destino —
+-- payload com 775 docentes (713 nomes distintos, 62 duplicados,
+-- como o arquivo da UNITOP) e 634 alocações em 3 grupos — e
+-- mede o tempo de cada chamada: o plano de casamento do
+-- destino (teacher_match_plan) revarria o payload inteiro para
+-- cada docente (775 x 775) e para cada alocação; a fatia 0 do
+-- apply morria no relógio de produção sem gravar nada (a
+-- chamada única das 634 media 254,7 s na bancada). Foi a
+-- escala sintética (1 docente) das seções anteriores que
+-- escondeu o defeito: com o corpo antigo, o plano de um grupo
+-- neste cenário leva ~5 s; com o corrigido, ~0,1 s — os
+-- asserts de tempo por fatia (< 2 s) e da chamada única
+-- (< 6 s) reprovam o corpo antigo e aprovam o novo, e os
+-- contadores/destino têm de ser idênticos nos dois caminhos.
 create role anon; create role authenticated;
 create schema auth; create schema vertice_private; grant usage on schema auth to authenticated;
 create function auth.uid() returns uuid language sql stable as $$ select '50000000-0000-0000-0000-000000000001'::uuid $$;
@@ -1530,4 +1546,154 @@ begin
           where id = (r->>'batchId')::uuid),
    'forma real: lote fatiado de alocações não fechou complete=true';
  raise notice 'planilha_ies_forma_real_demais_conjuntos: todas as asserções passaram';
+end $$;
+
+-- =====================================================================
+-- Corretiva 20261228190000: corpos vivos finais (a migração é
+-- reaplicada aqui, no padrão da 20261228180000 — a seção seguinte
+-- roda contra ela).
+-- =====================================================================
+\i supabase/migrations_nao_aplicadas/20261228190000_planilha_ies_alocacoes_apply_desempenho.sql
+\i supabase/migrations_nao_aplicadas/20261228190000_planilha_ies_alocacoes_apply_desempenho.sql
+
+select set_config('t.role','gestor',false);
+
+do $$
+declare
+ i2 uuid := '10000000-0000-0000-0000-000000000003';
+ s8 uuid := '70000000-0000-0000-0000-000000000008';
+ p jsonb; r jsonb; v_plan jsonb;
+ v_teachers jsonb; v_rows jsonb; v_slice jsonb;
+ v_t0 timestamptz; v_ms numeric;
+ v_dest int; v_auto int; v_pend int; v_teach int; v_issues int;
+ c int; n int;
+begin
+ -- ---------- Escala real do destino (instituição hermética) ----------
+ -- 3 cursos com matriz publicada de 30 componentes; payload de
+ -- docentes com 775 entradas (713 nomes distintos + 62 nomes
+ -- repetidos com outro código — a forma do arquivo real);
+ -- 634 alocações em 3 grupos (curso x semestre), 2 delas com
+ -- docente de nome duplicado no payload.
+ insert into public.vertice_institutions values (i2);
+ insert into public.vertice_courses(id, institution_id, name, code)
+ select ('20000000-0000-0000-0000-' || lpad((300 + g)::text, 12, '0'))::uuid, i2,
+        'CURSO ESCALA ' || g, 'ESC' || g
+   from generate_series(1, 3) g;
+ insert into vertice_private.vertice_curricular_matrices(
+   id, institution_id, course_id, label, status, version)
+ select ('60000000-0000-0000-0000-' || lpad((300 + g)::text, 12, '0'))::uuid, i2,
+        ('20000000-0000-0000-0000-' || lpad((300 + g)::text, 12, '0'))::uuid,
+        'G01', 'published', 1
+   from generate_series(1, 3) g;
+ insert into vertice_private.vertice_curricular_components(
+   matrix_id, code, name, name_norm, period, kind, hours_total, sort_order)
+ select ('60000000-0000-0000-0000-' || lpad((300 + g)::text, 12, '0'))::uuid,
+        'ESC' || k, 'DISCIPLINA ' || lpad(k::text, 2, '0'),
+        vertice_private.vertice_norm_name('DISCIPLINA ' || lpad(k::text, 2, '0')),
+        ((k - 1) % 6) + 1, 'obrigatoria', 60, k
+   from generate_series(1, 3) g, generate_series(1, 30) k;
+
+ v_teachers :=
+   (select jsonb_agg(jsonb_build_object('name', 'DOCENTE ' || lpad(x::text, 4, '0'),
+      'email', '', 'coordination', '', 'codes', jsonb_build_array('T' || lpad(x::text, 4, '0')))
+      order by x) from generate_series(1, 713) x)
+   || (select jsonb_agg(jsonb_build_object('name', 'DOCENTE ' || lpad(x::text, 4, '0'),
+      'email', '', 'coordination', '', 'codes', jsonb_build_array('T9' || lpad(x::text, 3, '0')))
+      order by x) from generate_series(1, 62) x);
+ assert jsonb_array_length(v_teachers) = 775, 'escala: payload de docentes';
+
+ v_rows := '[]'::jsonb;
+ for c in 1..3 loop
+  v_rows := v_rows || coalesce((
+   select jsonb_agg(jsonb_build_object(
+     'courseName', 'CURSO ESCALA ' || c, 'semester', '2026/2',
+     'period', (((x - 1) % 30) % 6) + 1,
+     'classCode', 'ESC' || c || '-' || lpad(x::text, 4, '0'),
+     'disciplineCode', '',
+     'disciplineName', 'DISCIPLINA ' || lpad((((x - 1) % 30) + 1)::text, 2, '0'),
+     'teacherName', case when c = 1 and x <= 2 then 'DOCENTE 0001'
+                         else 'DOCENTE ' || lpad((101 + ((x - 1) % 500))::text, 4, '0') end,
+     'teacherCode', '') order by x)
+     from generate_series(1, case c when 1 then 212 when 2 then 211 else 211 end) x), '[]'::jsonb);
+ end loop;
+ assert jsonb_array_length(v_rows) = 634, 'escala: linhas de alocações';
+
+ -- ---------- O plano do destino, em escala, com o relógio ----------
+ -- Um grupo (212 alocações) com o payload inteiro de docentes:
+ -- issues de duplicidade (62 nomes x 2 entradas = 124), resumo
+ -- do casamento e o tempo da chamada. Com o corpo antigo este
+ -- plano leva ~5 s neste cenário (e 13,8 s com os nomes reais);
+ -- com o corrigido, ~0,1 s.
+ select jsonb_agg(jsonb_build_object(
+   'courseName', x->>'courseName', 'period', x->>'period',
+   'classCode', x->>'classCode', 'disciplineName', x->>'disciplineName',
+   'teacherName', x->>'teacherName',
+   'allocationCode', 'PIES-ESC1-' || (x->>'classCode'), 'source', 'planilha_ies')
+   order by x->>'classCode') into v_slice
+   from jsonb_array_elements(v_rows) x where x->>'courseName' = 'CURSO ESCALA 1';
+ v_t0 := clock_timestamp();
+ v_plan := vertice_private.teacher_match_plan(i2, jsonb_build_object(
+   'semester', '2026/2',
+   'courseMap', jsonb_build_object('CURSO ESCALA 1',
+     '20000000-0000-0000-0000-000000000301'),
+   'teachers', v_teachers, 'allocations', v_slice));
+ v_ms := extract(epoch from clock_timestamp() - v_t0) * 1000;
+ assert v_ms < 2000, 'escala: plano do destino lento (' || round(v_ms) || ' ms)';
+ assert (v_plan->'summary'->>'automatic')::int = 210
+    and (v_plan->'summary'->>'pendency')::int = 2,
+   'escala: resumo do plano do destino (' || (v_plan->'summary')::text || ')';
+ select count(*) into v_issues from jsonb_array_elements(v_plan->'issues') e
+  where e->>'kind' = 'docente_duplicado_no_payload';
+ assert v_issues = 124, 'escala: issues de docente duplicado (' || v_issues || ')';
+
+ -- ---------- Chamada única: contadores, destino e tempo ----------
+ p := jsonb_build_object('set', 'alocacoes', 'teachers', v_teachers, 'rows', v_rows);
+ v_t0 := clock_timestamp();
+ r := public.vertice_planilha_ies(i2, null, 'import_apply', p);
+ v_ms := extract(epoch from clock_timestamp() - v_t0) * 1000;
+ assert v_ms < 6000, 'escala: chamada única lenta (' || round(v_ms) || ' ms)';
+ assert (r->>'promovido')::int = 634 and (r->>'pendencia')::int = 0,
+   'escala: contadores da chamada única';
+ select count(*), count(*) filter (where match_status = 'automatico'),
+        count(*) filter (where match_status = 'pendencia')
+   into v_dest, v_auto, v_pend
+   from vertice_private.vertice_teacher_allocations
+  where institution_id = i2 and source = 'planilha_ies';
+ assert v_dest = 634 and v_auto = 632 and v_pend = 2,
+   'escala: destino após a chamada única (' || v_dest || '/' || v_auto || '/' || v_pend || ')';
+ select count(*) into v_teach from vertice_private.vertice_teachers
+  where institution_id = i2;
+ assert v_teach = 713, 'escala: docentes no destino (' || v_teach || ')';
+
+ -- ---------- Fatiado (3 fatias = os 3 grupos): idêntico, rápido ----------
+ for c in 1..3 loop
+  select jsonb_agg(x order by x->>'classCode') into v_slice
+    from jsonb_array_elements(v_rows) x
+   where x->>'courseName' = 'CURSO ESCALA ' || c;
+  p := jsonb_build_object('set', 'alocacoes', 'teachers', v_teachers,
+    'rows', v_slice,
+    'chunk', jsonb_build_object('session', s8, 'index', c - 1, 'total', 3));
+  v_t0 := clock_timestamp();
+  r := public.vertice_planilha_ies(i2, null, 'import_apply', p);
+  v_ms := extract(epoch from clock_timestamp() - v_t0) * 1000;
+  assert v_ms < 2000, 'escala: fatia ' || (c - 1) || ' lenta (' || round(v_ms) || ' ms)';
+ end loop;
+ assert (r->>'promovido')::int = 634 and (r->>'pendencia')::int = 0
+    and (r->'chunk'->>'complete')::boolean,
+   'escala: totais acumulados do fatiado';
+ select count(*) into v_dest from vertice_private.vertice_teacher_allocations
+  where institution_id = i2 and source = 'planilha_ies';
+ assert v_dest = 634, 'escala: aplicação fatiada duplicou o destino';
+ select count(*) into v_teach from vertice_private.vertice_teachers
+  where institution_id = i2;
+ assert v_teach = 713, 'escala: docentes após o fatiado (' || v_teach || ')';
+
+ -- Repetição da última fatia: não soma de novo.
+ p := jsonb_build_object('set', 'alocacoes', 'teachers', v_teachers,
+   'rows', v_slice,
+   'chunk', jsonb_build_object('session', s8, 'index', 2, 'total', 3));
+ r := public.vertice_planilha_ies(i2, null, 'import_apply', p);
+ assert (r->>'promovido')::int = 634,
+   'escala: repetição da última fatia somou de novo';
+ raise notice 'planilha_ies_alocacoes_escala: todas as asserções passaram';
 end $$;
