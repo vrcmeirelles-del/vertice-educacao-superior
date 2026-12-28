@@ -221,6 +221,11 @@ export const MODULE_HELP = [
     "text": "Para Vértice Escolas. Acompanha o desempenho histórico no ENEM (média geral, por área e ranking municipal/estadual/nacional), resultados de simulados com heatmap de competências por habilidade (faixas: crítico, baixo, médio, alto), metas institucionais (nota média, taxa acima de 600, taxa acima de 700) e evolução semestral. Os simulados podem ser integrados ao Fato & Ordem (quando contratado) ou registrados diretamente. Compare sempre a mesma edição e a mesma área ao analisar evolução. Resultados ENEM oficiais têm defasagem — os do ano corrente são estimados por simulados."
   },
   {
+    "key": "escola-avalia",
+    "term": "Avalia 360°",
+    "text": "Para Vértice Escolas. Estúdio de avaliações da educação básica: cadernos e banco de questões por etapa (segmento), disciplina e habilidade BNCC, com período estruturado (ano letivo e bimestre/trimestre) e validação pela coordenação pedagógica. Na fundação (etapa 0) estão no ar apenas a base de dados própria do tier escolas e o acesso restrito à direção e à coordenação pedagógica com segundo fator; o estúdio de edição, a aplicação e as análises chegam nas etapas seguintes. Questões e gabaritos são sigilosos e dados de menores seguem o piso da LGPD: nada individual é exposto fora dos papéis autorizados."
+  },
+  {
     "key": "escola-egressos",
     "term": "Egressos Escolar",
     "text": "Acompanha o destino dos estudantes após o Ensino Médio: universidade pública ou privada, curso técnico, mercado de trabalho, exterior, gap year, forças armadas. Registra aprovações detalhadas por universidade × curso × tipo de ingresso (vestibular, SISU, ProUni, FIES) e pesquisa de satisfação. Indicadores: taxa de aprovação geral e por tipo, ranking de universidades de destino, evolução anual. Use para demonstrar resultados pedagógicos da escola, orientar a preparação por área e alimentar campanhas de captação com dados reais de aprovação."
