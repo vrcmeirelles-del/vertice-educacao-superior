@@ -116,7 +116,7 @@ describe('parsePlanilhaSheets', () => {
       { name: 'DOCENTE TESTE', email: 'docente@exemplo.test', coordination: '', codes: ['42926'] }]);
   });
 
-  it('linha incompleta, duplicidade e valor fora do domínio viram problema — nada some', () => {
+  it('valor fora do domínio vira problema; duplicidade e obrigatório vazio entram (pendência é do servidor)', () => {
     const parsed = parsePlanilhaSheets([
       { name: '2_Alunos', rows: [
         mk('2_Alunos', { 'Matrícula*': '1', 'Nome completo*': 'A', 'Curso*': 'DIREITO',
@@ -138,17 +138,19 @@ describe('parsePlanilhaSheets', () => {
           'Nome do componente*': 'D', 'Período na grade*': '3', 'CH do componente*': '80' }),
       ] },
     ]);
-    expect(parsed.alunos?.inputs).toHaveLength(1);
+    // Matrícula repetida entra (o servidor marca chave_repetida);
+    // status fora do domínio segue como problema de leitura.
+    expect(parsed.alunos?.inputs).toHaveLength(2);
     expect(parsed.alunos?.problems).toEqual([
-      'Linha 3: matrícula 1 repetida.',
-      'Linha 4: falta nome, status válido (veio "Evadido").',
+      'Linha 4: falta status válido (veio "Evadido").',
     ]);
     expect(parsed.historicos?.inputs).toHaveLength(0);
     expect(parsed.historicos?.problems[0]).toContain('ano/semestre cursado');
     expect(parsed.historicos?.problems[0]).toContain('situação válida');
-    expect(parsed.matrizes?.inputs).toHaveLength(1);
-    expect(parsed.matrizes?.problems).toEqual([
-      'Linha 3: componente DIR15 repetido na grade G01 de DIREITO.']);
+    // Código repetido na mesma grade entra (codigo_repetido_na_grade
+    // é pendência do servidor, não problema de leitura).
+    expect(parsed.matrizes?.inputs).toHaveLength(2);
+    expect(parsed.matrizes?.problems).toEqual([]);
   });
 
   it('aba com nome de conjunto mas sem as colunas obrigatórias é recusada, não lida pela metade', () => {
@@ -157,5 +159,142 @@ describe('parsePlanilhaSheets', () => {
     ]);
     expect(parsed.alunos).toBeUndefined();
     expect(parsed.brokenSheets).toEqual([{ sheet: '2_Alunos', set: 'alunos' }]);
+  });
+});
+
+describe('regra de pendência (decisão do Virgilio, 2026-12-27)', () => {
+  it('cursos: CH declarada em branco entra — a pendência ch_declarada_ausente é do servidor', () => {
+    const parsed = parsePlanilhaSheets([
+      { name: '1_Cursos', rows: [mk('1_Cursos', {
+        'Curso*': 'DIREITO', 'Código do curso no sistema': '46',
+        'Modalidade (Presencial/EAD/Semipresencial)*': 'Presencial',
+        'Semestre de referência*': '2026/2' })] },
+    ]);
+    expect(parsed.cursos?.problems).toEqual([]);
+    expect(parsed.cursos?.inputs).toHaveLength(1);
+    expect(parsed.cursos?.inputs[0].totalHoursDeclared).toBeNull();
+  });
+
+  it('cursos: duplicidade de nome/código entra; curso sem nome é problema de identidade', () => {
+    const parsed = parsePlanilhaSheets([
+      { name: '1_Cursos', rows: [
+        mk('1_Cursos', { 'Curso*': 'DIREITO',
+          'Modalidade (Presencial/EAD/Semipresencial)*': 'Presencial',
+          'CH total declarada do curso*': '4200', 'Semestre de referência*': '2026/2' }),
+        mk('1_Cursos', { 'Curso*': 'DIREITO',
+          'Modalidade (Presencial/EAD/Semipresencial)*': 'Presencial',
+          'CH total declarada do curso*': '4200', 'Semestre de referência*': '2026/2' }),
+        mk('1_Cursos', { 'Curso*': '',
+          'Modalidade (Presencial/EAD/Semipresencial)*': 'Presencial',
+          'CH total declarada do curso*': '4200', 'Semestre de referência*': '2026/2' }),
+      ] },
+    ]);
+    expect(parsed.cursos?.inputs).toHaveLength(2);
+    expect(parsed.cursos?.problems).toEqual(['Linha 4: falta curso.']);
+  });
+
+  it('matrizes: optativa sem período entra com period null (pendência periodo_ausente_optativa é do servidor)', () => {
+    const parsed = parsePlanilhaSheets([
+      { name: '4_Matrizes', rows: [mk('4_Matrizes', {
+        'Curso*': 'DIREITO', 'Grade*': 'G01', 'Código do componente*': 'DIR90',
+        'Nome do componente*': 'TÓPICOS ESPECIAIS', 'CH do componente*': '40',
+        'Tipo (Obrigatória/Optativa/AC/Estágio/TCC)': 'Optativa' })] },
+    ]);
+    expect(parsed.matrizes?.problems).toEqual([]);
+    expect(parsed.matrizes?.inputs).toHaveLength(1);
+    expect(parsed.matrizes?.inputs[0]).toMatchObject({ code: 'DIR90', kind: 'optativa', period: null });
+  });
+
+  it('matrizes: sem curso/grade/código não há identidade — problema de leitura', () => {
+    const parsed = parsePlanilhaSheets([
+      { name: '4_Matrizes', rows: [mk('4_Matrizes', {
+        'Curso*': 'DIREITO', 'Grade*': 'G01',
+        'Nome do componente*': 'D', 'Período na grade*': '3', 'CH do componente*': '80' })] },
+    ]);
+    expect(parsed.matrizes?.inputs).toHaveLength(0);
+    expect(parsed.matrizes?.problems).toEqual(['Linha 2: falta código do componente.']);
+  });
+
+  it('professores: nome repetido com códigos diferentes entra — cadastros não são unidos na leitura', () => {
+    const parsed = parsePlanilhaSheets([
+      { name: '5_Professores', rows: [
+        mk('5_Professores', { 'Código do professor': '111', 'Nome completo*': 'DOCENTE REPETIDO' }),
+        mk('5_Professores', { 'Código do professor': '222', 'Nome completo*': 'DOCENTE REPETIDO' }),
+      ] },
+    ]);
+    expect(parsed.professores?.problems).toEqual([]);
+    expect(parsed.professores?.inputs.map(p => p.code)).toEqual(['111', '222']);
+  });
+
+  it('históricos: matrícula presente com código/semestre/situação vazios entra (pendência do servidor)', () => {
+    const parsed = parsePlanilhaSheets([
+      { name: '3_Historicos', rows: [mk('3_Historicos', { 'Matrícula*': '00102439' })] },
+    ]);
+    expect(parsed.historicos?.problems).toEqual([]);
+    expect(parsed.historicos?.inputs).toHaveLength(1);
+  });
+
+  it('alocações: sem o código da disciplina (mas com o nome) entra — a pendência é do servidor', () => {
+    const parsed = parsePlanilhaSheets([
+      { name: '6_Alocacoes', rows: [mk('6_Alocacoes', {
+        'Curso*': 'DIREITO', 'Ano/semestre*': '2026/2',
+        'Disciplina*': 'TEORIA DO CRIME', 'Professor*': 'DOCENTE TESTE' })] },
+    ]);
+    expect(parsed.alocacoes?.problems).toEqual([]);
+    expect(parsed.alocacoes?.inputs).toHaveLength(1);
+    expect(parsed.alocacoes?.inputs[0].disciplineCode).toBe('');
+  });
+
+  it('identidade continua exigida: aluno e histórico sem matrícula, alocação sem professor são problema', () => {
+    const parsed = parsePlanilhaSheets([
+      { name: '2_Alunos', rows: [mk('2_Alunos', {
+        'Nome completo*': 'A', 'Curso*': 'DIREITO',
+        'Status (Matriculado/Trancado/Cancelado/Formado)*': 'Matriculado' })] },
+      { name: '3_Historicos', rows: [mk('3_Historicos', {
+        'Código da disciplina cursada*': 'X1', 'Nome da disciplina*': 'D',
+        'CH cursada*': '80', 'Ano/semestre cursado*': '2026/1',
+        'Situação* (AP/RN/RF/AD/AF/AC/EQ/TR/CU)': 'AP' })] },
+      { name: '6_Alocacoes', rows: [mk('6_Alocacoes', {
+        'Curso*': 'DIREITO', 'Ano/semestre*': '2026/2', 'Código da disciplina*': 'DIR15',
+        'Disciplina*': 'TEORIA DO CRIME' })] },
+    ]);
+    expect(parsed.alunos?.inputs).toHaveLength(0);
+    expect(parsed.alunos?.problems[0]).toContain('matrícula');
+    expect(parsed.historicos?.inputs).toHaveLength(0);
+    expect(parsed.historicos?.problems[0]).toContain('matrícula');
+    expect(parsed.alocacoes?.inputs).toHaveLength(0);
+    expect(parsed.alocacoes?.problems[0]).toContain('professor');
+  });
+});
+
+describe('abas vazias e falhas de leitura', () => {
+  it('aba só com o cabeçalho é conjunto VAZIO (0 linhas), não aba quebrada', () => {
+    const parsed = parsePlanilhaSheets([
+      { name: '7_Frequencia', rows: [], header: MODEL_SHEETS['7_Frequencia'] },
+    ]);
+    expect(parsed.brokenSheets).toEqual([]);
+    expect(parsed.frequencia).toBeDefined();
+    expect(parsed.frequencia?.inputs).toEqual([]);
+    expect(parsed.frequencia?.problems).toEqual([]);
+  });
+
+  it('aba só com o cabeçalho mas com colunas fora do modelo é recusada', () => {
+    const parsed = parsePlanilhaSheets([
+      { name: '2_Alunos', rows: [], header: ['Foo', 'Bar'] },
+    ]);
+    expect(parsed.alunos).toBeUndefined();
+    expect(parsed.brokenSheets).toEqual([{ sheet: '2_Alunos', set: 'alunos' }]);
+  });
+
+  it('falha de leitura carrega o motivo real (teto de linhas), nunca "faltam colunas"', () => {
+    const parsed = parsePlanilhaSheets([
+      { name: '3_Historicos', rows: null,
+        error: 'XLSX contém mais de 200.000 registros; gere um recorte menor.' },
+    ]);
+    expect(parsed.historicos).toBeUndefined();
+    expect(parsed.brokenSheets).toEqual([{
+      sheet: '3_Historicos', set: 'historicos',
+      reason: expect.stringContaining('200.000'),
+    }]);
   });
 });

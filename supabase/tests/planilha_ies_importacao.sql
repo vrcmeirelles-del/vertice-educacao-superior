@@ -6,6 +6,12 @@
 -- sintético PIES-*, frequência com source_kind='planilha_ies'),
 -- staging com substituição da leitura anterior, pendências rotuladas
 -- e idempotência das reaplicações.
+-- Cobre também a corretiva 20261227200000: list_imports sem nenhum
+-- lote (o erro record "r" is not assigned yet nascia exatamente aí:
+-- alias de tabela homônimo da variável record da RPC) e a regra de
+-- pendência de 2026-12-27 (obrigatório vazio e duplicidade viram
+-- pendência rotulada: ch_declarada_ausente, codigo_repetido_na_grade,
+-- periodo_ausente_optativa, nome_duplicado_cadastro).
 create role anon; create role authenticated;
 create schema auth; create schema vertice_private; grant usage on schema auth to authenticated;
 create function auth.uid() returns uuid language sql stable as $$ select '50000000-0000-0000-0000-000000000001'::uuid $$;
@@ -37,6 +43,8 @@ insert into vertice_private.vertice_curricular_components(matrix_id,code,name,na
 \i supabase/migrations_nao_aplicadas/20261223120000_frequencia_resumo_final.sql
 \i supabase/migrations_nao_aplicadas/20261227120000_planilha_ies_importacao.sql
 \i supabase/migrations_nao_aplicadas/20261227120000_planilha_ies_importacao.sql
+\i supabase/migrations_nao_aplicadas/20261227200000_planilha_ies_correcoes.sql
+\i supabase/migrations_nao_aplicadas/20261227200000_planilha_ies_correcoes.sql
 select set_config('t.role','gestor',false);
 do $$
 declare
@@ -189,4 +197,81 @@ begin
    and (s->>'rows')::int = 2), r::text;
 
  raise notice 'planilha_ies_importacao: todas as asserções passaram';
+end $$;
+
+-- =====================================================================
+-- Corretiva 20261227200000
+-- =====================================================================
+insert into public.vertice_institutions values ('10000000-0000-0000-0000-000000000002');
+do $$
+declare
+ i uuid := '10000000-0000-0000-0000-000000000001';
+ i2 uuid := '10000000-0000-0000-0000-000000000002';
+ c1 uuid := '20000000-0000-0000-0000-000000000001';
+ p jsonb; r jsonb; v_mid uuid;
+begin
+ -- ---------- list_imports SEM lotes: devolve vazio, não erro ----------
+ -- (Era o caminho do erro record "r" is not assigned yet: a aba
+ -- chama list_imports ao abrir, antes de qualquer importação.)
+ r := public.vertice_planilha_ies(i2, null, 'list_imports', '{}');
+ assert r->'batches' = '[]'::jsonb, r::text;
+ assert r->'sets' = '[]'::jsonb, r::text;
+
+ -- ---------- Cursos: CH declarada ausente vira pendência rotulada ----------
+ p := jsonb_build_object('set','cursos','rows', jsonb_build_array(
+   jsonb_build_object('name','MEDICINA','code','','modality','Presencial','shift','',
+     'degree','Bacharelado','totalHoursDeclared',null,'currentGrade','','referenceSemester','2026/2')));
+ r := public.vertice_planilha_ies(i, null, 'import_preview', p);
+ assert (r->'plan'->>'promovido')::int = 0 and (r->'plan'->>'pendencia')::int = 1, r::text;
+ assert exists(select 1 from jsonb_array_elements(r->'plan'->'outcomes') o
+   where o->>'reason' = 'ch_declarada_ausente'), r::text;
+
+ -- ---------- Matrizes: código repetido e optativa sem período ----------
+ p := jsonb_build_object('set','matrizes',
+   'courseDeclarations', jsonb_build_array(jsonb_build_object(
+     'courseName','DIREITO','grade','G02','totalHoursDeclared',4200,
+     'modality','Presencial','shift','Noturno','referenceSemester','2026/2')),
+   'rows', jsonb_build_array(
+     jsonb_build_object('courseName','DIREITO','grade','G02','code','DIR15',
+       'name','TEORIA DO CRIME','period',3,'hours',80,'kind','obrigatoria'),
+     jsonb_build_object('courseName','DIREITO','grade','G02','code','DIR15',
+       'name','TEORIA DO CRIME','period',3,'hours',80,'kind','obrigatoria'),
+     jsonb_build_object('courseName','DIREITO','grade','G02','code','DIR91',
+       'name','TOPICOS ESPECIAIS','period',null,'hours',40,'kind','optativa')));
+ r := public.vertice_planilha_ies(i, null, 'import_preview', p);
+ assert (r->'plan'->>'promovido')::int = 1 and (r->'plan'->>'pendencia')::int = 2, r::text;
+ assert exists(select 1 from jsonb_array_elements(r->'plan'->'outcomes') o
+   where o->>'reason' = 'codigo_repetido_na_grade'), r::text;
+ assert exists(select 1 from jsonb_array_elements(r->'plan'->'outcomes') o
+   where o->>'reason' = 'periodo_ausente_optativa'), r::text;
+ r := public.vertice_planilha_ies(i, null, 'import_apply', p);
+ select id into v_mid from vertice_private.vertice_curricular_matrices
+  where course_id = c1 and label = 'G02' and status = 'draft';
+ assert v_mid is not null, 'rascunho G02 não criado';
+ assert (select count(*) from vertice_private.vertice_curricular_components
+          where matrix_id = v_mid) = 1, 'só o componente promovido entra no rascunho';
+ assert (select count(*) from vertice_private.vertice_planilha_ies_rows
+          where set_key = 'matrizes' and outcome = 'pendencia'
+            and reason in ('codigo_repetido_na_grade','periodo_ausente_optativa')) = 2,
+   'pendências de matrizes gravadas na staging';
+
+ -- ---------- Professores: nome duplicado não é unido em silêncio ----------
+ p := jsonb_build_object('set','professores','rows', jsonb_build_array(
+   jsonb_build_object('code','111','name','DOCENTE DUPLO','degree','','regime','',
+     'coordination','','email','','phone',''),
+   jsonb_build_object('code','222','name','DOCENTE DUPLO','degree','','regime','',
+     'coordination','','email','','phone','')));
+ r := public.vertice_planilha_ies(i, null, 'import_preview', p);
+ assert (r->'plan'->>'promovido')::int = 1 and (r->'plan'->>'pendencia')::int = 1, r::text;
+ assert exists(select 1 from jsonb_array_elements(r->'plan'->'outcomes') o
+   where o->>'reason' = 'nome_duplicado_cadastro'), r::text;
+ r := public.vertice_planilha_ies(i, null, 'import_apply', p);
+ assert (select count(*) from vertice_private.vertice_teachers
+          where name = 'DOCENTE DUPLO') = 1, 'cadastros duplicados foram unidos';
+ assert (select count(*) from vertice_private.vertice_teacher_registrations
+          where eorbit_code in ('111','222')) = 1, 'os dois códigos foram gravados';
+ assert (select eorbit_code from vertice_private.vertice_teacher_registrations
+          where eorbit_code in ('111','222')) = '111', 'só o código da primeira ocorrência';
+
+ raise notice 'planilha_ies_correcoes: todas as asserções passaram';
 end $$;
