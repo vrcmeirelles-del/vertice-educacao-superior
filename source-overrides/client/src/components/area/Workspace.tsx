@@ -73,6 +73,7 @@ function MiniKpi({ label, value, detail, bad }: { label: string; value: number; 
 const SchoolIndividual = lazy(() => import("./SchoolIndividual"));
 const AuditoriaCurricular = lazy(() => import("./AuditoriaCurricular"));
 const SchoolOperations = lazy(() => import("./SchoolOperations"));
+const Avalia360Escolar = lazy(() => import("./Avalia360Escolar"));
 const SchoolPlanning = lazy(() => import("./SchoolPlanning"));
 const SchoolManagement = lazy(() => import("../bi/SchoolManagement"));
 const MarketIntelligence = lazy(() => import("./MarketIntelligence"));
@@ -130,7 +131,7 @@ const TAB_GROUPS: {label:string;subtitle:string;icon:string;tabs:Tab[];tier?:'su
   {label:'Governança',subtitle:'Órgãos colegiados, deliberações e fluxos',icon:'⚖',tabs:['governanca'],tier:'both'},
   {label:'Acompanhamento',subtitle:'Inclusão, PEI e regimes especiais',icon:'♿',tabs:['inclusao','acompanhamento-especial'],tier:'both'},
   {label:'Aquisições',subtitle:'Compras, fornecedores e ordens',icon:'🛒',tabs:['aquisicoes'],tier:'both'},
-  {label:'Gestão Escolar',subtitle:'Cadastro, planejamento e consolidação escolar',icon:'🏫',tabs:['cadastro','gestao-escolar','escola-individual','escola-documentos','escola-bi','escola-permanencia','escola-financeiro','escola-dados','escola-projetos','escola-planejamento-prof','escola-estagio','escola-captacao'],tier:'escolas'},
+  {label:'Gestão Escolar',subtitle:'Cadastro, planejamento e consolidação escolar',icon:'🏫',tabs:['cadastro','gestao-escolar','escola-avalia','escola-individual','escola-documentos','escola-bi','escola-permanencia','escola-financeiro','escola-dados','escola-projetos','escola-planejamento-prof','escola-estagio','escola-captacao'],tier:'escolas'},
   {label:'ENEM & Vestibular',subtitle:'Simulados, desempenho por área e metas',icon:'🎯',tabs:['escola-enem'],tier:'escolas'},
   {label:'Egressos Escolar',subtitle:'Destino pós-escola e aprovações',icon:'🎓',tabs:['escola-egressos'],tier:'escolas'},
   {label:'Documentos',subtitle:'Gestão documental e análise por IA',icon:'📄',tabs:['documentos'],tier:'both'},
@@ -147,6 +148,7 @@ const TAB_DETAILS: Partial<Record<Tab,{icon:string;description:string}>> = {
  "discursiva":{icon:"✍",description:"Casos práticos, provas com QR e correção assistida por rubrica"},
  mercado:{icon:"◎",description:"Movimentações de mercado, fontes, exposição e decisões estratégicas"},
  "escola-individual":{icon:"▤",description:"Acompanhamento Individual com fontes, histórico e revisão da direção"},
+ "escola-avalia":{icon:"📝",description:"Estúdio de avaliações e banco de questões por etapa, disciplina e habilidade BNCC"},
  "escola-documentos":{icon:"▤",description:"Documentos e Assinaturas com fontes, histórico e revisão da direção"},
  "escola-bi":{icon:"▦",description:"Desempenho Escolar, por etapa, turma e ano letivo"},
  "escola-permanencia":{icon:"▦",description:"Permanência Escolar, por etapa, turma e ano letivo"},
@@ -220,6 +222,7 @@ const TABS: [Tab, string][] = [
  ["avalia360", "Avalia 360°"],
  ["discursiva", "Discursiva 360°"],
   ["escola-individual","Acompanhamento Individual"],
+  ["escola-avalia","Avalia 360°"],
   ["escola-documentos","Documentos e Assinaturas"],
   ["escola-bi", "Desempenho Escolar"],
   ["escola-permanencia", "Permanência Escolar"],
@@ -499,7 +502,7 @@ export default function Workspace({
       setModuleSearch(""); setOnlyFavorites(false);
     }
   };
-  const isLocked = (tabKey: string) => tabKey !== "bi-gestao" && tabKey !== "radar-regulatorio" && tabKey !== "avalia360" && tabKey !== "discursiva" && tabKey !== "programas-pdi" && tabKey !== "atividades-ensino" && !["escola-individual","escola-documentos","escola-bi", "escola-permanencia", "escola-financeiro", "escola-dados", "escola-projetos", "escola-planejamento-prof", "escola-estagio", "escola-captacao"].includes(tabKey) && tabKey !== "mercado" && tabKey !== "conecta" && tabKey !== "gestao-escolar" && tabKey !== "planejamento-estrategico" && tabKey !== "planejamento-semestral" && activeTabs.size > 0 && !activeTabs.has(tabKey);
+  const isLocked = (tabKey: string) => tabKey !== "bi-gestao" && tabKey !== "radar-regulatorio" && tabKey !== "avalia360" && tabKey !== "escola-avalia" && tabKey !== "discursiva" && tabKey !== "programas-pdi" && tabKey !== "atividades-ensino" && !["escola-individual","escola-documentos","escola-bi", "escola-permanencia", "escola-financeiro", "escola-dados", "escola-projetos", "escola-planejamento-prof", "escola-estagio", "escola-captacao"].includes(tabKey) && tabKey !== "mercado" && tabKey !== "conecta" && tabKey !== "gestao-escolar" && tabKey !== "planejamento-estrategico" && tabKey !== "planejamento-semestral" && activeTabs.size > 0 && !activeTabs.has(tabKey);
   const isTasting = (tabKey: string) => {
     const mod = findModuleByTab(moduleCatalog, tabKey);
     return mod?.display_status === 'tasting';
@@ -814,6 +817,8 @@ export default function Workspace({
         <ContractView institutionId={id} institutionName={String(institution.name)} role={role||'master'} />
       ) : tab === "billing" ? (
         role === 'master' ? <BillingPanel /> : <p>Painel financeiro restrito ao administrador da plataforma.</p>
+      ) : tab === "escola-avalia" ? (
+        instTier==='escolas'&&can.viewManagement(role)?<Suspense fallback={<p role="status">Carregando Avalia 360° Escolar…</p>}><Avalia360Escolar key={`${id}:avalia`} institutionId={String(id)} /></Suspense>:<p role="alert">Acesso restrito à gestão escolar autorizada.</p>
       ) : tab === "escola-enem" ? (
         <Enem360Escolar institutionId={id} isMaster={role === 'master'} courses={data.courses} role={role} />
       ) : tab === "escola-egressos" ? (
