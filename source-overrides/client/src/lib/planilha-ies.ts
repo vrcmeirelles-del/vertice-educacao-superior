@@ -474,9 +474,12 @@ const parseAlocacoes: ParseRows<AlocacaoInput> = (rows, map) => {
     };
     // Identidade da alocação: curso + disciplina (nome) + professor
     // — é o que a Base Limpa e o Corpo Docente trazem. O CÓDIGO da
-    // disciplina vazio entra: sem ele o servidor não promove, mas
-    // rotula a pendência (campo_obrigatorio) em vez de a leitura
-    // descartar a linha. Semestre vazio entra; duplicidade entra
+    // disciplina vazio entra: o servidor casa a disciplina pelo
+    // NOME dentro do curso (matrizes publicadas, candidato único,
+    // com desempate por período/turma da linha) e rotula a
+    // pendência quando não casa ou empata (sem_casamento_por_nome
+    // / nome_ambiguo_no_curso), em vez de a leitura descartar a
+    // linha. Semestre vazio entra; duplicidade entra
     // (chave_repetida no servidor).
     const missing: string[] = [];
     if (!input.courseName) missing.push('curso');
