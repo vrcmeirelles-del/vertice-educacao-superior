@@ -1,10 +1,14 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
   detectSetByHeaders, detectSetBySheetName, normalizeHeader, parsePlanilhaSheets,
   parseSemester, planilhaChunkSize, planilhaGroupKey, planilhaNeedsChunks,
   slicePlanilhaRows, studentNamesByEnrollment, teachersForAllocations,
+  type PlanilhaSetKey,
 } from './planilha-ies';
+import { buildSetPayload, chunkPayload } from './planilha-ies-api';
 import { MODEL_SHEETS } from './planilha-ies.fixture';
+import { REAL_SAMPLE_SHEETS } from './planilha-ies-real.fixture';
 
 /** Linha no formato de readXlsxRows: chaves são os cabeçalhos EXATOS
  * do modelo (fixture gerada do .xlsx real). */
@@ -240,7 +244,7 @@ describe('regra de pendência (decisão do Virgilio, 2026-12-27)', () => {
     expect(parsed.historicos?.inputs[0].situation).toBe('OU');
   });
 
-  it('históricos: matrícula presente com código/semestre/situação vazios entra (pendência do servidor)', () => {
+  it('históricos: matrícula presente com código/semestre/situação vazios entra (a decisão é do servidor)', () => {
     const parsed = parsePlanilhaSheets([
       { name: '3_Historicos', rows: [mk('3_Historicos', { 'Matrícula*': '00102439' })] },
     ]);
@@ -382,5 +386,65 @@ describe('fatiamento (migração 20261228120000)', () => {
     const b = { courseName: 'Direito', semester: '2026/1' };
     expect(planilhaGroupKey('alocacoes', a)).toBe(planilhaGroupKey('alocacoes', { ...a }));
     expect(planilhaGroupKey('alocacoes', a)).not.toBe(planilhaGroupKey('alocacoes', b));
+  });
+});
+
+describe('amostra real do arquivo (UNITOP, 2026-12-27)', () => {
+  // A forma que escondeu o defeito da corretiva 20261228180000:
+  // TODAS as linhas sintéticas dos testes antigos traziam
+  // semestre preenchido; o arquivo real o traz vazio em 100%
+  // das linhas de históricos (o hisd não declara semestre por
+  // disciplina e projetar é proibido). Estes testes prendem a
+  // forma real: a leitura a encaminha inteira, e os payloads
+  // montados pelo cliente são EXATAMENTE os do fixture que a
+  // suíte SQL consome (supabase/tests/fixtures/
+  // planilha_ies_payload_real.json, gerado por
+  // scripts/gerar-fixture-planilha-ies-real.test.ts).
+  const parsed = parsePlanilhaSheets(REAL_SAMPLE_SHEETS);
+
+  it('históricos reais: semestre vazio em 100% das linhas, e todas entram', () => {
+    expect(parsed.historicos?.problems).toEqual([]);
+    expect(parsed.historicos?.inputs).toHaveLength(73);
+    expect(parsed.historicos?.inputs.every(h => h.semester === '')).toBe(true);
+    expect(parsed.historicos?.inputs.some(h => h.situation === 'OU')).toBe(true);
+  });
+
+  it('demais conjuntos reais leem sem problemas', () => {
+    expect(parsed.cursos?.problems).toEqual([]);
+    expect(parsed.alunos?.problems).toEqual([]);
+    expect(parsed.matrizes?.problems).toEqual([]);
+    expect(parsed.alocacoes?.problems).toEqual([]);
+    expect(parsed.alocacoes?.inputs.every(a => a.disciplineCode === '')).toBe(true);
+  });
+
+  it('payloads do cliente conferem com o fixture da suíte SQL', () => {
+    const fixture = JSON.parse(readFileSync(
+      new URL('../../../../supabase/tests/fixtures/planilha_ies_payload_real.json',
+        import.meta.url), 'utf8')) as {
+      sessions: Record<string, string>;
+      whole: Record<string, Record<string, unknown>>;
+      chunks: Record<string, Record<string, unknown>[]>;
+    };
+    const file = { filename: 'amostra-real-unitop.xlsx', sha256: 'a'.repeat(64) };
+    const sizes: Partial<Record<PlanilhaSetKey, { preview?: number; apply?: number }>> = {
+      historicos: { preview: 30, apply: 30 },
+      alunos: { preview: 2, apply: 2 },
+      matrizes: { preview: 40, apply: 40 },
+      alocacoes: { apply: 5 },
+    };
+    for (const [set, whole] of Object.entries(fixture.whole)) {
+      const payload = buildSetPayload(set as PlanilhaSetKey, parsed, file);
+      expect(payload, `payload inteiro de ${set}`).toEqual(whole);
+      for (const phase of ['preview', 'apply'] as const) {
+        const size = sizes[set as PlanilhaSetKey]?.[phase];
+        const expected = fixture.chunks[`${set}:${phase}`];
+        if (!size || !expected) continue;
+        const rows = (payload.rows as unknown[]) ?? [];
+        const slices = slicePlanilhaRows(set as PlanilhaSetKey, rows, size);
+        const built = slices.map((slice, index) => chunkPayload(
+          payload, slice, fixture.sessions[`${set}:${phase}`], index, slices.length));
+        expect(built, `fatias de ${set}:${phase}`).toEqual(expected);
+      }
+    }
   });
 });
