@@ -20,6 +20,11 @@ insert into vertice_private.vertice_curricular_components(matrix_id,code,name,na
 \i supabase/migrations_nao_aplicadas/20261221120000_professores_vinculo_alocacoes.sql
 \i supabase/migrations_nao_aplicadas/20261224150000_professor_turma.sql
 \i supabase/migrations_nao_aplicadas/20261224150000_professor_turma.sql
+-- Corretiva 20261228190000: o corpo vivo final de teacher_match_plan
+-- (mapa de duplicados em uma passada) — esta suíte confere que o
+-- comportamento do módulo é idêntico com ele.
+\i supabase/migrations_nao_aplicadas/20261228190000_planilha_ies_alocacoes_apply_desempenho.sql
+\i supabase/migrations_nao_aplicadas/20261228190000_planilha_ies_alocacoes_apply_desempenho.sql
 select set_config('t.role','gestor',false);
 do $$
 declare i uuid := '10000000-0000-0000-0000-000000000001'; c1 uuid := '20000000-0000-0000-0000-000000000001'; c2 uuid := '20000000-0000-0000-0000-000000000002';
