@@ -628,3 +628,99 @@ export function teachersForAllocations(parsed: ParsedPlanilhaFile):
     codes: p.code ? [p.code] : [],
   }));
 }
+
+// ---------------------------------------------------------------------------
+// Fatiamento da prévia/aplicação (migração 20261228120000)
+// ---------------------------------------------------------------------------
+/** Limiar e tamanho de fatia por VOLUME: conjuntos com mais de
+ * 2.000 linhas têm prévia e aplicação executadas em fatias de até
+ * 2.000 linhas. O gargalo é o caminho de produção (payload gigante
+ * via PostgREST + instância compartilhada): a prévia inteira de
+ * Históricos roda em 2,2 s na bancada e morre em produção. */
+export const PLANILHA_CHUNK_SIZE = 2000;
+/** Fatia da APLICAÇÃO dos conjuntos caros por linha: a promoção
+ * de Alocações e Frequência chama os importadores de destino e
+ * reagrega os desfechos por grupo — a aplicação de Alocações com
+ * 634 linhas estourou o relógio de produção em 2026-12-28, com a
+ * prévia passando folgada. Para esses conjuntos, a aplicação
+ * fatia a partir de 200 linhas, em fatias de até 200. */
+export const PLANILHA_APPLY_CHUNK_SIZE = 200;
+const APPLY_CHUNK_SETS: PlanilhaSetKey[] = ['alocacoes', 'frequencia'];
+
+export function planilhaChunkSize(set: PlanilhaSetKey, phase: 'preview' | 'apply'): number {
+  return phase === 'apply' && APPLY_CHUNK_SETS.includes(set)
+    ? PLANILHA_APPLY_CHUNK_SIZE : PLANILHA_CHUNK_SIZE;
+}
+export function planilhaNeedsChunks(set: PlanilhaSetKey, rows: number,
+  phase: 'preview' | 'apply'): boolean {
+  return rows > planilhaChunkSize(set, phase);
+}
+
+const normKeyText = (v: string): string => normName(v).replace(/ /g, '');
+const fieldText = (row: unknown, key: string): string =>
+  String((row as Record<string, unknown>)?.[key] ?? '');
+
+/** Grupo de promoção da linha — a partição que a fatia NUNCA
+ * divide, porque o servidor promove/substitui por grupo:
+ * matrizes pela partição exata do groupKey do plano (curso
+ * normalizado sem espaços + grade); alocações por curso
+ * normalizado + semestre (o destino é upsert por código de
+ * alocação — a fatia por grupo é coerência a mais); frequência
+ * por curso normalizado + semestre + disciplina + turma +
+ * professor (refina o groupKey do servidor, que usa o curso
+ * resolvido). Conjuntos sem grupo devolvem null (fatia simples). */
+export function planilhaGroupKey(set: PlanilhaSetKey, row: unknown): string | null {
+  switch (set) {
+    case 'matrizes':
+      return `${normKeyText(fieldText(row, 'courseName'))}|${fieldText(row, 'grade').trim().toLowerCase()}`;
+    case 'alocacoes':
+      return `${normName(fieldText(row, 'courseName'))}|${fieldText(row, 'semester')}`;
+    case 'frequencia':
+      return [
+        normKeyText(fieldText(row, 'courseName')), fieldText(row, 'semester'),
+        fieldText(row, 'disciplineCode').trim().toUpperCase(),
+        fieldText(row, 'classCode').trim().toUpperCase(),
+        normKeyText(fieldText(row, 'teacherName')),
+      ].join('|');
+    default:
+      return null;
+  }
+}
+
+/** Fatia as linhas em chamadas de até `size`, sem dividir um
+ * grupo entre fatias: os grupos (sequências de linhas com a
+ * mesma chave de grupo) são empacotados inteiros — um grupo
+ * entra na fatia corrente só se couber nela; um grupo maior que
+ * a fatia vai sozinho numa fatia maior (grupos reais têm dezenas
+ * de linhas). A ordem das linhas é preservada. */
+export function slicePlanilhaRows<T>(set: PlanilhaSetKey, rows: readonly T[],
+  size: number): T[][] {
+  if (!rows.length) return [];
+  if (planilhaGroupKey(set, rows[0]) === null) {
+    const out: T[][] = [];
+    for (let i = 0; i < rows.length; i += size) out.push(rows.slice(i, i + size));
+    return out;
+  }
+  const slices: T[][] = [];
+  let current: T[] = [];
+  let run: T[] = [];
+  let runGroup: string | null = null;
+  const flushRun = () => {
+    if (!run.length) return;
+    if (current.length && current.length + run.length > size) {
+      slices.push(current);
+      current = [];
+    }
+    current.push(...run);
+    run = [];
+  };
+  for (const row of rows) {
+    const group = planilhaGroupKey(set, row);
+    if (run.length && group !== runGroup) flushRun();
+    run.push(row);
+    runGroup = group;
+  }
+  flushRun();
+  if (current.length) slices.push(current);
+  return slices;
+}

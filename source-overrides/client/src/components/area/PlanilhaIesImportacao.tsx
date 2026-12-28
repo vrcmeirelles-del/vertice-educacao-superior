@@ -4,9 +4,10 @@ import {
   type ParsedPlanilhaFile, type ParsedSet, type PlanilhaSetKey,
 } from '@/lib/planilha-ies';
 import {
-  applyPlanilhaSet, buildSetPayload, listPlanilhaImports, previewPlanilhaSet,
-  readPlanilhaIesFile,
-  type PlanilhaImportsOverview, type PlanilhaSetPlan, type PlanilhaSetResult,
+  applyPlanilhaSetChunked, buildSetPayload, listPlanilhaImports,
+  previewPlanilhaSetChunked, readPlanilhaIesFile,
+  type PlanilhaImportsOverview, type PlanilhaProgress, type PlanilhaSetPlan,
+  type PlanilhaSetResult,
 } from '@/lib/planilha-ies-api';
 
 const REASON_LABEL: Record<string, string> = {
@@ -53,6 +54,10 @@ export default function PlanilhaIesImportacao({ institutionId, canWrite }: {
   const [file, setFile] = useState<FileState | null>(null);
   const [previews, setPreviews] = useState<Partial<Record<PlanilhaSetKey, PlanilhaSetPlan>>>({});
   const [applied, setApplied] = useState<Partial<Record<PlanilhaSetKey, PlanilhaSetResult>>>({});
+  /** Progresso da execução fatiada em curso (ou interrompida):
+   * quantas fatias de quantas entraram, e em qual fase. */
+  const [progress, setProgress] = useState<
+    { set: PlanilhaSetKey; phase: 'prévia' | 'aplicação' } & PlanilhaProgress | null>(null);
 
   const reload = useCallback(async () => {
     try { setOverview(await listPlanilhaImports(institutionId)); }
@@ -69,7 +74,7 @@ export default function PlanilhaIesImportacao({ institutionId, canWrite }: {
   const onFile = (f: File | undefined) => {
     if (!f) return;
     void run(async () => {
-      setFile(null); setPreviews({}); setApplied({});
+      setFile(null); setPreviews({}); setApplied({}); setProgress(null);
       const { parsed, sha256 } = await readPlanilhaIesFile(f);
       setFile({ parsed, sha256, filename: f.name });
       const found = PLANILHA_SETS.filter(s => parsed[s.key]).map(s => s.label);
@@ -81,15 +86,19 @@ export default function PlanilhaIesImportacao({ institutionId, canWrite }: {
   };
 
   const onPreview = (set: PlanilhaSetKey) => run(async () => {
-    const plan = await previewPlanilhaSet(institutionId,
-      buildSetPayload(set, file!.parsed, file!));
+    setProgress(null);
+    const plan = await previewPlanilhaSetChunked(institutionId, set,
+      buildSetPayload(set, file!.parsed, file!),
+      p => setProgress({ set, phase: 'prévia', ...p }));
     setPreviews(prev => ({ ...prev, [set]: plan }));
     return `Prévia de ${SET_SPEC[set].label} calculada pelo servidor: ${plan.promovido} promovido(s), ${plan.staging} em staging, ${plan.pendencia} pendência(s). Nada foi gravado.`;
   });
 
   const onApply = (set: PlanilhaSetKey) => run(async () => {
-    const result = await applyPlanilhaSet(institutionId,
-      buildSetPayload(set, file!.parsed, file!));
+    setProgress(null);
+    const result = await applyPlanilhaSetChunked(institutionId, set,
+      buildSetPayload(set, file!.parsed, file!),
+      p => setProgress({ set, phase: 'aplicação', ...p }));
     setApplied(prev => ({ ...prev, [set]: result }));
     await reload();
     return `${SET_SPEC[set].label} aplicado: ${result.promovido} promovido(s), ${result.staging} em staging, ${result.pendencia} pendência(s)`
@@ -169,6 +178,13 @@ export default function PlanilhaIesImportacao({ institutionId, canWrite }: {
                 {(plan ?? done) && (
                   <span>Prévia do servidor: {(plan ?? done)!.promovido} promovido(s), {(plan ?? done)!.staging} em staging, {(plan ?? done)!.pendencia} pendência(s).</span>
                 )}
+                {progress?.set === spec.key && (
+                  <span> Execução fatiada ({progress.phase}): fatia {progress.done} de {progress.total} concluída(s)
+                    {progress.done < progress.total
+                      ? ' — se parar aqui, o que entrou fica gravado e relatado; na aplicação, o lote fica marcado como incompleto e recomeçar o conjunto conclui a leitura.'
+                      : '.'}
+                  </span>
+                )}
               </div>
               {parsed.problems.length > 0 && (
                 <details>
@@ -206,7 +222,11 @@ export default function PlanilhaIesImportacao({ institutionId, canWrite }: {
               <tbody>
                 {overview.batches.map(b => (
                   <tr key={b.id}>
-                    <td>{SET_SPEC[b.set].label}</td>
+                    <td>{SET_SPEC[b.set].label}
+                      {b.summary.complete === false && (
+                        <span className="m-pill draft"> incompleta — fatia {b.summary.chunks?.done ?? 0} de {b.summary.chunks?.total ?? 0}</span>
+                      )}
+                    </td>
                     <td>{b.sourceFilename ?? '—'}</td>
                     <td>{b.summary.rows}</td>
                     <td>{b.summary.promovido}</td>
