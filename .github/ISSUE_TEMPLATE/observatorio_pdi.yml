@@ -1,0 +1,28 @@
+name: Pesquisa e inovação — Vértice 2030
+description: Registrar proposta de PD&I fundamentada em evidência homologada
+title: "[Observatório] "
+body:
+  - type: input
+    id: evidence
+    attributes:
+      label: Referência científica pública (DOI ou URL)
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problema, hipótese e módulo de aplicação
+    validations:
+      required: true
+  - type: textarea
+    id: protocol
+    attributes:
+      label: Protocolo, indicadores, critérios de sucesso e limitações
+      description: Não insira nomes, matrículas, prontuários, dados pessoais ou informações restritas.
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: Resultado agregado, decisão e versão
+      description: Preencher após teste e revisão independente; resultados negativos também são registrados.

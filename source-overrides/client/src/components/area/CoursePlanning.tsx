@@ -1,4 +1,5 @@
 import EvidenceSearch from "./EvidenceSearch";
+import ScientificPdiPanel from "@/lib/avalia360/ScientificPdiPanel";
 import SapiensPlanning from './SapiensPlanning';
 import { useEffect, useState, useCallback } from 'react';
 import { supabase } from '@/lib/supabase';
@@ -87,6 +88,7 @@ function PlanningEditor({institutionId,courseId,canWrite,canAnalyze,onDirty,kind
   const [strategicRevision,setStrategicRevision]=useState(''),[semesterRevision,setSemesterRevision]=useState('');
   const [loading,setLoading]=useState(true),[saving,setSaving]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
   const [crossData,setCrossData]=useState<CrossModuleData|null>(null);
+  const [scientificOpen,setScientificOpen]=useState(false);
   const [dirtyKinds,setDirtyKinds]=useState({strategic:false,semester:false});
   const dirty=tab==='semestre'?dirtyKinds.semester:dirtyKinds.strategic;
   const anyDirty=dirtyKinds.strategic||dirtyKinds.semester;
@@ -172,6 +174,7 @@ function PlanningEditor({institutionId,courseId,canWrite,canAnalyze,onDirty,kind
     </>}
     {visibleTabs.length>1&&<div className="planning-step-controls"><button type="button" disabled={visibleTabs[0].key===tab} onClick={()=>setTab(visibleTabs[visibleTabs.findIndex(t=>t.key===tab)-1].key)}>← Etapa anterior</button><span>{visibleTabs.findIndex(t=>t.key===tab)+1} / {visibleTabs.length}</span><button type="button" disabled={visibleTabs[visibleTabs.length-1].key===tab} onClick={()=>setTab(visibleTabs[visibleTabs.findIndex(t=>t.key===tab)+1].key)}>Próxima etapa →</button></div>}
     {!isSemester&&canAnalyze&&<details className="planning-history" onToggle={e=>setCompetitiveOpen(e.currentTarget.open)}><summary>Inteligência competitiva · mercado e ações do curso</summary>{competitiveOpen&&(draft.id?<CompetitiveIntelligence key={`${institutionId}:${courseId}:${draft.id}`} institutionId={institutionId} courseId={courseId} planId={draft.id} dirty={dirtyKinds.strategic} canWrite={canWrite}/>:<p>Salve uma versão do planejamento para vincular os achados aos objetivos.</p>)}</details>}
+    {!isSemester&&canAnalyze&&<details className="planning-history" onToggle={e=>setScientificOpen(e.currentTarget.open)}><summary>Observatório científico · inovação validada no curso</summary>{scientificOpen&&<><p>Referências para discussão de objetivos e ações; nenhuma alteração automática do planejamento.</p><ScientificPdiPanel key={`${institutionId}:${courseId}`} institutionId={institutionId} courseId={courseId} evidence={[]} readOnly/></>}</details>}
     <EvidenceSearch institutionId={institutionId} courseId={courseId}/>
     {canAnalyze&&<><button type="button" onClick={()=>setSapiensOpen(v=>!v)} aria-expanded={sapiensOpen}>Análise interpretativa · Sapiens</button>{sapiensOpen&&<SapiensPlanning institutionId={institutionId} courseId={courseId} semester={isSemester?semDraft.semester:undefined}/>}</>}
     <details className="planning-history"><summary>Histórico {isSemester?'semestral':'estratégico'} · {records.length} versão(ões)</summary>
