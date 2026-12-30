@@ -1,13 +1,15 @@
 import {createHash} from 'node:crypto';
 import {evaluate} from './engine.mjs';
-export const ACADEMIC_VERSION='2026.11-academic.1';
+export const ACADEMIC_VERSION='2026.12-academic.2';
 const hash=x=>createHash('sha256').update(JSON.stringify(x)).digest('hex');
 const id=x=>typeof x==='string'&&/^[a-zA-Z0-9:._-]{1,150}$/.test(x);
 const same=(a,b)=>a.institutionId===b.institutionId&&a.courseId===b.courseId;
 const count=x=>Number.isSafeInteger(x)&&x>=0;
 const day=x=>{if(typeof x!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(x))return null;const n=Date.parse(x+'T00:00:00Z');return Number.isFinite(n)&&new Date(n).toISOString().slice(0,10)===x?n/86400000:null;};
 const clock=x=>typeof x==='string'&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/.test(x)&&Number.isFinite(Date.parse(x));
-const rules={internship:['internship.due','internship.overdue','internship.hours','internship.documents'],tcc:['tcc.overdue','tcc.due','tcc.documents'],extension:['extension.pending','extension.hours','extension.certificates'],teaching:['teaching.pending','teaching.hours','teaching.documents'],ac:['ac.duplicate','ac.hours','ac.documents']};
+const rules={internship:['internship.due','internship.overdue','internship.hours','internship.documents'],tcc:['tcc.overdue','tcc.due','tcc.documents'],extension:['extension.pending','extension.hours'],teaching:['teaching.hours','teaching.documents'],
+ // Certificados: registro próprio por atividade validada ou projeto, para não cruzar com horas e documentos (2026.12).
+ extension_certificates:['extension.certificates'],teaching_certificates:['teaching.pending'],ac:['ac.duplicate','ac.hours','ac.documents']};
 const allowed=new Set(Object.values(rules).flat());
 export function academicRun({scope,config,source,asOf,timeZone}){
  if(!scope||!id(scope.institutionId)||!id(scope.courseId)||!config||!same(scope,config)||!clock(asOf))throw Error('invalid_scope_or_clock');

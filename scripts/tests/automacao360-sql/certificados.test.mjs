@@ -166,3 +166,27 @@ test('conteúdo imutável, sem exclusão; tabela fechada para a API; horas alter
   const caio = (await roster(db, GESTOR, 'extensao', PROJ)).rows[0].r.eligible.find((e) => e.holderName === 'Caio Reis');
   assert.equal(caio.minutes, 180); assert.equal(caio.certificate.minutes, 120); assert.equal(caio.certificate.outdated, true);
 });
+
+test('Automação 360°: leitor acadêmico conta certificados pendentes por atividade validada e por projeto do curso', async (t) => {
+  const db = await setup(t);
+  await db.exec(`ALTER TABLE public.vertice_extension_projects ADD COLUMN course_ids uuid[];
+    UPDATE public.vertice_extension_projects SET course_ids = ARRAY['${DIR}']::uuid[];
+    CREATE SCHEMA IF NOT EXISTS vertice_automation; CREATE TABLE vertice_automation.rules(id text PRIMARY KEY, source_status text);
+    INSERT INTO vertice_automation.rules VALUES ('teaching.pending','pendente'),('extension.certificates','pendente'),('tcc.due','identificada');`);
+  await db.exec(await readMigration('20261230120000_automacao360_certificados_pendentes.sql'));
+  const src = async () => (await as(db, null, 'select public.vertice_automation_source_academic($1,$2) s', [IES, DIR], { role: 'service_role', aal: null })).rows[0].s;
+  const pick = (s, mod) => s.entries.filter((e) => e.module === mod).map((e) => [e.id, e.eligibleParticipants, e.issuedCertificates, e.status, e.certificateRosterComplete]);
+  let s = await src();
+  assert.deepEqual(pick(s, 'teaching_certificates'), [[`teaching-cert:${ACT}`, 1, 0, 'open', true]]); // rascunho fica fora
+  assert.deepEqual(pick(s, 'extension_certificates'), [[`extension-cert:${PROJ}`, 2, 0, 'open', true]]);
+  const rev = s.entries.find((e) => e.module === 'extension_certificates').revision;
+  await issue(db, GESTOR, 'extensao', PROJ);
+  s = await src();
+  assert.deepEqual(pick(s, 'extension_certificates'), [[`extension-cert:${PROJ}`, 2, 2, 'open', true]]);
+  assert.notEqual(s.entries.find((e) => e.module === 'extension_certificates').revision, rev, 'emissão muda a revisão');
+  await db.exec(`UPDATE public.vertice_extension_projects SET course_ids = ARRAY[]::uuid[]`);
+  assert.deepEqual(pick(await src(), 'extension_certificates'), [], 'projeto de outro curso fica fora');
+  assert.deepEqual((await db.query("select id, source_status from vertice_automation.rules order by id")).rows,
+    [{ id: 'extension.certificates', source_status: 'identificada' }, { id: 'tcc.due', source_status: 'identificada' }, { id: 'teaching.pending', source_status: 'identificada' }]);
+  await assert.rejects(as(db, GESTOR, 'select public.vertice_automation_source_academic($1,$2)', [IES, DIR]), /acesso negado|permission denied/);
+});
