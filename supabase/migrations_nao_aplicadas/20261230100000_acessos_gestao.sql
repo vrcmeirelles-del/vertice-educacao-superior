@@ -187,3 +187,56 @@ revoke all on function public.vertice_my_pending_invites(), public.vertice_acces
   public.vertice_member_remove(uuid, uuid), public.vertice_invite_update(uuid, text, text) from public, anon;
 grant execute on function public.vertice_my_pending_invites(), public.vertice_access_panel(uuid), public.vertice_member_update(uuid, uuid, text, text),
   public.vertice_member_remove(uuid, uuid), public.vertice_invite_update(uuid, text, text) to authenticated;
+
+-- 8. Painel de controle da gestão: pendências e indicadores, contados das tabelas de origem. Cada número diz
+-- de onde vem; parte cuja fonte não existe volta nula (nunca zero inventado).
+create function public.vertice_management_overview(p_institution uuid) returns jsonb language plpgsql stable security definer set search_path = '' as $$
+declare v_alerts bigint; v_certs bigint; v_cov jsonb;
+begin
+  if not vertice_private.has_role(p_institution, array['gestor']) then raise exception 'acesso negado ou MFA pendente' using errcode = '42501'; end if;
+  if to_regclass('vertice_automation.alert') is not null then
+    execute 'select count(*) from vertice_automation.alert where institution_id = $1 and status in (''pending_review'',''approved'',''in_progress'',''completed'')' into v_alerts using p_institution;
+  end if;
+  if to_regprocedure('vertice_private.certificate_eligible(text,uuid)') is not null then
+    execute $q$
+      select count(*) from (
+        select 'ensino' k, a.id s from public.vertice_teaching_activities a where a.institution_id = $1 and a.status = 'validada'
+        union all select 'extensao', p.id from public.vertice_extension_projects p where p.institution_id = $1 and p.deleted_at is null) o,
+      lateral vertice_private.certificate_eligible(o.k, o.s) e
+      where not exists (select 1 from public.vertice_certificates c where c.kind = o.k and c.source_id = o.s and c.holder_ref = e.holder_ref and c.status = 'emitido')$q$
+    into v_certs using p_institution;
+  end if;
+  select coalesce(jsonb_agg(jsonb_build_object('section', x.sec, 'applicable', x.aplicaveis, 'validated', x.validadas) order by x.sec), '[]'::jsonb) into v_cov
+  from (select r.repository_section sec, count(*) aplicaveis,
+               count(*) filter (where exists (select 1 from public.vertice_repository_files f where f.request_id = r.id and f.status = 'validado')) validadas
+        from public.vertice_repository_requests r
+        where r.institution_id = p_institution and r.active and not coalesce(r.not_applicable, false)
+          and r.repository_section in ('instrumento','recredenciamento_2017','novo_instrumento_2026_curso','novo_instrumento_2026_institucional')
+        group by 1) x;
+  return jsonb_build_object(
+    'pending', jsonb_build_object(
+      'documentsToValidate', (select count(*) from public.vertice_repository_requests r where r.institution_id = p_institution and r.active
+          and exists (select 1 from public.vertice_repository_files f where f.request_id = r.id and f.status = 'enviado')
+          and not exists (select 1 from public.vertice_repository_files f where f.request_id = r.id and f.status = 'validado')),
+      'overdueRequests', (select count(*) from public.vertice_repository_requests r where r.institution_id = p_institution and r.active
+          and not coalesce(r.not_applicable, false) and r.due_date < current_date
+          and not exists (select 1 from public.vertice_repository_files f where f.request_id = r.id and f.status in ('enviado','validado'))),
+      'overdueActions', (select count(*) from public.vertice_actions a where a.institution_id = p_institution
+          and a.status in ('nao_iniciada','em_andamento','bloqueada') and coalesce(a.due_date, a.when_deadline) < current_date),
+      'overdueGoals', (select count(*) from public.vertice_goals g where g.institution_id = p_institution and g.status in ('ativa','planejada') and g.due_date < current_date),
+      'cpaWithoutEvidence', (select count(*) from public.vertice_cpa_actions c where c.institution_id = p_institution and c.status = 'executada'
+          and nullif(btrim(coalesce(c.evidence_description, '')), '') is null and nullif(btrim(coalesce(c.evidence_url, '')), '') is null),
+      'automationAlerts', v_alerts,
+      'certificatesToIssue', v_certs),
+    'indicators', jsonb_build_object(
+      'courses', (select jsonb_build_object('active', count(*) filter (where status = 'ativo'), 'phasingOut', count(*) filter (where status = 'em_extincao'))
+                  from public.vertice_courses where institution_id = p_institution),
+      'goals', (select jsonb_build_object('active', count(*) filter (where status = 'ativa'), 'planned', count(*) filter (where status = 'planejada'),
+                  'done', count(*) filter (where status in ('concluida','atingida'))) from public.vertice_goals where institution_id = p_institution),
+      'actions', (select jsonb_build_object('total', count(*), 'done', count(*) filter (where status = 'concluida'), 'running', count(*) filter (where status = 'em_andamento'))
+                  from public.vertice_actions where institution_id = p_institution),
+      'documentCoverage', v_cov),
+    'generatedAt', now());
+end $$;
+revoke all on function public.vertice_management_overview(uuid) from public, anon;
+grant execute on function public.vertice_management_overview(uuid) to authenticated;

@@ -271,6 +271,8 @@ export default function OwnerDashboard({institutionId, institutionPath, login}: 
  const [loading,setLoading]=useState(true),[busy,setBusy]=useState(false),[error,setError]=useState('');
  const [partialError,setPartialError]=useState('');
  const [aal,setAal]=useState(''),[master,setMaster]=useState(false);
+ // MFA opcional na IES e obrigatório no Master (migração 20261230100001); sem a RPC, vale a regra antiga.
+ const [security,setSecurity]=useState<{mfaRequired:boolean;mfaEnrolled:boolean}|null>(null),[mfaAberto,setMfaAberto]=useState(false),[convitesPendentes,setConvitesPendentes]=useState<{institution:string}[]>([]);
  const [factor,setFactor]=useState(''),[qr,setQr]=useState(''),[code,setCode]=useState('');
  const [institutions,setInstitutions]=useState<Institution[]>([]),[courses,setCourses]=useState<Course[]>([]),[members,setMembers]=useState<Membership[]>([]);
  const [enrollments,setEnrollments]=useState<Enrollment[]>([]);
@@ -311,6 +313,9 @@ export default function OwnerDashboard({institutionId, institutionPath, login}: 
    if(!current)return;
    const {data:assurance,error:aError}=await supabase.auth.mfa.getAuthenticatorAssuranceLevel();if(aError)throw aError;
    setAal(assurance.currentLevel??'aal1');
+   const sec=await supabase.rpc('vertice_session_security');
+   setSecurity(!sec.error&&sec.data&&typeof sec.data.mfaRequired==='boolean'?{mfaRequired:sec.data.mfaRequired,mfaEnrolled:Boolean(sec.data.mfaEnrolled)}:null);
+   if(assurance.currentLevel!=='aal2'){const pend=await supabase.rpc('vertice_my_pending_invites');setConvitesPendentes(!pend.error&&Array.isArray(pend.data)?pend.data:[]);}
    if(masterRoute){
     const {data: admin, error: adminError} = await supabase.from('vertice_admins').select('user_id').eq('user_id',current.user.id).maybeSingle();
     if(adminError) throw adminError;
@@ -389,8 +394,9 @@ export default function OwnerDashboard({institutionId, institutionPath, login}: 
  if(!loading && session && masterRoute && !master) return <main className="corp-container corp-section"><p role="alert">Acesso reservado aos administradores da Vértice.</p><a href="/entrar">Escolher acesso</a></main>;
  if(!loading && session && requestedInstitutionId && !currentInst && !master) return <main className="corp-container corp-section"><p role="alert">Sua conta não tem acesso a esta instituição.</p><button onClick={()=>supabase.auth.signOut()}>Sair</button></main>;
  if(acquisitionsRoute&&!loading&&session&&aal==='aal2')return <GreenHost/>;
- // Usuário equipe sem MFA: mostrar só a extensão da instituição vinculada
- const isEquipeOnly = Boolean(!institutionId || institutionPath?.split('/').length===2 || /\/extensao(?:-360)?$/.test(institutionPath ?? '')) && !master && aal !== 'aal2' && session && !loading && members.length > 0;
+ const mfaBloqueia = aal!=='aal2' && Boolean(master || (security ? security.mfaRequired : institutionId));
+ // Usuário equipe sem MFA (instituição que exige MFA): mostrar só a extensão da instituição vinculada
+ const isEquipeOnly = Boolean(!institutionId || institutionPath?.split('/').length===2 || /\/extensao(?:-360)?$/.test(institutionPath ?? '')) && !master && mfaBloqueia && session && !loading && members.length > 0;
  const equipeInstitution = isEquipeOnly ? institutions.find(i => members.some(m => m.user_id === session?.user.id && m.institution_id === i.id)) : null;
  if (isEquipeOnly && equipeInstitution) {
    const equipeRole = members.find(m => m.user_id === session.user.id && m.institution_id === equipeInstitution.id)?.role as Role || 'equipe';
@@ -413,11 +419,13 @@ export default function OwnerDashboard({institutionId, institutionPath, login}: 
  </PortalPageHeader> : <div className="master-page-heading"><h1>{portalTitle}</h1>{session && <p className="master-session">Conectado como <strong>{session.user.email}</strong></p>}</div>}
  {master&&(route.tierFilter||route.financeiro)&&!route.inst&&<button onClick={()=>{window.location.hash='';window.dispatchEvent(new HashChangeEvent('hashchange'));}} style={{background:'none',border:'none',color:'#2563eb',cursor:'pointer',fontSize:13,marginBottom:12,padding:0}}>← Voltar ao hub</button>}
  {loading?<p role="status">Verificando acesso…</p>:!session?<><p>Entre para acessar sua conta.</p><Link className="corp-button" href={window.location.pathname.startsWith('/reitor')?'/entrar?destino=reitor':'/entrar'}>Entrar</Link></>:<>
- {aal!=='aal2'&&(master||institutionId)?<section className="corp-login-card"><h2>Proteja seu acesso</h2><p>O segundo fator é obrigatório para consultar os dados das instituições nesta área.</p>
+ {mfaBloqueia||mfaAberto?<section className="corp-login-card"><h2>Proteja seu acesso</h2>{mfaBloqueia?<p>O segundo fator é obrigatório para consultar os dados {master?'da plataforma (acesso Master)':'desta instituição'}.</p>:<p>Ative o segundo fator para proteger sua conta. Você pode continuar sem ele.</p>}
+ {mfaBloqueia&&convitesPendentes.length>0&&<p role="status">Você tem convite de {convitesPendentes.map(c=>c.institution).join(', ')}. Ative o segundo fator para concluir o acesso.</p>}
+ {!mfaBloqueia&&<button type="button" className="corp-login-text-button" onClick={()=>setMfaAberto(false)}>Agora não</button>}
  {!factor?<button className="corp-button" disabled={busy} onClick={enroll}>Configurar aplicativo autenticador</button>:<>
  {qr&&<><p>Leia o QR code no seu aplicativo autenticador. Não compartilhe esta imagem.</p><img alt="QR code para configurar seu autenticador" src={qr} width={200} height={200}/></>}
  <form className="access-form" onSubmit={verify}><HelpLabel>Código do autenticador<input autoComplete="one-time-code" inputMode="numeric" pattern="[0-9]{6}" maxLength={6} required value={code} onChange={e=>setCode(e.target.value)}/></HelpLabel><button className="corp-button" disabled={busy}>Validar segundo fator</button></form></>}
- </section>:<><MasterInvitationGate onAccepted={load}/>
+ </section>:<>{aal!=='aal2'&&session&&<p className="acg-ressalva" role="note" style={{background:'#fff8ec',border:'1px solid #e7c79a',borderRadius:8,padding:10}}><strong>Segurança:</strong> você está sem o segundo fator. Quem descobrir sua senha entra com o seu acesso e pode ver dados pessoais protegidos pela LGPD. <button type="button" className="corp-login-text-button" onClick={()=>setMfaAberto(true)}>Ativar agora</button></p>}<MasterInvitationGate onAccepted={load}/>
  {institutionId && currentInst && !currentCourse ? <Workspace key={currentInst.id} institutionalPath={institutionPath} institution={currentInst as unknown as Row} role={roleIn(currentInst.id)} onBack={()=>writeHash(currentInst.id,'')} onChanged={load} stats={instStats(currentInst.id)} overview={<InstitutionView institution={currentInst} courses={courses} enrollments={enrollments} embedded onOpenCourse={id=>writeHash(currentInst.id,id)} onBack={()=>writeHash(currentInst.id,'')}/>}/> : route.enadeOperations?master?<Suspense fallback={<p>Carregando acompanhamento ENADE 360°…</p>}><EnadeOperations institutions={institutions} courses={courses}/></Suspense>:<p role="alert">Área restrita ao Master com segundo fator.</p>:route.homologacao?master?<Suspense fallback={<p>Carregando Central de Homologação…</p>}><MasterHomologation institutions={institutions} courses={courses} onBack={()=>{window.location.hash='';window.dispatchEvent(new HashChangeEvent('hashchange'));}}/></Suspense>:<p role="alert">Central restrita ao Master com segundo fator.</p>:route.biVertice&&master?<VerticeBI onBack={()=>{window.location.hash='';window.dispatchEvent(new HashChangeEvent('hashchange'));}}/>:route.financeiro&&master?<><button onClick={()=>{window.location.hash='';window.dispatchEvent(new HashChangeEvent('hashchange'));}} style={{background:'none',border:'none',color:'#2563eb',cursor:'pointer',fontSize:13,padding:0,marginBottom:12}}>← Voltar ao hub</button><BillingPanel/></>:route.hub&&master?<MasterHub onNavigate={(dest,instId)=>{
   if(dest==='bi-vertice'){window.location.hash='bi-vertice=1';}
   else if(dest==='universidades'){window.location.hash='tier=superior';}

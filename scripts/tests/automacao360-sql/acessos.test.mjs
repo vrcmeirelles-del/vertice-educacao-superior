@@ -36,6 +36,8 @@ CREATE SCHEMA vertice_conecta; CREATE SCHEMA vertice_discursiva; CREATE SCHEMA v
 ALTER TABLE auth.users ADD COLUMN email text, ADD COLUMN email_confirmed_at timestamptz, ADD COLUMN last_sign_in_at timestamptz;
 DO $x$ BEGIN IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='vertice_course_staff_functions' AND column_name='revoked_by') THEN
   ALTER TABLE public.vertice_course_staff_functions ADD COLUMN revoked_by uuid, ADD COLUMN revoked_at timestamptz; END IF; END $x$;
+ALTER TABLE public.vertice_actions ADD COLUMN IF NOT EXISTS when_deadline date; ALTER TABLE public.vertice_goals ADD COLUMN IF NOT EXISTS due_date date;
+ALTER TABLE public.vertice_courses ADD COLUMN IF NOT EXISTS status text DEFAULT 'ativo';
 CREATE TABLE auth.mfa_factors(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), user_id uuid, status text);
 ALTER TABLE public.vertice_memberships ADD COLUMN created_at timestamptz NOT NULL DEFAULT now(), ADD CONSTRAINT vm_role CHECK (role = ANY (ARRAY['gestor','equipe','leitor'])),
   ADD CONSTRAINT vm_pk UNIQUE (user_id, institution_id);
@@ -187,4 +189,25 @@ test('alterar nível e cargo e retirar acesso: regra de produção, funções de
   assert.equal(a[0].actor, GESTOR);
   await assert.rejects(db.query('update public.vertice_access_audit set action = $1', ['alterado']), /imutável/);
   for (const role of ['anon', 'authenticated']) await assert.rejects(as(db, GESTOR, 'select * from public.vertice_access_audit', [], { role }), /permission denied/);
+});
+
+test('painel de controle: pendências e indicadores das tabelas de origem; fonte ausente volta nula', async (t) => {
+  const db = await setup(t);
+  const R = (n) => id(700 + n);
+  await db.exec(`
+    INSERT INTO public.vertice_repository_requests(id,institution_id,title,due_date,repository_section) VALUES
+      ('${R(1)}','${IES}','A', current_date - 5,'instrumento'),('${R(2)}','${IES}','B', current_date - 5,'instrumento'),
+      ('${R(3)}','${IES}','C', current_date + 5,'instrumento'),('${R(4)}','${IES}','D', current_date - 1,'recredenciamento_2017'),('${R(5)}','${IES_B}','E', current_date - 9,'instrumento');
+    INSERT INTO public.vertice_repository_files(institution_id,request_id,status) VALUES ('${IES}','${R(2)}','enviado'),('${IES}','${R(3)}','validado'),('${IES_B}','${R(5)}','enviado');
+    INSERT INTO public.vertice_actions(institution_id,what,due_date,status) VALUES ('${IES}','vencida', current_date - 2,'em_andamento'),('${IES}','ok', current_date - 2,'concluida');
+    INSERT INTO public.vertice_goals(institution_id,title,status,due_date) VALUES ('${IES}','meta vencida','ativa', current_date - 1),('${IES}','meta futura','planejada', current_date + 30);
+    INSERT INTO public.vertice_cpa_actions(institution_id,title,status) VALUES ('${IES}','sem evidência','executada');
+    INSERT INTO public.vertice_cpa_actions(institution_id,title,status,evidence_url) VALUES ('${IES}','com evidência','executada','http://x');`);
+  await assert.rejects(as(db, EQUIPE, 'select public.vertice_management_overview($1)', [IES]), /acesso negado/);
+  const o = await one(db, GESTOR, 'select public.vertice_management_overview($1)', [IES]);
+  assert.deepEqual(o.pending, { documentsToValidate: 1, overdueRequests: 2, overdueActions: 1, overdueGoals: 1, cpaWithoutEvidence: 1, automationAlerts: null, certificatesToIssue: null });
+  assert.deepEqual(o.indicators.courses, { active: 1, phasingOut: 0 });
+  assert.deepEqual(o.indicators.goals, { active: 1, planned: 1, done: 0 });
+  assert.deepEqual(o.indicators.actions, { total: 2, done: 1, running: 1 });
+  assert.deepEqual(o.indicators.documentCoverage, [{ section: 'instrumento', applicable: 3, validated: 1 }, { section: 'recredenciamento_2017', applicable: 1, validated: 0 }]);
 });
