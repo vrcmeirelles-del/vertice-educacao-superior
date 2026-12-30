@@ -112,10 +112,13 @@ const Extensao360 = lazy(() => import("./Extensao360"));
 const CpaAutoavaliacao = lazy(() => import("./CpaAutoavaliacao"));
 const ExtensaoDashboard = lazy(() => import("./ExtensaoDashboard"));
 const RadarRegulatorio = lazy(() => import("./RadarRegulatorio"));
+const AcessosGestao = lazy(() => import("./AcessosGestao"));
+const PainelGestao = lazy(() => import("./PainelGestao"));
 import "./area.css";
 import "./module-offer.css";
 
 const TAB_GROUPS: {label:string;subtitle:string;icon:string;tabs:Tab[];tier?:'superior'|'escolas'|'both';sortByLabel?:boolean}[] = [
+  {label:'Painel de controle da gestão',subtitle:'Equipe, acessos, pendências e indicadores da instituição',icon:'⚙',tabs:['painel-gestao'],tier:'both'},
   {label:'BI da Gestão',subtitle:'BI geral e BI de cada módulo, com gráficos coloridos',icon:'📊',tabs:['bi-gestao'],tier:'both'},
   {label:'Radar Regulatório',subtitle:'Normas, decisões e prazos do ensino superior e da educação básica',icon:'🛰️',tabs:['radar-regulatorio'],tier:'both'},
   {label:'Gestão',subtitle:'Planejamento, metas e governança',icon:'▦',tabs:['planejamento-estrategico','planejamento-semestral','base','metas','plano','diagnostico','equipe','cpa-autoavaliacao','automacao360'],tier:'both'},
@@ -168,6 +171,7 @@ const TAB_DETAILS: Partial<Record<Tab,{icon:string;description:string}>> = {
   plano:{icon:'☷',description:'Ações, responsáveis e prazos'},
   diagnostico:{icon:'◈',description:'Achados e oportunidades de melhoria'},
   equipe:{icon:'♙',description:'Pessoas e atribuições'},
+  'painel-gestao':{icon:'⚙',description:'Equipe e acessos, convites, segundo fator, pendências, indicadores e trilha de auditoria.'},
   emec:{icon:'▣',description:'Processos e registros regulatórios'},
   repositorio:{icon:'▤',description:'Documentos e validação das evidências'},
   biblioteca:{icon:'▥',description:'Acervo de referência regulatória'},
@@ -289,6 +293,7 @@ const TABS: [Tab, string][] = [
   ["plano", "Plano de ação 5W2H"],
   ["diagnostico", "Diagnóstico"],
   ["equipe", "Equipe"],
+  ["painel-gestao", "Painel de controle da gestão"],
 ];
 
 type Data = { courses: Row[]; goals: Row[]; measurements: Row[]; actions: Row[]; diagnosis: Row[]; requests:Row[]; files:Row[] };
@@ -502,7 +507,7 @@ export default function Workspace({
       setModuleSearch(""); setOnlyFavorites(false);
     }
   };
-  const isLocked = (tabKey: string) => tabKey !== "bi-gestao" && tabKey !== "radar-regulatorio" && tabKey !== "avalia360" && tabKey !== "escola-avalia" && tabKey !== "discursiva" && tabKey !== "programas-pdi" && tabKey !== "atividades-ensino" && !["escola-individual","escola-documentos","escola-bi", "escola-permanencia", "escola-financeiro", "escola-dados", "escola-projetos", "escola-planejamento-prof", "escola-estagio", "escola-captacao"].includes(tabKey) && tabKey !== "mercado" && tabKey !== "conecta" && tabKey !== "gestao-escolar" && tabKey !== "planejamento-estrategico" && tabKey !== "planejamento-semestral" && activeTabs.size > 0 && !activeTabs.has(tabKey);
+  const isLocked = (tabKey: string) => tabKey !== "painel-gestao" && tabKey !== "bi-gestao" && tabKey !== "radar-regulatorio" && tabKey !== "avalia360" && tabKey !== "escola-avalia" && tabKey !== "discursiva" && tabKey !== "programas-pdi" && tabKey !== "atividades-ensino" && !["escola-individual","escola-documentos","escola-bi", "escola-permanencia", "escola-financeiro", "escola-dados", "escola-projetos", "escola-planejamento-prof", "escola-estagio", "escola-captacao"].includes(tabKey) && tabKey !== "mercado" && tabKey !== "conecta" && tabKey !== "gestao-escolar" && tabKey !== "planejamento-estrategico" && tabKey !== "planejamento-semestral" && activeTabs.size > 0 && !activeTabs.has(tabKey);
   const isTasting = (tabKey: string) => {
     const mod = findModuleByTab(moduleCatalog, tabKey);
     return mod?.display_status === 'tasting';
@@ -672,6 +677,8 @@ export default function Workspace({
         <p role="status">Carregando…</p>
       ) : tab === "radar-regulatorio" ? (
         <Suspense fallback={<p role="status">Carregando Radar Regulatório…</p>}><RadarRegulatorio /></Suspense>
+      ) : tab === "painel-gestao" ? (
+        <Suspense fallback={<p role="status">Carregando painel de controle…</p>}><PainelGestao institutionId={String(id)} role={role} onOpen={(t) => choose(t)} /></Suspense>
       ) : tab === "bi-gestao" ? (
         <ManagementBIArea institutionId={String(id)} availableTabs={visible.map(([k]) => k).filter(k => visibleGroups.some(g => g.tabs.includes(k)) && !isLocked(k))} />
       ) : tab === "mercado" ? (
@@ -836,7 +843,7 @@ export default function Workspace({
       ) : tab === "diagnostico" ? (
         <DiagnosisTab institutionId={id} role={role} data={data} reload={reload} onPlan={() => choose("plano")} />
       ) : (
-        <><RegistryContacts institutionId={id} courses={data.courses} manage={can.manageTeam(role)}/><TeamTab institutionId={id} role={role} panelTabs={TABS.filter(([key]) => visibleGroups.some(group => group.tabs.includes(key)))} />{isFullAccess(role) && instTier === "superior" && <CourseStaffFunctions institutionId={String(id)} courses={data.courses.map(c => ({ id: String(c.id), name: String(c.display_name ?? c.name) }))} />}</>
+        <><RegistryContacts institutionId={id} courses={data.courses} manage={can.manageTeam(role)}/><Suspense fallback={<p role="status">Carregando acessos…</p>}><AcessosGestao institutionId={String(id)} role={role} secao="equipe" /></Suspense>{isFullAccess(role) && instTier === "superior" && <CourseStaffFunctions institutionId={String(id)} courses={data.courses.map(c => ({ id: String(c.id), name: String(c.display_name ?? c.name) }))} />}</>
       )}
       {TAB_FAQ[tab] && <TabFaq id={tab} />}
       </div>
@@ -1582,161 +1589,3 @@ function DiagnosisTab({ institutionId, role, data, reload, onPlan }: { instituti
 // ================================================================ equipe
 type Member = { user_id: string; email: string; role: Role; created_at: string };
 
-function PanelAccessDraft({ institutionId, member, panelTabs, onClose }: {
-  institutionId: string;
-  member: Member;
-  panelTabs: [Tab, string][];
-  onClose: () => void;
-}) {
-  const [selected, setSelected] = useState<string[]>([]);
-  const [status, setStatus] = useState<"loading" | "ready" | "saving" | "error">("loading");
-  const [message, setMessage] = useState("");
-  const params = { p_institution: institutionId, p_member: member.user_id };
-
-  useEffect(() => {
-    let active = true;
-    async function loadDraft() {
-      try {
-        const { data, error } = await supabase.rpc("vertice_panel_access_draft", {
-          p_institution: institutionId, p_member: member.user_id,
-        });
-        if (error) throw error;
-        if (active) { setSelected(data ?? []); setStatus("ready"); }
-      } catch {
-        if (active) setStatus("error");
-      }
-    }
-    void loadDraft();
-    return () => { active = false; };
-  }, [institutionId, member.user_id]);
-
-  async function saveDraft() {
-    setStatus("saving");
-    setMessage("");
-    try {
-      const { data, error } = await supabase.rpc("vertice_panel_access_draft", {
-        ...params, p_tabs: selected,
-      });
-      if (error) throw error;
-      setSelected(data ?? []);
-      setMessage("Rascunho salvo.");
-    } catch {
-      setMessage("Não foi possível salvar o rascunho. Tente novamente.");
-    } finally {
-      setStatus("ready");
-    }
-  }
-
-  return <section className="area-panel" aria-label="Permissões por seção do painel">
-    <h4>Acessos de {member.email}</h4>
-    <p>Rascunho para a nova matriz. O acesso atual da conta continua valendo até a ativação da nova política.</p>
-    {status === "loading" && <p role="status">Carregando seleção…</p>}
-    {status === "error" && <p role="alert">Não foi possível carregar a seleção.</p>}
-    {(status === "ready" || status === "saving") && <>
-      {MACRO_TABS.map(section => {
-        const tabs = panelTabs.filter(([key]) => macroTabFor(key) === section.key);
-        if (!tabs.length) return null;
-        return <details key={section.key}>
-          <summary>{section.label} ({tabs.filter(([key]) => selected.includes(key)).length}/{tabs.length})</summary>
-          <fieldset disabled={status === "saving"}>
-            <legend>{section.label}</legend>
-            {tabs.map(([key, label]) => <div key={key}><label>
-              <input type="checkbox" checked={selected.includes(key)} onChange={event => {
-                const checked = event.target.checked;
-                setSelected(current => checked ? [...current, key] : current.filter(item => item !== key));
-                setMessage("");
-              }} /> {label}
-            </label></div>)}
-          </fieldset>
-        </details>;
-      })}
-      <button type="button" className="corp-button" disabled={status === "saving"} onClick={saveDraft}>Salvar rascunho</button>
-    </>}
-    <button type="button" disabled={status === "saving"} className="corp-login-text-button" onClick={onClose}>Fechar</button>
-    {message && <p role="status">{message}</p>}
-  </section>;
-}
-
-function TeamTab({ institutionId, role, panelTabs }: { institutionId: string; role: Role | null; panelTabs: [Tab, string][] }) {
-  const [accessMember, setAccessMember] = useState<Member | null>(null);
-  const [members, setMembers] = useState<Member[]>([]);
-  const [invites, setInvites] = useState<Row[]>([]);
-  const [msg,setMsg]=useState("");
-  const [busy, setBusy] = useState(false);
-
-  const load = useCallback(async () => {
-    const [m, i] = await Promise.all([
-      supabase.rpc("vertice_team", { target: institutionId }),
-      supabase.from(TABLES.invites).select("*").eq("institution_id", institutionId).is("accepted_at", null).order("created_at"),
-    ]);
-    if (!m.error) setMembers((m.data ?? []) as Member[]);
-    if (!i.error) setInvites((i.data ?? []) as Row[]);
-  }, [institutionId]);
-  useEffect(() => {
-    load();
-  }, [load]);
-
-
-  async function changeRole(m: Member, r: Role) {
-    const { error, count } = await supabase.from(TABLES.memberships).update({ role: r }, { count: "exact" }).eq("user_id", m.user_id).eq("institution_id", institutionId);
-    if (error || !count) window.alert(explain(error ?? { code: "42501" }));
-    await load();
-  }
-  async function remove(m: Member) {
-    if (!window.confirm(`Retirar o acesso de ${m.email} a esta instituição?`)) return;
-    const { error, count } = await supabase.from(TABLES.memberships).delete({ count: "exact" }).eq("user_id", m.user_id).eq("institution_id", institutionId);
-    if (error || !count) window.alert(explain(error ?? { code: "42501" }));
-    await load();
-  }
-  const manageable = (m: Member) => role === "master" || (role === "gestor" && m.role !== "gestor");
-
-  return (
-    <div className="area-panel">
-      <div className="area-panel-head"><h3>Equipe com acesso ({members.length})</h3></div>
-      <PortalInvitations institutionId={institutionId} role={role} teamEntry onSent={() => void load()} />
-      {msg&&<p role="status">{msg}</p>}
-      {accessMember && <PanelAccessDraft key={accessMember.user_id} institutionId={institutionId} member={accessMember} panelTabs={panelTabs} onClose={() => setAccessMember(null)} />}
-
-      <dl className="area-roles">
-        <div><dt>Gestor<ContextHelp title="Gestor" /></dt><dd>cadastra cursos, define metas, gere a equipe (equipe e leitura) e remove registros.</dd></div>
-        <div><dt>Equipe<ContextHelp title="Equipe" /></dt><dd>registra medições, ações 5W2H e critérios do diagnóstico; não altera metas nem remove registros.</dd></div>
-        <div><dt>Leitura<ContextHelp title="Leitura" /></dt><dd>apenas consulta.</dd></div>
-      </dl>
-      <div className="table-scroll">
-        <table className="area-table">
-          <thead><tr><th>E-mail<ContextHelp title="E-mail" /></th><th>Perfil</th><th>Desde</th><th /></tr></thead>
-          <tbody>
-            {members.map(m => (
-              <tr key={m.user_id}>
-                <td>{m.email}</td>
-                <td>
-                  {manageable(m) ? (
-                    <select aria-label={`Perfil de ${m.email}`} value={m.role} onChange={e => changeRole(m, e.target.value as Role)}>
-                      {(role === "master" ? ["gestor", "equipe", "leitor"] : ["equipe", "leitor"]).map(r => <option key={r} value={r}>{ROLE_LABEL[r as Role]}</option>)}
-                    </select>
-                  ) : ROLE_LABEL[m.role]}
-                </td>
-                <td>{fmtDate(m.created_at?.slice(0, 10))}</td>
-                <td>{(role === "master" || role === "gestor") && ["equipe", "leitor"].includes(m.role) && <button type="button" className="corp-login-text-button" onClick={() => setAccessMember(m)}>Configurar abas</button>}{manageable(m) && <button className="corp-login-text-button area-danger" onClick={() => remove(m)}>Retirar acesso</button>}</td>
-              </tr>
-            ))}
-            {invites.map(i => {
-              const iLink = `${window.location.origin}/entrar?convite=${i.id}`;
-              return <tr key={i.id} className="pending">
-                <td>{String(i.email)}<br/><button type="button" style={{fontSize:10,color:'#16a34a',background:'none',border:0,cursor:'pointer',padding:'2px 0'}} onClick={()=>{navigator.clipboard.writeText(iLink).then(()=>setMsg(`Link copiado para ${i.email}!`)).catch(()=>{});}}>📋 Copiar link de convite</button></td>
-                <td>{ROLE_LABEL[i.role as Role]} <small className="area-muted">(convite pendente)</small></td>
-                <td>{fmtDate(String(i.created_at).slice(0, 10))}</td>
-                <td>
-                  {(role === "master" || i.role !== "gestor") && (
-                    <RemoveButton label="Cancelar convite" onConfirm={async () => { await deleteRow(TABLES.invites, i.id); await load(); }} />
-                  )}
-                </td>
-              </tr>;
-            })}
-          </tbody>
-        </table>
-      </div>
-      <p className="area-muted small">Masters da Vértice têm acesso a todas as instituições e não aparecem nesta lista.</p>
-    </div>
-  );
-}
