@@ -6,7 +6,7 @@ const institution='00000000-0000-4000-8000-000000000001';
 const other='00000000-0000-4000-8000-000000000003';
 const user='00000000-0000-4000-8000-000000000002';
 const code=ts.transpile(readFileSync('supabase/functions/vertice-learning-bridge/index.ts','utf8').replace(/^import .*\n/,''),{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.None});
-function harness(options:{tier?:string;role?:string;master?:boolean;aal?:string;invalidSession?:boolean;membershipError?:boolean;key?:string;base?:string;remoteStatus?:number;result?:unknown;raw?:unknown}={}){
+function harness(options:{tier?:string;role?:string;master?:boolean;aal?:string;invalidSession?:boolean;membershipError?:boolean;key?:string;base?:string;remoteStatus?:number;result?:unknown;raw?:unknown;session?:unknown;anon?:boolean}={}){
  let handler:any;
  const queries:{table:string;filters:unknown[]}[]=[];
  const rpc=vi.fn(()=>{throw new Error('No persistence expected for reading indicators');});
@@ -19,9 +19,9 @@ function harness(options:{tier?:string;role?:string;master?:boolean;aal?:string;
   })};return chain;
  }};
  const payload=()=>options.result??{periodDays:90,indicators:[{module:options.tier==='escolas'?'enem':'oab2',action:'declared_read',total:3}]};
- const fetcher=vi.fn(async()=>options.remoteStatus?new Response('SECRET SOURCE TEXT',{status:options.remoteStatus}):Response.json(options.raw??{result:payload()}));
+ const fetcher=vi.fn(async(u:unknown)=>String(u).includes('/rest/v1/rpc/vertice_session_security')?Response.json(options.session??{}):options.remoteStatus?new Response('SECRET SOURCE TEXT',{status:options.remoteStatus}):Response.json(options.raw??{result:payload()}));
  const logger={error:vi.fn()};
- vm.runInNewContext(code,{Deno:{env:{get:(key:string)=>({SUPABASE_URL:'https://fixture.supabase.co',SUPABASE_SERVICE_ROLE_KEY:'synthetic',VERTICE_BRIDGE_API_KEY:options.key??'a'.repeat(40),FATO_ORDEM_BRIDGE_URL:options.base})[key]},serve:(fn:any)=>handler=fn},createClient:()=>client,fetch:fetcher,TextEncoder,Response,Request,URL,URLSearchParams,AbortSignal,atob,Date,console:logger});
+ vm.runInNewContext(code,{Deno:{env:{get:(key:string)=>({SUPABASE_URL:'https://fixture.supabase.co',SUPABASE_SERVICE_ROLE_KEY:'synthetic',SUPABASE_ANON_KEY:options.anon?'anon-synthetic':undefined,VERTICE_BRIDGE_API_KEY:options.key??'a'.repeat(40),FATO_ORDEM_BRIDGE_URL:options.base})[key]},serve:(fn:any)=>handler=fn},createClient:()=>client,fetch:fetcher,TextEncoder,Response,Request,URL,URLSearchParams,AbortSignal,atob,Date,console:logger});
  const jwt='header.'+Buffer.from(JSON.stringify({sub:user,aal:options.aal??'aal2'})).toString('base64url')+'.signature';
  return {queries,rpc,fetcher,logger,run:({inst=institution,auth='Bearer '+jwt,method='POST',origin='',extra={}}={})=>handler(new Request('https://fixture.test',{method,headers:{...(auth?{authorization:auth}:{}),...(origin?{origin}:{}),'content-type':'application/json'},...(method==='POST'?{body:JSON.stringify({operation:'reading_indicators',institutionId:inst,...extra})}:{})}))};
 }
@@ -42,6 +42,13 @@ describe('read-only institutional reading receiver',()=>{
  it.each(['reitor','gestor','diretor_geral','diretor_pedagogico','procurador'])('preserves authorized institutional role %s',async role=>expect((await harness({role}).run()).status).toBe(200));
  it('allows verified Master to choose another institution explicitly',async()=>expect((await harness({master:true}).run({inst:other})).status).toBe(200));
  it.each(['coordenador','nde','cpa','equipe','leitor'])('does not expand institutional data to %s',async role=>{const h=harness({role});expect((await h.run()).status).toBe(403);expect(h.fetcher).not.toHaveBeenCalled();});
+ it('MFA opcional: sem aal2 o banco decide; IES que exige ou Master continuam barrados antes da origem',async()=>{
+  const ok=harness({aal:'aal1',anon:true,session:{mfaRequired:false}});expect((await ok.run()).status).toBe(200);
+  const [rpcUrl,rpcInit]=ok.fetcher.mock.calls[0] as any;expect(String(rpcUrl)).toBe('https://fixture.supabase.co/rest/v1/rpc/vertice_session_security');
+  expect(rpcInit.headers.Authorization).toMatch(/^Bearer header\./);expect(rpcInit.headers.apikey).toBe('anon-synthetic');
+  for(const session of [{mfaRequired:true},{},null]){const h=harness({aal:'aal1',anon:true,session});expect((await h.run()).status).toBe(403);
+   expect(h.fetcher.mock.calls.every(([u]:any)=>String(u).includes('/rest/v1/rpc/'))).toBe(true);}
+ });
  it('denies missing/invalid authentication and aal1 before remote access',async()=>{
   for(const [h,args,status] of [[harness(),{auth:''},401],[harness({invalidSession:true}),{},401],[harness({aal:'aal1'}),{},403]] as const){expect((await h.run(args)).status).toBe(status);expect(h.fetcher).not.toHaveBeenCalled();}
  });

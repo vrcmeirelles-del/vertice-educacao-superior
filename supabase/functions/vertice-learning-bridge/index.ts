@@ -60,6 +60,19 @@ async function tokenFor(cpf:unknown,institutionId:string){
  )));
  return Array.from(raw).map(x=>x.toString(16).padStart(2,"0")).join("");
 }
+// MFA opcional na instituição e obrigatório no Master (migração 20261230100001): sem aal2, quem decide é o
+// próprio banco (vertice_session_security, com o token da pessoa). Falha de consulta nega o acesso.
+async function mfaOk(url:string,anonKey:string,jwt:string,aal:unknown){
+ if(aal==="aal2")return true;
+ if(!url||!anonKey)return false;
+ try{
+  const r=await fetch(`${url}/rest/v1/rpc/vertice_session_security`,{method:"POST",
+   headers:{apikey:anonKey,Authorization:`Bearer ${jwt}`,"Content-Type":"application/json"},body:"{}",signal:AbortSignal.timeout(10000)});
+  if(!r.ok){await r.body?.cancel();return false;}
+  const d=await r.json().catch(()=>null);
+  return d?.mfaRequired===false;
+ }catch{return false;}
+}
 async function authenticate(req:Request,inst:string,admin:SupabaseClient){
  const auth=req.headers.get("authorization")||"";
  if(!auth.startsWith("Bearer "))throw fail("Autenticação necessária.",401);
@@ -71,7 +84,8 @@ async function authenticate(req:Request,inst:string,admin:SupabaseClient){
   const part=jwt.split(".")[1].replace(/-/g,"+").replace(/_/g,"/");
   claims=JSON.parse(atob(part.padEnd(Math.ceil(part.length/4)*4,"=")));
  }catch{throw fail("Sessão não reconhecida.",401);}
- if(claims.sub!==data.user.id||claims.aal!=="aal2")throw fail("É exigida autenticação multifator.",403);
+ if(claims.sub!==data.user.id)throw fail("Sessão não reconhecida.",401);
+ if(!await mfaOk(env("SUPABASE_URL"),publishableKey(),jwt,claims.aal))throw fail("É exigida autenticação multifator para esta instituição.",403);
  const {data:master,error:masterError}=await admin.from("vertice_admins").select("user_id").eq("user_id",data.user.id).maybeSingle();
  if(masterError)throw fail("Verificação de acesso indisponível.",503);
  if(master)return data.user.id;

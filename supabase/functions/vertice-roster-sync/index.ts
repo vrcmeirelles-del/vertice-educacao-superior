@@ -7,7 +7,8 @@ import {groupByCourse,type CourseRef} from "./course-match.ts";
  * Called by pg_cron or Supabase scheduled invocation every hour (header x-cron-secret, conferido no banco).
  * Finds connectors due for sync, fetches roster from IES API, calls batch-link per course.
  *
- * Can also be called manually with {connectorId} by Master or a management role of that institution (MFA/aal2).
+ * Can also be called manually with {connectorId} by Master (MFA) or a management role of that institution
+ * (MFA only when the institution requires it; see vertice_session_security).
  */
 
 const env=(name:string)=>String(Deno.env.get(name)||"");
@@ -160,6 +161,24 @@ async function syncConnector(admin:Admin,connector:Connector){
  }
 }
 
+// MFA opcional na instituição e obrigatório no Master (migração 20261230100001): sem aal2, quem decide é o
+// próprio banco (vertice_session_security, com o token da pessoa). Falha de consulta nega o acesso.
+async function mfaOk(url:string,anonKey:string,jwt:string,aal:unknown){
+ if(aal==="aal2")return true;
+ if(!url||!anonKey)return false;
+ try{
+  const r=await fetch(`${url}/rest/v1/rpc/vertice_session_security`,{method:"POST",
+   headers:{apikey:anonKey,Authorization:`Bearer ${jwt}`,"Content-Type":"application/json"},body:"{}",signal:AbortSignal.timeout(10000)});
+  if(!r.ok){await r.body?.cancel();return false;}
+  const d=await r.json().catch(()=>null);
+  return d?.mfaRequired===false;
+ }catch{return false;}
+}
+const publishableKey=()=>{
+ const raw=env("SUPABASE_PUBLISHABLE_KEYS");
+ if(raw)try{const obj=JSON.parse(raw);return obj.default||Object.values(obj)[0];}catch{}
+ return env("SUPABASE_ANON_KEY");
+};
 const MANAGERS=new Set(["gestor","reitor","diretor_geral","diretor_pedagogico","procurador"]);
 async function canTrigger(req:Request,admin:Admin,institutionId:string){
  const auth=req.headers.get("authorization")||"";
@@ -170,7 +189,8 @@ async function canTrigger(req:Request,admin:Admin,institutionId:string){
  try{
   const part=jwt.split(".")[1].replace(/-/g,"+").replace(/_/g,"/");
   const claims=JSON.parse(atob(part.padEnd(Math.ceil(part.length/4)*4,"=")));
-  if(claims.sub!==data.user.id||claims.aal!=="aal2")return false;
+  if(claims.sub!==data.user.id)return false;
+  if(!await mfaOk(env("SUPABASE_URL"),publishableKey(),jwt,claims.aal))return false;
  }catch{return false;}
  const {data:master}=await admin.from("vertice_admins").select("user_id").eq("user_id",data.user.id).maybeSingle();
  if(master)return true;
@@ -199,7 +219,7 @@ Deno.serve(async req=>{
    const {data}=await admin.from("vertice_api_connectors")
     .select("*").eq("id",String(body.connectorId)).eq("sync_enabled",true).maybeSingle();
    if(!data||!(await canTrigger(req,admin,(data as Connector).institution_id)))
-    return new Response(JSON.stringify({error:"Sincronização reservada à gestão da instituição, com segundo fator."}),{status:403,headers:{"Content-Type":"application/json"}});
+    return new Response(JSON.stringify({error:"Sincronização reservada à gestão da instituição (e ao Master, com segundo fator)."}),{status:403,headers:{"Content-Type":"application/json"}});
    connectors=[data as Connector];
   }else{
    // Scheduled sweep: only the routine with the cron secret (checked in the database).
