@@ -31,7 +31,7 @@ Deno.serve(async (req: Request) => {
     if (authError || !user || user.is_anonymous) return respond(401, { error: 'Sessão inválida.' });
     const body = await req.json();
     if (!UUID.test(body.institutionId || '') || !UUID.test(body.id || '')) return respond(400, { error: 'Documento inválido.' });
-    // RLS aplica vinculo com a instituicao e MFA aal2, inclusive ao master.
+    // RLS aplica vinculo com a instituicao e a regra de MFA (opcional na IES, obrigatoria ao master).
     const { data: doc, error } = await userClient.from('vertice_inep_library')
       .select('id,institution_id,file_name,object_path')
       .eq('institution_id', body.institutionId).eq('id', body.id).eq('active', true).maybeSingle();
