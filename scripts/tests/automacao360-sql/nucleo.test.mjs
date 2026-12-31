@@ -39,6 +39,9 @@ async function setup(t) {
   await db.exec(await readMigration('20261125170000_automacao360_fontes_instrumentos.sql'));
   await db.exec(await readMigration('20261125200000_automacao360_meta_sem_medicao.sql'));
   await db.exec(await readMigration('20261125220000_automacao360_ciclo_operacional.sql'));
+  // 20261230120000: o leitor acadêmico depende dos certificados (testado em certificados.test.mjs); aqui só o
+  // estado da fonte no catálogo, para o catálogo do banco seguir igual a source-map.mjs.
+  { const m = await readMigration('20261230120000_automacao360_certificados_pendentes.sql'); await db.exec(m.slice(m.indexOf('update vertice_automation.rules'))); }
   await db.exec(`
     INSERT INTO public.vertice_institutions VALUES ('${UNITOP}','UNITOP sintética','superior'),('${UNICALDAS}','UNICALDAS sintética','superior');
     INSERT INTO public.vertice_courses VALUES ('${DIR_TOP}','${UNITOP}','Direito','DIR'),('${DIR_CAL}','${UNICALDAS}','Direito','DIR');
