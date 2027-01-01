@@ -1,6 +1,6 @@
 # Modo de operação e sistema de origem
 
-Estado em 01/01/2027: código no PR; migração `20270101160000_modo_operacao_instituicao.sql` em `supabase/migrations_nao_aplicadas/`.
+Estado em 01/01/2027: em produção. Migração `20270101160000_modo_operacao_instituicao.sql` aplicada (sha256 7f90bb02…eab35) e registrada; as 6 instituições seguem em `apoio`, sem decisão registrada.
 
 ## Decisão de produto
 - A Vértice é vendida como **sistema oficial** ou como **apoio** ao sistema acadêmico da IES. A IES escolhe.
