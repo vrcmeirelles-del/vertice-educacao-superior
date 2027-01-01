@@ -48,6 +48,15 @@ async function setup(t) {
     CREATE TABLE vertice_private.m360_links(institution_id uuid PRIMARY KEY);
     CREATE TABLE public.vertice_m360_snapshots(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), institution_id uuid NOT NULL, fetched_at timestamptz NOT NULL DEFAULT now(), fetched_by uuid, payload jsonb NOT NULL);`);
   { const m = await readMigration('20270101100000_automacao360_captacao_m360.sql'); await db.exec(m.slice(m.indexOf('\nbegin;') + 7, m.indexOf('select cron.unschedule(jobid)'))); }
+  // 20270101120000: enade.gap lê a matriz do exame validada (Avalia 360°). Tabelas mínimas como em 20261122130000,
+  // e a chave de competência como em 20261121194400.
+  await db.exec(`CREATE TABLE public.vertice_avalia_exam_matrices(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), institution_id uuid NOT NULL, course_id uuid NOT NULL,
+      exam text NOT NULL, edition text NOT NULL, areas jsonb NOT NULL, status text NOT NULL DEFAULT 'draft', validated_at timestamptz, updated_at timestamptz NOT NULL DEFAULT now());
+    CREATE TABLE public.vertice_avalia_applications(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), institution_id uuid NOT NULL, course_id uuid NOT NULL, draft_id uuid NOT NULL, revision int NOT NULL, status text NOT NULL);
+    CREATE TABLE public.vertice_avalia_draft_revisions(draft_id uuid NOT NULL, revision int NOT NULL, snapshot jsonb NOT NULL, PRIMARY KEY(draft_id, revision));
+    CREATE TABLE public.vertice_avalia_item_scores(application_id uuid NOT NULL, question_id text NOT NULL, outcome text NOT NULL);`);
+  { const m = await read('../../../supabase/migrations/20261121194400_avalia360_curriculum_import.sql'); const s = m.indexOf('create or replace function vertice_private.avalia_competency_key'); await db.exec(m.slice(s, m.indexOf('$$;', s) + 3)); }
+  { const m = await readMigration('20270101120000_automacao360_enade_matriz.sql'); await db.exec(m.slice(m.indexOf('\nbegin;') + 7)); }
   await db.exec(`
     INSERT INTO public.vertice_institutions VALUES ('${UNITOP}','UNITOP sintética','superior'),('${UNICALDAS}','UNICALDAS sintética','superior');
     INSERT INTO public.vertice_courses VALUES ('${DIR_TOP}','${UNITOP}','Direito','DIR'),('${DIR_CAL}','${UNICALDAS}','Direito','DIR');
@@ -475,6 +484,49 @@ test('adaptador pedagógico: matriz publicada, recuperação ativa e alertas tri
   assert.equal(out.results[0].unmapped, 1);
   const kinds = (await db.query('select rule_id from vertice_automation.run_alert order by 1')).rows.map((r) => r.rule_id);
   assert.deepEqual(kinds, ['avalia.recovery', 'curriculum.gap', 'retention.alert']);
+});
+
+test('enade.gap: matriz ENADE validada x questões corrigidas em provas encerradas; rascunho e outro curso fora', async (t) => {
+  const db = await setup(t);
+  const k = (code, title) => 'cmp:' + code.toLowerCase() + '|' + title.toLowerCase();
+  const areas = JSON.stringify([{ key: 'formacao-geral', label: 'Formação Geral', weight: 25, competencies: [] },
+    { key: 'componente-especifico', label: 'CE', weight: 75, competencies: [k('ENADE-DIR-OC07', 'Direito constitucional'), k('ENADE-DIR-OC11', 'Direito penal'), k('ENADE-DIR-H2.4', 'Aplicar, de forma inovadora, métodos adequados de solução de controvérsias')] }]);
+  const snap = (comps, qs) => JSON.stringify({ meta: { declaredPedagogy: { competencies: comps } }, questions: qs });
+  await db.exec(`
+    INSERT INTO public.vertice_avalia_exam_matrices(id,institution_id,course_id,exam,edition,areas,status,validated_at) VALUES
+      ('${id(701)}','${UNITOP}','${DIR_TOP}','enade','2025','${areas}','validated', now() - interval '1 day'),
+      ('${id(702)}','${UNITOP}','${DIR_TOP}','enade','2028','[{"key":"x","label":"x","weight":1,"competencies":["cmp:a|b"]}]','draft', null),
+      ('${id(703)}','${UNITOP}','${DIR_TOP}','oab','45','${areas}','validated', now());
+    INSERT INTO public.vertice_avalia_draft_revisions VALUES
+      ('${id(711)}',1,'${snap([{ id: 'c1', code: 'ENADE-DIR-OC07', title: 'Direito constitucional' }, { id: 'c2', code: 'ENADE-DIR-OC11', title: 'Direito penal' }], [{ id: 'q1', competencyIds: ['c1'] }, { id: 'q2', competencyIds: ['c2'] }])}'),
+      ('${id(712)}',1,'${snap([{ id: 'c3', code: 'ENADE-DIR-H2.4', title: 'Aplicar, de forma inovadora, métodos adequados de solução de controvérsias' }], [{ id: 'q1', competencyIds: ['c3'] }])}');
+    INSERT INTO public.vertice_avalia_applications(id,institution_id,course_id,draft_id,revision,status) VALUES
+      ('${id(721)}','${UNITOP}','${DIR_TOP}','${id(711)}',1,'closed'),
+      ('${id(722)}','${UNITOP}','${DIR_TOP}','${id(712)}',1,'open'),
+      ('${id(723)}','${UNICALDAS}','${DIR_CAL}','${id(712)}',1,'closed');
+    -- q1 (constitucional) corrigida; q2 (penal) só pendente; a H2.4 só em prova aberta ou de outra IES.
+    INSERT INTO public.vertice_avalia_item_scores VALUES ('${id(721)}','q1','correct'),('${id(721)}','q2','pending'),('${id(722)}','q1','correct'),('${id(723)}','q1','correct');`);
+  const rpc = svcRpc(db);
+  const src = await rpc('vertice_automation_source_pedagogical', { p_institution: UNITOP, p_course: DIR_TOP });
+  const e = src.groups.filter((x) => x.ruleId === 'enade.gap');
+  assert.equal(e.length, 1);
+  assert.equal(e[0].id, 'enade:' + id(701)); // a OAB e o rascunho não entram
+  assert.equal(e[0].matrixVersion, 'ed-2025');
+  assert.equal(e[0].required.length, 3);
+  assert.equal(e[0].covered.length, 1);
+  assert.ok([...e[0].required, e[0].reviewId, e[0].id].every((x) => /^[a-zA-Z0-9:._-]{1,150}$/.test(x)));
+  assert.equal((await db.query(`select source_status from vertice_automation.rules where id = 'enade.gap'`)).rows[0].source_status, 'identificada');
+  const cfg = (await propose(db, GESTOR_TOP, UNITOP, DIR_TOP, ['enade.gap'])).rows[0].id;
+  await approve(db, GESTOR2_TOP, cfg);
+  const out = await runAll({ rpc });
+  assert.equal(out.results[0].status, 'evaluated');
+  const alerts = (await db.query('select rule_id, priority from vertice_automation.run_alert')).rows;
+  assert.deepEqual(alerts, [{ rule_id: 'enade.gap', priority: 'P0' }]);
+  // Lacunas: penal (só pendente) e H2.4 (só em prova aberta ou de outra IES).
+  assert.equal(e[0].required.filter((x) => !e[0].covered.includes(x)).length, 2);
+  // Sem matriz validada, a regra se abstém.
+  await db.exec(`UPDATE public.vertice_avalia_exam_matrices SET status = 'archived' WHERE id = '${id(701)}'`);
+  assert.equal((await rpc('vertice_automation_source_pedagogical', { p_institution: UNITOP, p_course: DIR_TOP })).groups.filter((x) => x.ruleId === 'enade.gap').length, 0);
 });
 
 test('toda chave estrangeira do schema vertice_automation tem índice que a cobre', async (t) => {

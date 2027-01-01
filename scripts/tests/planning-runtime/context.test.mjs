@@ -3,6 +3,11 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { PGlite } from "@electric-sql/pglite";
 const id = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+// Semestre corrente pela mesma regra das funções (fuso America/Sao_Paulo; jan–jun = /1) e o seguinte.
+// Os testes de período futuro usam estes valores para não quebrar na virada do semestre.
+const saoPaulo = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit" }).formatToParts(new Date());
+const YEAR = Number(saoPaulo.find((p) => p.type === "year").value), HALF = Number(saoPaulo.find((p) => p.type === "month").value) <= 6 ? 1 : 2;
+const CUR = `${YEAR}/${HALF}`, NEXT = HALF === 1 ? `${YEAR}/2` : `${YEAR + 1}/1`;
 async function fixture(t, { beforeMigration = false } = {}) {
   const db = new PGlite();
   await db.waitReady;
@@ -303,7 +308,8 @@ test("objective links require exact version, course and rationale; changed draft
 test("history is filtered before limit; human review checks role and institution and does not change plans", async (t) => {
   const { db, auth, rpc } = await fixture(t);
   await auth(2);
-  const job = await rpc("start", { course_id: id(21) });
+  // Semestre explícito: sem ele o padrão segue o relógio e mudaria na virada do semestre.
+  const job = await rpc("start", { course_id: id(21), semester: "2026/2" });
   await db.exec("RESET ROLE");
   await db.query(
     `UPDATE vertice_sapiens_planning_analyses SET status='pending_review',result='{"schema_version":2}' WHERE id=$1`,
@@ -376,11 +382,11 @@ test("future academic periods, absent risk source and small learning groups rema
   const { db, auth, rpc } = await fixture(t);
   await db.exec("DROP VIEW public.v_student_evasion_risk");
   await db.query(
-    `INSERT INTO vertice_learning_course_metrics(institution_id,course_id,semester,subject_code,module,competency,participants) VALUES($1,$2,'2026/2','LAW','oab','A',4),($1,$2,'2027/1','LAW','oab','A',10)`,
+    `INSERT INTO vertice_learning_course_metrics(institution_id,course_id,semester,subject_code,module,competency,participants) VALUES($1,$2,'2026/2','LAW','oab','A',4),($1,$2,'${NEXT}','LAW','oab','A',10)`,
     [id(11), id(21)],
   );
   await auth(1);
-  const job = await rpc("start", { course_id: id(21), semester: "2027/1" });
+  const job = await rpc("start", { course_id: id(21), semester: NEXT });
   const c = job.context.courses[0];
   assert.equal(c.permanence.status, "unavailable");
   assert.equal(c.learning_history.length, 0);
@@ -388,7 +394,7 @@ test("future academic periods, absent risk source and small learning groups rema
   assert.equal(c.stats, null);
   assert.equal(c.previous_stats, null);
   assert.equal(job.context.collection_rules.future_academic_period, true);
-  assert.ok(c.enrollment_history.every((h) => h.semester <= "2026/2"));
+  assert.ok(c.enrollment_history.every((h) => h.semester <= CUR));
 });
 test("direct action documents require current human approval and scoped institution; active upload alone is insufficient", async (t) => {
   const { db, auth, rpc } = await fixture(t);
@@ -436,7 +442,8 @@ test("direct action documents require current human approval and scoped institut
 test("default semester excludes future enrollment when no observed semester exists", async (t) => {
   const { db, auth, rpc } = await fixture(t);
   await db.exec(
-    "DELETE FROM vertice_app.semester_plannings; DELETE FROM vertice_course_semester_stats WHERE semestre NOT LIKE '2027/%'",
+    `DELETE FROM vertice_app.semester_plannings; DELETE FROM vertice_course_semester_stats;
+     INSERT INTO vertice_course_semester_stats(institution_id,codigo,semestre,matriculados) VALUES('${id(11)}','027','${NEXT}',999)`,
   );
   await auth(2);
   const { context } = await rpc("start", { course_id: id(21) });
