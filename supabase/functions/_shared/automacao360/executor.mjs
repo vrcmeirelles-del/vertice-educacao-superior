@@ -9,13 +9,13 @@ import {evaluate} from './engine.mjs';
 import {prepareShadowReceipt} from './persistence.mjs';
 import {RULES} from './catalog.mjs';
 
-export const EXECUTOR_VERSION = '2026.12-executor.8';
+export const EXECUTOR_VERSION = '2026.12-executor.9';
 export const SYSTEM_ACTOR_ID = '00000000-0000-4000-8000-000000000360';
 const PLANNING = ['pei.overdue', 'cpa.pending', 'goal.unmeasured'];
 const byModuleIds = (mods) => RULES.filter((r) => mods.includes(r.module)).map((r) => r.id);
 // Regras com adaptador de fonte real. As demais ficam "sem adaptador" (execução parcial), nunca silenciosas.
 export const SUPPORTED = Object.freeze(['repo.overdue', 'repo.due', ...PLANNING, 'tcc.due', 'tcc.overdue',
-  'internship.due', 'internship.overdue', 'teaching.documents', 'teaching.pending', 'extension.certificates', 'alumni.pending', 'competition.change',
+  'internship.due', 'internship.overdue', 'teaching.documents', 'teaching.pending', 'extension.certificates', 'alumni.pending', 'competition.change', 'capture.stale', 'capture.sla',
   'curriculum.gap', 'avalia.recovery', 'retention.alert', ...byModuleIds(['Instrumentos de Avaliação'])]);
 const MAX_CONFIGS = 500;
 // Mesma partição de famílias de native-integration.mjs, para ler cada fonte uma vez antes da execução.

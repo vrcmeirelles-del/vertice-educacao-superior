@@ -81,3 +81,68 @@ describe('Matrícula 360° → Vértice: indicadores agregados', () => {
     expect(atingimento(sanitizeIndicadores(remote()).coortes[0] as any)).toBeCloseTo(53 / 98);
   });
 });
+
+const atendimento = (o: Record<string, unknown> = {}) => ({
+  politica: { versao: 'captacao-sla-v1-2du', dias_uteis: 2, fuso: 'America/Sao_Paulo', feriados_descontados: false, janela_dias: 30, conta_como_atendimento: 'texto do Matrícula 360°' },
+  gerado_em: '2026-12-03T12:00:00.123456+00:00',
+  totais: { sem_atendimento: 5, prazos_vencidos: 8, no_prazo: 2, fora_do_prazo: 5, sem_registro: 1 },
+  cursos: [{ curso_id: 7, codigo_vertice: 'DIR-N', sem_atendimento: 4, prazos_vencidos: 7, no_prazo: 2, fora_do_prazo: 4, sem_registro: 1 },
+    { curso_id: 8, codigo_vertice: null, sem_atendimento: 1, prazos_vencidos: 1, no_prazo: 0, fora_do_prazo: 1, sem_registro: 0 }], ...o });
+
+describe('Matrícula 360° → Vértice: prazo de atendimento da captação', () => {
+  it('guarda a política e as contagens por curso, e descarta qualquer outro campo', () => {
+    const s = sanitizeIndicadores(remote({ atendimento: atendimento({ cursos: [{ ...atendimento().cursos[0], nome: 'Pessoa X', email: 'x@exemplo.invalid' }] }) })) as any;
+    expect(s.atendimento.politica).toEqual({ versao: 'captacao-sla-v1-2du', dias_uteis: 2, janela_dias: 30, fuso: 'America/Sao_Paulo', feriados_descontados: false });
+    expect(s.atendimento.gerado_em).toBe('2026-12-03T12:00:00Z');
+    expect(s.atendimento.cursos[0]).toEqual({ curso_id: 7, codigo_vertice: 'DIR-N', sem_atendimento: 4, prazos_vencidos: 7, no_prazo: 2, fora_do_prazo: 4, sem_registro: 1 });
+    expect(JSON.stringify(s)).not.toContain('exemplo.invalid');
+  });
+  it('sem o bloco, nada de atendimento (não vira zero)', () => { expect('atendimento' in sanitizeIndicadores(remote())).toBe(false); });
+  it('recusa política fora do padrão, contagem negativa, soma incoerente e código de curso suspeito', () => {
+    const p = atendimento().politica;
+    expect(() => sanitizeIndicadores(remote({ atendimento: atendimento({ politica: { ...p, versao: 'captacao-sla-v1-3du' } }) }))).toThrow();
+    expect(() => sanitizeIndicadores(remote({ atendimento: atendimento({ politica: { ...p, janela_dias: 7 } }) }))).toThrow();
+    expect(() => sanitizeIndicadores(remote({ atendimento: atendimento({ totais: { ...atendimento().totais, sem_atendimento: -1 } }) }))).toThrow();
+    expect(() => sanitizeIndicadores(remote({ atendimento: atendimento({ totais: { ...atendimento().totais, prazos_vencidos: 3 } }) }))).toThrow();
+    expect(() => sanitizeIndicadores(remote({ atendimento: atendimento({ cursos: [{ ...atendimento().cursos[0], codigo_vertice: "x'; drop" }] }) }))).toThrow();
+  });
+});
+
+function cronFixture(opt: { ok?: boolean; linked?: unknown } = {}) {
+  const calls: any[] = [];
+  const admin = {
+    rpc: async (name: string, args: any) => {
+      calls.push(['admin-rpc', name, args]);
+      if (name === 'vertice_espelho_cron_ok') return { data: opt.ok ?? true, error: null };
+      if (name === 'vertice_m360_linked_institutions') return { data: opt.linked ?? [inst, 'não-uuid'], error: null };
+      return { data: { endpoint: 'https://abcdefghijklmnopqrst.supabase.co', publishable_key: 'sb_publishable_ficticia_0123456789', key: KEY }, error: null };
+    },
+    from: (table: string) => {
+      const q: any = { select: () => q, eq: () => q, order: () => q, limit: () => q, maybeSingle: async () => ({ data: null, error: null }),
+        insert: (row: any) => { calls.push(['insert', table, row]); return table === 'vertice_audit' ? Promise.resolve({ error: null }) : { select: () => ({ single: async () => ({ data: { id: 's1', fetched_at: '2026-12-03T12:00:01Z', payload: row.payload }, error: null }) }) }; } };
+      return q;
+    },
+  };
+  const fetchImpl = (async (url: URL) => { calls.push(['fetch', String(url)]); return new Response(JSON.stringify(remote({ atendimento: atendimento() })), { status: 200 }); }) as unknown as typeof fetch;
+  const handler = createM360Handler((_u: string, key: string) => { calls.push(['client', key]); return admin; },
+    (k: string) => ({ SUPABASE_URL: 'https://example.invalid', SUPABASE_ANON_KEY: 'anon', SUPABASE_SERVICE_ROLE_KEY: 'server-only' } as Record<string, string>)[k], fetchImpl, () => Date.parse('2026-12-03T12:10:00Z'));
+  const run = (secret: string) => handler(new Request('https://example.invalid/functions/v1/vertice-m360-indicadores', { method: 'POST', headers: { 'x-cron-secret': secret }, body: '{}' }));
+  return { run, calls };
+}
+
+describe('Matrícula 360° → Vértice: leitura diária agendada', () => {
+  const SECRET = 's'.repeat(40);
+  it('sem segredo válido não lê nada', async () => {
+    let f = cronFixture(); expect((await f.run('curto')).status).toBe(403); expect(f.calls.some((c) => c[0] === 'fetch')).toBe(false);
+    f = cronFixture({ ok: false }); expect((await f.run(SECRET)).status).toBe(403); expect(f.calls.some((c) => c[1] === 'vertice_m360_linked_institutions' || c[0] === 'fetch')).toBe(false);
+  });
+  it('lê as instituições vinculadas, grava sem usuário e audita como rotina', async () => {
+    const f = cronFixture(); const r = await f.run(SECRET); expect(r.status).toBe(200);
+    const body = await r.json(); expect(body.institutions).toBe(1); expect(body.results[0]).toEqual({ institutionId: inst, status: 200, code: 'saved' });
+    const saved = f.calls.find((c) => c[0] === 'insert' && c[1] === 'vertice_m360_snapshots')[2];
+    expect(saved.fetched_by).toBeNull(); expect(saved.payload.atendimento.totais.fora_do_prazo).toBe(5);
+    expect(f.calls.find((c) => c[0] === 'insert' && c[1] === 'vertice_audit')[2]).toMatchObject({ actor: null, action: 'refresh_cron' });
+    expect(f.calls.some((c) => c[0] === 'client' && c[1] === 'anon')).toBe(false);
+    expect(JSON.stringify(body)).not.toContain(KEY);
+  });
+});

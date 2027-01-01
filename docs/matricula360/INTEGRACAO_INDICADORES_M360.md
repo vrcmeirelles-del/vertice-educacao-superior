@@ -65,3 +65,22 @@ Equipe e leitores não veem o painel.
 - Números por curso com poucas oportunidades podem permitir inferências em turmas muito pequenas. Hoje só o NPS é suprimido abaixo de 5. Se a instituição pedir, dá para estender a supressão às contagens.
 - Custos não são rateados por curso. O custo por matrícula usa os ingressantes atribuídos a campanha.
 - Para cortar a integração na hora, a instituição revoga a chave no Matrícula 360°. O painel passa a mostrar "chave recusada".
+
+## Prazo de atendimento da captação (Automação 360°) — 01/01/2027
+
+Decisão do responsável: o Matrícula 360° é o CRM da Vértice, com prazo de primeiro atendimento de **2 dias úteis**.
+
+- **No Matrícula 360°** (migração 49, `supabase/APLICAR-049-NO-SQL-EDITOR.sql`), `rpc_api_indicadores` passa a devolver o bloco `atendimento`. Ele traz a política versionada (`captacao-sla-v1-2du`) e, por curso, só contagens, com o código do curso na Vértice (`codigo_vertice`).
+  - Dias úteis: segunda a sexta, fuso America/Sao_Paulo. Feriados não são descontados.
+  - Conta como atendimento: contato de saída da equipe (ligação, WhatsApp, e-mail, visita, reunião) ou tarefa de primeiro contato concluída.
+- **Na Vértice**, a função `vertice-m360-indicadores` filtra o bloco campo a campo.
+  - Além do botão, ela roda todo dia às 05h13 (Brasília), pela rotina `vertice-m360-indicadores-daily`, com o segredo de rotina conferido no banco.
+  - A fonte estratégica da Automação 360° lê o último instantâneo:
+    - `capture.stale`: leads ainda em "novo", sem atendimento e com prazo vencido;
+    - `capture.sla`: prazos vencidos nos últimos 30 dias sem atendimento no prazo.
+  - Instituição sem vínculo não gera entrada. Instituição vinculada sem dado, ou curso sem código correspondente, gera pendência na execução, sem alerta e sem zero.
+- **Para ligar:**
+  1. Aplicar a migração 49 no Matrícula 360°.
+  2. Preencher o código da Vértice nos cursos do Matrícula 360°.
+  3. O Master vincula a instituição (chave de indicadores).
+  4. A gestão aprova uma configuração da Automação 360° com as duas regras (duas pessoas, com segundo fator).

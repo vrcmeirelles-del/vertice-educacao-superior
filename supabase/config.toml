@@ -40,9 +40,10 @@ verify_jwt = true
 [functions.vertice-automacao360-run]
 verify_jwt = false
 
-# Matrícula 360°: indicadores agregados; o handler e a RPC exigem JWT, AAL2 e papel de Gestor ou Master.
+# Matrícula 360°: indicadores agregados. Duas entradas, ambas verificadas no handler:
+# usuário (JWT + papel Gestor/Master, conferidos no banco) ou rotina diária (x-cron-secret conferido no banco).
 [functions.vertice-m360-indicadores]
-verify_jwt = true
+verify_jwt = false
 
 # Matrícula 360°: acolhida dos alunos efetivados. Duas entradas, ambas verificadas no handler:
 # usuário (JWT + papel Gestor/Master com AAL2, conferidos no banco) ou rotina agendada (x-cron-secret conferido no banco).
