@@ -150,7 +150,7 @@ Modelo **híbrido**, decidido pelo responsável. A secretaria emite a partir de 
 2. Recriar `vertice_private.sec_document_json`, `vertice_private.sec_document_guard` e `public.vertice_certificate_verify` com o texto da migração `20270101230000`.
 3. Se nenhuma declaração de frequência tiver sido entregue, apagar os documentos `declaracao_frequencia`, remover as colunas `attendance_*` e restaurar o check de `kind`.
 
-## Bloco 4 — Histórico escolar parcial (migração `20270102100000_secretaria_historico_parcial.sql`, não aplicada)
+## Bloco 4 — Histórico escolar parcial (migração `20270102100000_secretaria_historico_parcial.sql`, aplicada em 02/01/2027)
 
 A secretaria emite o documento a partir de um protocolo "Histórico escolar parcial" que esteja aberto ou em análise. Ele fica na mesma tabela das declarações e tem as mesmas garantias: conteúdo imutável com sha256, código verificável, revogação pela gestão e um documento vigente por protocolo.
 
