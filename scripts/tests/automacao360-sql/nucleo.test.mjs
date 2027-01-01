@@ -42,6 +42,12 @@ async function setup(t) {
   // 20261230120000: o leitor acadêmico depende dos certificados (testado em certificados.test.mjs); aqui só o
   // estado da fonte no catálogo, para o catálogo do banco seguir igual a source-map.mjs.
   { const m = await readMigration('20261230120000_automacao360_certificados_pendentes.sql'); await db.exec(m.slice(m.indexOf('update vertice_automation.rules'))); }
+  // 20270101100000: captação pelo Matrícula 360°. Tabelas do vínculo e dos instantâneos como em 20261203120000;
+  // a rotina agendada (pg_cron) fica de fora do PGlite.
+  await db.exec(`ALTER TABLE public.vertice_institutions ADD COLUMN IF NOT EXISTS status text DEFAULT 'ativa';
+    CREATE TABLE vertice_private.m360_links(institution_id uuid PRIMARY KEY);
+    CREATE TABLE public.vertice_m360_snapshots(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), institution_id uuid NOT NULL, fetched_at timestamptz NOT NULL DEFAULT now(), fetched_by uuid, payload jsonb NOT NULL);`);
+  { const m = await readMigration('20270101100000_automacao360_captacao_m360.sql'); await db.exec(m.slice(m.indexOf('\nbegin;') + 7, m.indexOf('select cron.unschedule(jobid)'))); }
   await db.exec(`
     INSERT INTO public.vertice_institutions VALUES ('${UNITOP}','UNITOP sintética','superior'),('${UNICALDAS}','UNICALDAS sintética','superior');
     INSERT INTO public.vertice_courses VALUES ('${DIR_TOP}','${UNITOP}','Direito','DIR'),('${DIR_CAL}','${UNICALDAS}','Direito','DIR');
@@ -517,8 +523,8 @@ test('leitor de instrumentos: evidência, cobertura, arquivos parados, conceito 
       ('${UNITOP}','${DIR_TOP}','1.1','nao_conforme',null),('${UNITOP}','${DIR_TOP}','1.2','parcial','Coordenação'),
       ('${UNITOP}','${DIR_TOP}','1.3','conforme',null),('${UNITOP}',null,'1.1','parcial','  ');
     INSERT INTO public.vertice_instrumento_ciclo(institution_id,milestone,target_year,status) VALUES
-      ('${UNITOP}','enade', extract(year from now())::int - 1,'pendente'),('${UNITOP}','cpa', extract(year from now())::int - 1,'concluido'),
-      ('${UNITOP}','visita', extract(year from now())::int + 2,'pendente');`);
+      ('${UNITOP}','enade', extract(year from now() at time zone 'America/Araguaina')::int - 1,'pendente'),('${UNITOP}','cpa', extract(year from now() at time zone 'America/Araguaina')::int - 1,'concluido'),
+      ('${UNITOP}','visita', extract(year from now() at time zone 'America/Araguaina')::int + 2,'pendente');`); // ano no fuso da IES (TO), como a fonte
   const rpc = svcRpc(db);
   const metric = (src, module) => src.entries.find((e) => e.module === module);
   const c = await rpc('vertice_automation_source_instrumental', { p_institution: UNITOP, p_course: DIR_TOP });
@@ -646,4 +652,38 @@ test('recibo: regra declarada avaliada fora da configuração é recusada; modo 
   const { receipt } = await execute(db);
   const forged = { ...receipt, runId: randomUUID(), evaluatedRules: ['pei.overdue'] };
   await assert.rejects(as(db, null, 'select public.vertice_automation_record_run($1)', [forged], { role: 'service_role', aal: null }), /fora da configuração/);
+});
+
+test('captação pelo Matrícula 360°: estoque sem atendimento e prazo vencido viram alerta; sem vínculo nada; sem dado, pendência', async (t) => {
+  const db = await setup(t);
+  const rpc = svcRpc(db);
+  const cap = async (inst, course) => (await rpc('vertice_automation_source_strategic', { p_institution: inst, p_course: course })).entries.filter((e) => e.module === 'capture');
+  assert.deepEqual(await cap(UNITOP, null), []); // sem vínculo: nenhuma entrada
+  await db.exec(`INSERT INTO vertice_private.m360_links VALUES ('${UNITOP}')`);
+  const semDado = await cap(UNITOP, null);
+  assert.equal(semDado.length, 1); assert.equal(semDado[0].complete, false); // vinculada sem instantâneo: pendência, não zero
+  await db.query(`INSERT INTO public.vertice_m360_snapshots(institution_id, payload) VALUES ($1, $2)`, [UNITOP, JSON.stringify({ contrato: 'm360.indicadores.v1',
+    atendimento: { politica: { versao: 'captacao-sla-v1-2du', dias_uteis: 2, janela_dias: 30, fuso: 'America/Sao_Paulo', feriados_descontados: false },
+      gerado_em: new Date(Date.now() - 60000).toISOString().replace(/\.\d{3}Z$/, 'Z'),
+      totais: { sem_atendimento: 3, prazos_vencidos: 6, no_prazo: 3, fora_do_prazo: 2, sem_registro: 1 },
+      cursos: [{ curso_id: 1, codigo_vertice: 'DIR', sem_atendimento: 2, prazos_vencidos: 4, no_prazo: 2, fora_do_prazo: 1, sem_registro: 1 },
+        { curso_id: 2, codigo_vertice: 'dir', sem_atendimento: 1, prazos_vencidos: 1, no_prazo: 1, fora_do_prazo: 0, sem_registro: 0 },
+        { curso_id: 3, codigo_vertice: null, sem_atendimento: 0, prazos_vencidos: 1, no_prazo: 0, fora_do_prazo: 1, sem_registro: 0 }] } })]);
+  const [ies] = await cap(UNITOP, null);
+  assert.equal(ies.complete, true); assert.equal(ies.policyVersion, 'captacao-sla-v1-2du');
+  assert.deepEqual(ies.metrics, { unattendedLeads: 3, slaBreaches: 2 });
+  const [dir] = await cap(UNITOP, DIR_TOP);
+  assert.deepEqual(dir.metrics, { unattendedLeads: 3, slaBreaches: 1 }); // dois cursos do Matrícula 360° com o código DIR somam
+  assert.deepEqual(await cap(UNICALDAS, DIR_CAL), []); // outra IES, sem vínculo
+  await db.exec(`UPDATE public.vertice_courses SET code = 'SEM' WHERE id = '${DIR_TOP}'`);
+  assert.equal((await cap(UNITOP, DIR_TOP))[0].complete, false); // curso sem correspondência: pendência
+  await db.exec(`UPDATE public.vertice_courses SET code = 'DIR' WHERE id = '${DIR_TOP}'`);
+  await assert.rejects(as(db, GESTOR_TOP, 'select public.vertice_m360_linked_institutions()'), /permission denied/);
+  assert.deepEqual(await rpc('vertice_m360_linked_institutions', {}), [UNITOP]);
+  const cfg = (await propose(db, GESTOR_TOP, UNITOP, null, ['capture.stale', 'capture.sla'])).rows[0].id;
+  await approve(db, GESTOR2_TOP, cfg);
+  const out = await runAll({ rpc });
+  assert.equal(out.results[0].status, 'evaluated');
+  const kinds = (await db.query('select rule_id, count(*)::int n from vertice_automation.run_alert group by 1 order by 1')).rows;
+  assert.deepEqual(kinds, [{ rule_id: 'capture.sla', n: 1 }, { rule_id: 'capture.stale', n: 1 }]);
 });
