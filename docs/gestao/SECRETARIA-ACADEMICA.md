@@ -81,7 +81,7 @@ delete from public.vertice_module_catalog where code = 'GEST_SECRETARIA_ACADEMIC
 ```
 A função de borda anterior continua compatível: se a RPC faltar, o campo `requests` volta como `{unavailable: true}` e a aba não aparece.
 
-## Bloco 2 — Declaração de matrícula (migração `20270101230000_secretaria_declaracao_matricula.sql`)
+## Bloco 2 — Declaração de matrícula (migração `20270101230000_secretaria_declaracao_matricula.sql`, aplicada em 01/01/2027)
 
 A secretaria emite a declaração **a partir de um protocolo "Declaração de matrícula"** que esteja aberto ou em análise. Ao emitir, o protocolo passa a "atendido" e o aluno recebe o código e baixa o PDF na Área do Estudante.
 
