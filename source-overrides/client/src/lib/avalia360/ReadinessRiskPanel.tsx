@@ -82,7 +82,7 @@ export default function ReadinessRiskPanel({institutionId,courseId,courseName}:{
     </span></li>)}</ul>
    {!editing&&<div style={{display:'flex',gap:6,flexWrap:'wrap'}}>
     <button type="button" style={btn(false)} onClick={()=>setEditing({exam:'enade',label:'ENADE · '+courseName,edition:'',sourceRef:'',areas:ENADE_TEMPLATE.map(a=>({...a}))})}>Nova matriz ENADE (modelo 25% FG / 75% CE)</button>
-    <button type="button" style={btn(false)} onClick={()=>setEditing({exam:'enade',label:'ENADE Direito '+ENADE_DIREITO_2025_EDITION+' · '+courseName,edition:ENADE_DIREITO_2025_EDITION,sourceRef:ENADE_DIREITO_2025_SOURCE,areas:enadeDireito2025Areas()})}>Nova matriz ENADE Direito 2025 (Portaria Inep 347/2025)</button>
+    <button type="button" style={btn(false)} onClick={()=>setEditing({exam:'enade',label:'ENADE Direito '+ENADE_DIREITO_2025_EDITION+' · '+courseName,edition:ENADE_DIREITO_2025_EDITION,sourceRef:ENADE_DIREITO_2025_SOURCE,areas:enadeDireito2025Areas()})}>Nova matriz ENADE Direito 2025 (Portarias Inep 347 e 339/2025)</button>
     <button type="button" style={btn(false)} onClick={()=>setEditing({exam:'oab',label:'OAB 1ª fase',edition:'',sourceRef:'',areas:[]})}>Nova matriz OAB</button>
    </div>}
    {editing&&<fieldset style={{border:'1px solid '+line,borderRadius:10,padding:12,marginTop:8}}>
@@ -111,7 +111,7 @@ export default function ReadinessRiskPanel({institutionId,courseId,courseName}:{
      <button type="button" style={btn(true)} disabled={busy} onClick={()=>void saveMatrix()}>Salvar rascunho</button>
      <button type="button" style={btn(false)} onClick={()=>setEditing(null)}>Cancelar</button>
     </div>
-    {editing.exam==='enade'&&<p style={{fontSize:12,color:'#7A4B00'}}>Modelo: a nota do ENADE combina formação geral (25%) e componente específico (75%). Confira no edital da edição antes de validar.{editing.sourceRef===ENADE_DIREITO_2025_SOURCE&&' Itens do componente específico: as 10 habilidades (art. 5º) e os 20 objetos de conhecimento (art. 6º) da Portaria Inep 347/2025. A portaria não fixa peso por objeto; a formação geral tem portaria própria e entra sem itens. Para a cobertura contar, cadastre os itens com o mesmo código e título na Construção Curricular e importe-os nos cadernos.'}</p>}
+    {editing.exam==='enade'&&<p style={{fontSize:12,color:'#7A4B00'}}>Modelo: a nota do ENADE combina formação geral (25%) e componente específico (75%). Confira no edital da edição antes de validar.{editing.sourceRef===ENADE_DIREITO_2025_SOURCE&&' Itens: formação geral com as 10 habilidades e os 12 objetos da Portaria Inep 339/2025; componente específico com as 10 habilidades e os 20 objetos da Portaria Inep 347/2025. As portarias não fixam peso por objeto. Para a cobertura contar, cadastre os itens com o mesmo código e título na Construção Curricular e importe-os nos cadernos.'}</p>}
    </fieldset>}
 
    <h4 style={{margin:'16px 0 6px'}}>Prontidão</h4>
