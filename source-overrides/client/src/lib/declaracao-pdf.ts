@@ -1,5 +1,6 @@
 /**
- * declaracao-pdf.ts — Declaração de matrícula emitida pela secretaria (vertice_gestao_sec_declaration_issue).
+ * declaracao-pdf.ts — Declarações emitidas pela secretaria: matrícula (vertice_gestao_sec_declaration_issue) e
+ * frequência (vertice_gestao_sec_attendance_declaration_issue, regra sec-frequencia-v1).
  * O PDF só imprime o que o banco registrou; o QR leva à mesma verificação pública dos certificados.
  */
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
@@ -9,7 +10,12 @@ import { VERIFY_BASE, center, safe, verifyUrl, wrap } from './certificate-pdf';
 export type DeclarationData = {
   code: string; status: 'emitido' | 'revogado'; holderName: string; enrollmentCode: string | null; courseName: string | null; semester: number | null;
   academicPeriod: string; purpose: string | null; signerName: string; signerRole: string; issuedAt: string; institution: string;
+  kind?: 'declaracao_matricula' | 'declaracao_frequencia'; attendanceBasis?: 'importada' | 'atestada' | null;
+  attendancePct?: number | null; attendanceDisciplines?: number | null;
 };
+export const DECLARATION_TITLE = { declaracao_matricula: 'Declaração de matrícula', declaracao_frequencia: 'Declaração de frequência' } as const;
+const kindOf = (d: DeclarationData) => d.kind ?? 'declaracao_matricula';
+const pct = (n: number) => `${n.toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`;
 const dia = (iso: string) => iso.slice(0, 10).split('-').reverse().join('/');
 
 /** Frase-padrão. Sem semestre ou curso no cadastro, o trecho é omitido; nada é presumido. */
@@ -18,19 +24,28 @@ export function fraseDeclaracao(d: DeclarationData): string {
   const mat = d.enrollmentCode ? `, matrícula ${d.enrollmentCode},` : '';
   const curso = d.courseName ? ` no curso de ${d.courseName}` : '';
   const sem = d.semester ? `, ${d.semester}º semestre,` : '';
-  return `Declaramos${fins} que ${d.holderName}${mat} está regularmente matriculado(a)${curso}${sem} no período letivo ${d.academicPeriod}, `
-    + `conforme o registro acadêmico desta instituição na data de emissão.`;
+  const base = `Declaramos${fins} que ${d.holderName}${mat} está regularmente matriculado(a)${curso}${sem}`;
+  if (kindOf(d) === 'declaracao_frequencia') {
+    if (d.attendanceBasis === 'importada' && d.attendancePct != null) {
+      const n = d.attendanceDisciplines ?? 0;
+      return `${base} e registra frequência de ${pct(d.attendancePct)} no período letivo ${d.academicPeriod}, apurada em ${n} `
+        + `${n === 1 ? 'disciplina' : 'disciplinas'} do resumo de frequência desta instituição disponível na data de emissão.`;
+    }
+    return `${base} e frequenta regularmente as atividades acadêmicas do período letivo ${d.academicPeriod}, `
+      + `conforme atestado pela secretaria acadêmica desta instituição na data de emissão.`;
+  }
+  return `${base} no período letivo ${d.academicPeriod}, conforme o registro acadêmico desta instituição na data de emissão.`;
 }
 
 export async function buildDeclarationPdf(d: DeclarationData): Promise<Uint8Array> {
   if (d.status !== 'emitido') throw new Error('Documento revogado não é impresso.');
   const doc = await PDFDocument.create();
-  doc.setTitle(`Declaração de matrícula ${d.code}`); doc.setProducer('Vértice'); doc.setCreator('Vértice');
+  doc.setTitle(`${DECLARATION_TITLE[kindOf(d)]} ${d.code}`); doc.setProducer('Vértice'); doc.setCreator('Vértice');
   const regular = await doc.embedFont(StandardFonts.Helvetica), bold = await doc.embedFont(StandardFonts.HelveticaBold);
   const W = 595.28, H = 841.89, azul = rgb(0.12, 0.31, 0.56), cinza = rgb(0.3, 0.37, 0.45);
   const page = doc.addPage([W, H]);
   center(page, safe(d.institution.toUpperCase()), H - 90, bold, 13, azul);
-  center(page, 'DECLARAÇÃO DE MATRÍCULA', H - 160, bold, 20);
+  center(page, safe(DECLARATION_TITLE[kindOf(d)].toUpperCase()), H - 160, bold, 20);
   let y = H - 230;
   for (const line of wrap(safe(fraseDeclaracao(d)), regular, 13, W - 150)) { page.drawText(line, { x: 75, y, size: 13, font: regular }); y -= 21; }
   page.drawText(safe(`Emitida em ${dia(d.issuedAt)}.`), { x: 75, y: y - 20, size: 11, font: regular, color: cinza });
@@ -49,6 +64,6 @@ export async function buildDeclarationPdf(d: DeclarationData): Promise<Uint8Arra
 export async function downloadDeclaration(d: DeclarationData) {
   const bytes = await buildDeclarationPdf(d);
   const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: 'application/pdf' }));
-  const a = document.createElement('a'); a.href = url; a.download = `declaracao-matricula-${d.code}.pdf`;
+  const a = document.createElement('a'); a.href = url; a.download = `${kindOf(d) === 'declaracao_frequencia' ? 'declaracao-frequencia' : 'declaracao-matricula'}-${d.code}.pdf`;
   a.click(); setTimeout(() => URL.revokeObjectURL(url), 5000);
 }

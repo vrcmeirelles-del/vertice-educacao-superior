@@ -50,3 +50,19 @@ it('declaração de matrícula: mostra curso e período, sem matrícula; revogad
   await render();
   expect(el.textContent).toContain('Declaração de matrícula revogada'); expect(el.textContent).toContain('05/01/2027');
 });
+
+it('declaração de frequência: mostra o percentual apurado ou a atestação, sem matrícula', async () => {
+  const dec = { found: true, status: 'emitido', kind: 'declaracao_frequencia', holderName: 'Aluna Sintética', courseName: 'Direito', semester: 5, academicPeriod: '2027.1',
+    issuedAt: '2027-01-04T12:00:00Z', signerName: 'Maria', signerRole: 'Secretária acadêmica', institution: 'IES X', contentSha256: 'b'.repeat(64), revokedAt: null,
+    attendanceBasis: 'importada', attendancePct: 92.5 };
+  window.history.replaceState(null, '', '/verificar-certificado?codigo=ABCD-EFGH-JKLM');
+  fx.rpc.mockResolvedValue({ data: dec, error: null });
+  await render();
+  expect(el.textContent).toContain('Declaração de frequência válida');
+  expect(el.textContent).toContain('92,5%, apurada no resumo de frequência');
+  await act(async () => root!.unmount()); root = undefined; el.remove();
+  fx.rpc.mockResolvedValue({ data: { ...dec, attendanceBasis: 'atestada', attendancePct: null }, error: null });
+  await render();
+  expect(el.textContent).toContain('Frequência regular atestada pela secretaria acadêmica');
+  expect(el.textContent).not.toContain('%');
+});
