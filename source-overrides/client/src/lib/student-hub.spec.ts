@@ -66,3 +66,16 @@ describe('extrato financeiro', () => {
     expect(hasFinance({ ...base, finance: { state: 'indisponivel' } })).toBe(false);
   });
 });
+
+describe('Área do Estudante: requerimentos', () => {
+  const base = { student: {}, modules: {}, history: {}, activities: {} } as never as import('./student-hub').HubData;
+  it('aba só com tipo liberado ou protocolo existente; indisponível não mostra', async () => {
+    const { hasRequests, lastStudentNote } = await import('./student-hub');
+    expect(hasRequests(base)).toBe(false);
+    expect(hasRequests({ ...base, requests: { unavailable: true } })).toBe(false);
+    expect(hasRequests({ ...base, requests: { types: [], requests: [] } })).toBe(false);
+    expect(hasRequests({ ...base, requests: { types: [{ code: 'x', label: 'X', slaDays: 2 }], requests: [] } })).toBe(true);
+    expect(lastStudentNote({ events: [{ kind: 'status', noteStudent: 'Anexe o RG.' }, { kind: 'resposta_aluno', noteStudent: 'Entregue' }, { kind: 'status', noteStudent: null }] })).toBe('Anexe o RG.');
+    expect(lastStudentNote({ events: [{ kind: 'aberto', noteStudent: null }] })).toBeNull();
+  });
+});

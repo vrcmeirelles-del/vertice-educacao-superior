@@ -54,6 +54,7 @@ const TAB_LABELS: Record<Tab, string> = {"painel-gestao":"Painel de controle da 
   "escola-egressos": "Egressos Escolar",
   "integracao-ies": "Configurar Integração",
   "financeiro-aluno": "Financeiro do Aluno",
+  "secretaria-academica": "Secretaria Acadêmica",
 };
 
 const ALL_TABS: Tab[] = [

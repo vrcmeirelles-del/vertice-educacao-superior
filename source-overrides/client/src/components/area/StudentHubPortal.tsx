@@ -6,7 +6,7 @@
 // vertice-student-portal; o navegador não consulta tabelas de estudantes.
 import { useEffect, useMemo, useState } from 'react';
 import { supabase } from '@/lib/supabase';
-import { chargeStatusLabel, formatDateBR, hasFinance, historyBySemester, minutesLabel, normalizeAccessCode, STUDENT_SESSION_KEYS, studentSituationLabel, studentTrajectory, type HubData } from '@/lib/student-hub';
+import { chargeStatusLabel, formatDateBR, hasFinance, hasRequests, historyBySemester, lastStudentNote, REQUEST_STATUS_LABEL, minutesLabel, normalizeAccessCode, STUDENT_SESSION_KEYS, studentSituationLabel, studentTrajectory, type HubData } from '@/lib/student-hub';
 import { METHOD_LABEL, money, type Method } from '@/lib/gestao-financeiro';
 import './egressos360.css';
 
@@ -18,6 +18,12 @@ const ERROR_LABEL: Record<string, string> = {
   session_invalid: 'Sua sessão expirou. Entre novamente.',
   too_many: 'Muitas tentativas em pouco tempo. Aguarde alguns minutos e tente de novo.',
   unavailable: 'Serviço indisponível no momento. Tente novamente em instantes.',
+  request_limit: 'Limite de 5 requerimentos em 24 horas. Tente novamente amanhã.',
+  request_duplicate: 'Você já tem um requerimento deste tipo em andamento. Acompanhe-o abaixo.',
+  request_type: 'Este tipo de requerimento não está disponível. Procure a secretaria.',
+  request_text: 'Descreva o pedido com pelo menos 10 caracteres.',
+  request_state: 'Este requerimento não permite essa ação agora.',
+  request_invalid: 'Não foi possível registrar. Confira os dados e tente novamente.',
 };
 const AC_STATUS: Record<string, string> = { submitted: 'Enviada', under_review: 'Em análise', suggestion_ready: 'Em análise', extracting: 'Em leitura',
   adjustments_requested: 'Ajustes solicitados', approved: 'Aprovada', partially_approved: 'Aprovada parcialmente', denied: 'Indeferida',
@@ -62,7 +68,7 @@ export default function StudentHubPortal({ institutionId, institutionName, token
   const [data, setData] = useState<HubData | null>(null);
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
-  const [tab, setTab] = useState<'inicio' | 'historico' | 'trajetoria' | 'financeiro'>('inicio');
+  const [tab, setTab] = useState<'inicio' | 'historico' | 'trajetoria' | 'financeiro' | 'requerimentos'>('inicio');
   const base = `/acesso-estudante?ies=${encodeURIComponent(institutionId)}`;
 
   useEffect(() => {
@@ -158,13 +164,14 @@ export default function StudentHubPortal({ institutionId, institutionName, token
       <button type="button" style={ghost} onClick={logout}>Sair</button>
     </header>
     <div role="tablist" aria-label="Seções" style={{ display: 'flex', gap: 8, margin: '16px 0' }}>
-      {([['inicio', 'Início'], ['historico', 'Meu histórico'], ['trajetoria', 'Minha trajetória'], ...(hasFinance(data) ? [['financeiro', 'Meu financeiro']] as const : [])] as const).map(([k, l]) =>
+      {([['inicio', 'Início'], ['historico', 'Meu histórico'], ['trajetoria', 'Minha trajetória'], ...(hasFinance(data) ? [['financeiro', 'Meu financeiro']] as const : []), ...(hasRequests(data) ? [['requerimentos', 'Requerimentos']] as const : [])] as const).map(([k, l]) =>
         <button key={k} type="button" role="tab" aria-selected={tab === k} style={tab === k ? primary : ghost} onClick={() => setTab(k)}>{l}</button>)}
     </div>
     {tab === 'inicio' && <Inicio data={data} base={base} />}
     {tab === 'historico' && <Historico data={data} />}
     {tab === 'trajetoria' && <Trajetoria data={data} />}
     {tab === 'financeiro' && <Financeiro data={data} />}
+    {tab === 'requerimentos' && session && <Requerimentos data={data} session={session} onData={setData} />}
   </main>;
 }
 
@@ -311,5 +318,54 @@ function Financeiro({ data }: { data: HubData }) {
       <ul style={{ margin: 0, paddingLeft: 18 }}>{f.plans.map((p) => <li key={p.referencePeriod + p.name}>{p.name} ({p.referencePeriod}): multa de {String(p.lateFeePct).replace('.', ',')}% após o vencimento,
         juros de {String(p.interestMonthPct).replace('.', ',')}% ao mês proporcionais aos dias de atraso{Number(p.punctualityPct) ? `, desconto de ${String(p.punctualityPct).replace('.', ',')}% pagando até o vencimento` : ''}.</li>)}</ul></div>}
     <p style={small}>Extrato calculado em {formatDateBR(f.asOf)} a partir dos lançamentos do financeiro da instituição (regra {f.rulesVersion}). Pagamento feito e ainda não baixado pode levar alguns dias para aparecer. Divergência? Procure o financeiro da instituição.</p>
+  </section>;
+}
+
+function Requerimentos({ data, session, onData }: { data: HubData; session: string; onData: (d: HubData) => void }) {
+  const r = data.requests;
+  const [type, setType] = useState(''), [text, setText] = useState('');
+  const [reply, setReply] = useState<{ id: string; op: 'responder' | 'cancelar'; text: string } | null>(null);
+  const [busy, setBusy] = useState(false), [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  if (!r || 'unavailable' in r) return <section style={card}><p style={small}>Requerimentos indisponíveis no momento.</p></section>;
+  const chosen = r.types.find((t) => t.code === type);
+  async function send(body: Record<string, unknown>, ok: string) {
+    setBusy(true); setMsg(null);
+    try { const res = await call<{ data: HubData }>({ ...body, session, module: 'hub' }); onData(res.data); setMsg({ ok: true, text: ok }); return true; }
+    catch (e) { const code = (e as Error).message; setMsg({ ok: false, text: ERROR_LABEL[code] ?? ERROR_LABEL.request_invalid }); return false; }
+    finally { setBusy(false); }
+  }
+  return <section aria-label="Requerimentos">
+    {msg && <p role={msg.ok ? 'status' : 'alert'} style={{ ...card, borderColor: msg.ok ? '#86efac' : '#fca5a5' }}>{msg.text}</p>}
+    {r.types.length > 0 && <form style={card} onSubmit={async (e) => { e.preventDefault();
+        if (await send({ action: 'request_open', type, description: text }, 'Requerimento registrado. Acompanhe a situação abaixo.')) { setType(''); setText(''); } }}>
+      <h2 style={{ fontSize: '1rem' }}>Novo requerimento</h2>
+      <label style={{ display: 'block', marginBottom: 8 }}>Assunto<select style={input} value={type} onChange={(e) => setType(e.target.value)} required>
+        <option value="">Escolha…</option>{r.types.map((t) => <option key={t.code} value={t.code}>{t.label}</option>)}</select></label>
+      <label style={{ display: 'block', marginBottom: 8 }}>Explique o pedido<textarea style={{ ...input, minHeight: 90 }} value={text} maxLength={2000} onChange={(e) => setText(e.target.value)} required minLength={10}/></label>
+      {chosen && <p style={small}>Prazo de resposta da secretaria: até {chosen.slaDays} dia(s) útil(eis).</p>}
+      <button type="submit" style={primary} disabled={busy || !type || text.trim().length < 10}>Enviar requerimento</button>
+    </form>}
+    <div style={card}>
+      <h2 style={{ fontSize: '1rem' }}>Meus requerimentos</h2>
+      {r.requests.length === 0 ? <p style={small}>Você ainda não abriu requerimentos.</p> :
+        <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column', gap: 10 }}>{r.requests.map((q) => { const note = lastStudentNote(q);
+          return <li key={q.id} style={{ borderBottom: '1px solid var(--vx-border,#f1f5f9)', paddingBottom: 10 }}>
+            <strong>{q.number} · {q.typeLabel}</strong> — <span>{REQUEST_STATUS_LABEL[q.status]}</span><br />
+            <span style={small}>Aberto em {formatDateBR(q.openedAt)}{q.closedAt ? ` · encerrado em ${formatDateBR(q.closedAt)}` : ` · prazo ${formatDateBR(q.dueDate)}`}</span>
+            <p style={{ margin: '6px 0', whiteSpace: 'pre-wrap' }}>{q.description}</p>
+            {note && <p style={{ margin: '6px 0', padding: '6px 10px', background: 'var(--vx-surface-2,#f8fafc)', borderLeft: '3px solid var(--vx-accent,#1e3a8a)' }}><span style={small}>Secretaria:</span> {note}</p>}
+            {(q.status === 'pendente_aluno' || q.status === 'aberto') && (reply?.id === q.id
+              ? <form onSubmit={async (e) => { e.preventDefault();
+                  if (await send({ action: 'request_action', request: q.id, operation: reply.op, text: reply.text }, reply.op === 'responder' ? 'Resposta enviada à secretaria.' : 'Requerimento cancelado.')) setReply(null); }}>
+                  <label style={{ display: 'block' }}>{reply.op === 'responder' ? 'Sua resposta à pendência' : 'Motivo do cancelamento'}
+                    <textarea style={{ ...input, minHeight: 60 }} value={reply.text} maxLength={1000} onChange={(e) => setReply({ ...reply, text: e.target.value })}/></label>
+                  <div style={{ display: 'flex', gap: 8, marginTop: 6 }}><button type="submit" style={primary} disabled={busy || reply.text.trim().length < 3}>Enviar</button>
+                    <button type="button" style={ghost} onClick={() => setReply(null)}>Voltar</button></div></form>
+              : <div style={{ display: 'flex', gap: 8 }}>
+                  {q.status === 'pendente_aluno' && <button type="button" style={primary} onClick={() => setReply({ id: q.id, op: 'responder', text: '' })}>Responder pendência</button>}
+                  <button type="button" style={ghost} onClick={() => setReply({ id: q.id, op: 'cancelar', text: '' })}>Cancelar requerimento</button></div>)}
+          </li>; })}</ul>}
+    </div>
+    <p style={small}>A decisão é da secretaria e da coordenação. Documentos e providências seguem as orientações da instituição.</p>
   </section>;
 }

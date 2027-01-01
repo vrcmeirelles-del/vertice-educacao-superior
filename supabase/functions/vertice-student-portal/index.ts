@@ -96,7 +96,7 @@ async function trailDashboard(student: RegistryStudent) {
 // Área do Estudante (porta única): cabeçalho, módulos liberados, histórico importado e atividades na Vértice.
 // Só dados do próprio aluno; sinais de risco e avaliações internas não entram.
 async function hubData(student: { id: string; institution_id: string; course_id: string; full_name: string; enrollment_code: string; curriculum_version: string | null; current_semester?: number | null }) {
-  const [course, reg, rule, internshipRules, placements, balance, subs, trailIds, history, finance] = await Promise.all([
+  const [course, reg, rule, internshipRules, placements, balance, subs, trailIds, history, finance, requests] = await Promise.all([
     admin.from("vertice_courses").select("name").eq("id", student.course_id).maybeSingle(),
     admin.from("vertice_student_registry").select("enrollment_date").eq("id", student.id).maybeSingle(),
     activeRule(student),
@@ -111,9 +111,12 @@ async function hubData(student: { id: string; institution_id: string; course_id:
     admin.rpc("vertice_student_portal_history", { p_institution: student.institution_id, p_student: student.id }),
     // Extrato financeiro do próprio aluno (Vértice Gestão · Financeiro do aluno). Sem títulos: "sem_lancamentos".
     admin.rpc("vertice_student_portal_finance", { p_institution: student.institution_id, p_student: student.id }),
+    // Requerimentos à secretaria (Vértice Gestão · Secretaria acadêmica): tipos liberados e os próprios protocolos.
+    admin.rpc("vertice_student_portal_requests", { p_institution: student.institution_id, p_student: student.id }),
   ]);
   if (history.error) console.error("student-portal: history", history.error.code);
   if (finance.error) console.error("student-portal: finance", finance.error.code);
+  if (requests.error) console.error("student-portal: requests", requests.error.code);
   const bal = balance.data ?? [];
   const projects = trailIds.length ? (await admin.from("vertice_extension_projects").select("id, title, semester, deleted_at")
     .in("id", trailIds).eq("institution_id", student.institution_id)).data ?? [] : [];
@@ -123,6 +126,7 @@ async function hubData(student: { id: string; institution_id: string; course_id:
     modules: { ac: !!rule, estagio: (internshipRules.count ?? 0) > 0 || (placements.data ?? []).length > 0, trilha: trailIds.length > 0, conecta: true },
     history: history.error ? { transcript: null, unavailable: true } : history.data,
     finance: finance.error ? { state: "indisponivel" } : finance.data,
+    requests: requests.error ? { unavailable: true } : requests.data,
     activities: {
       ac: { credited_minutes: bal.reduce((a, b) => a + Number(b.credited_minutes || 0), 0),
         required_minutes: rule?.total_required_minutes ?? null,
@@ -510,6 +514,23 @@ async function handle(action: string, b: Record<string, unknown>, req: Request) 
   if(mod==="conecta"&&!["dashboard","logout"].includes(action))throw new Fail(400,"invalid_action");
 
   if (action === "hub") return { data: await hubData(student) };
+
+  // Requerimentos à secretaria: abrir, responder a pendência ou cancelar antes da análise. As regras ficam no banco.
+  if (action === "request_open" || action === "request_action") {
+    const { error } = action === "request_open"
+      ? await admin.rpc("vertice_student_portal_request_open", { p_institution: student.institution_id, p_student: student.id,
+          p_type: str(b.type, 40), p_description: str(b.description, 2000) })
+      : await admin.rpc("vertice_student_portal_request_action", { p_institution: student.institution_id, p_student: student.id,
+          p_request: str(b.request, 40), p_action: str(b.operation, 20), p_text: str(b.text, 1000) });
+    if (error) {
+      console.error("student-portal: request", error.code);
+      if (error.code !== "22023") throw new Fail(400, "request_invalid");
+      const m = error.message || "";
+      throw new Fail(400, /Limite de 5/.test(m) ? "request_limit" : /em andamento/.test(m) ? "request_duplicate"
+        : /indisponível/.test(m) ? "request_type" : /caracteres/.test(m) ? "request_text" : /aguarda|cancelar/.test(m) ? "request_state" : "request_invalid");
+    }
+    return { data: await hubData(student) };
+  }
   if (action === "dashboard") return { data: await dashboard(student, moduleOf(b.module)) };
 
   if (action === "logout") {
