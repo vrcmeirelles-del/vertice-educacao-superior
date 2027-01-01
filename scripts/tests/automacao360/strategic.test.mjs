@@ -19,3 +19,10 @@ test('disabled',()=>{const f=fixture();f.config.approved=false;assert.equal(stra
 test('stale',()=>{const f=fixture();f.source.observedAt='2026-11-22T00:00:00Z';assert.equal(strategicRun(f).status,'stale_source')});
 test('stable idempotency',()=>assert.deepEqual(strategicRun(fixture()),strategicRun(fixture())));
 test('new window new key',()=>assert.notEqual(run('capture.conversion',{}).alerts[0].idempotencyKey,run('capture.conversion',{windowStart:'2026-11-02T00:00:00Z'}).alerts[0].idempotencyKey));
+test('entrada com ruleId avalia só a regra apontada (sem pendência na regra irmã)',()=>{
+ const f=fixture('finance.overdue',{module:'finance',ruleId:'finance.overdue',status:'open',metrics:{overdueInvoices:4}});f.config.ruleIds=['finance.overdue','finance.arrears','finance.cashgap'];
+ const r=strategicRun(f);assert.equal(r.alerts.length,1);assert.equal(r.alerts[0].ruleId,'finance.overdue');assert.deepEqual(r.issues,[]);
+ const g=fixture('finance.arrears',{module:'finance',ruleId:'finance.arrears',status:'validated',metrics:{overdueCents:150000,dueCents:1000000}});g.config.ruleIds=['finance.overdue','finance.arrears','finance.cashgap'];
+ const a=strategicRun(g);assert.equal(a.alerts.length,1);assert.equal(a.alerts[0].evidence.value,1500);assert.deepEqual(a.issues,[]);});
+test('ruleId de outro módulo é recusado',()=>assert.throws(()=>run('finance.overdue',{module:'finance',ruleId:'capture.sla',status:'open',metrics:{overdueInvoices:1}}),/entry/));
+test('sem ruleId o comportamento anterior é mantido',()=>{const f=fixture('finance.overdue',{module:'finance',status:'open',metrics:{overdueInvoices:2}});f.config.ruleIds=['finance.overdue','finance.arrears'];const r=strategicRun(f);assert.equal(r.alerts.length,1);assert.equal(r.issues.length,1);});

@@ -15,7 +15,20 @@ export type Overview =
       aging: { d1_30: number; d31_60: number; d61_90: number; d90p: number };
       byCourse: { course: string; issued: number; received: number; overdue: number; overdueStudents: number }[];
       byMonth: { month: string; issued: number; received: number; open: number }[];
-      topOverdue: { studentId: string; student: string; enrollmentCode: string | null; overdue: number; maxDaysLate: number; charges: number }[] };
+      crossing?: { rulesVersion: string; overdue60Students: number; withAcademicRisk: number; withoutTranscript: number };
+      topOverdue: { studentId: string; student: string; enrollmentCode: string | null; overdue: number; maxDaysLate: number; charges: number; academicRisk?: boolean | null }[] };
+/** Leitura do Sapiens: só agregados por curso (public.vertice_sapiens_finance_risk). */
+export type SapiensFinanceRisk =
+  | { state: 'sem_lancamentos'; asOf: string }
+  | { state: 'ok'; asOf: string; rulesVersion: string;
+      courses: { courseId: string | null; course: string; arrearsPct: number | null; overdue60Students: number; withAcademicRisk: number; withoutTranscript: number }[] };
+/** Faixa do sinal por curso. Inadimplência acima de 10% é o gatilho de finance.arrears no catálogo da Automação 360°. */
+export function riskBand(c: { arrearsPct: number | null; withAcademicRisk: number }): 'critico' | 'atencao' | 'estavel' | 'sem_dado' {
+  if (c.arrearsPct === null) return 'sem_dado';
+  if (c.arrearsPct > 10 && c.withAcademicRisk > 0) return 'critico';
+  if (c.arrearsPct > 10 || c.withAcademicRisk > 0) return 'atencao';
+  return 'estavel';
+}
 export type Payment = { id: string; paidOn: string; amount: number; method: Method; reference: string | null; reversed: boolean; reversalReason: string | null };
 export type Charge = { id: string; description: string; dueDate: string; gross: number; discount: number; net: number; punctuality: number;
   status: 'aberto' | 'pago' | 'cancelado'; settledOn: string | null; cancelReason: string | null; paid: number; dueToday: number | null; daysLate: number; payments: Payment[] };
@@ -93,6 +106,11 @@ export function parseOverview(raw: unknown): Overview {
   if (!isObj(raw) || (raw.state !== 'ok' && raw.state !== 'sem_lancamentos')) throw new Error('contrato');
   if (raw.state === 'ok' && (!isObj(raw.totals) || !isObj(raw.aging) || !Array.isArray(raw.byCourse))) throw new Error('contrato');
   return raw as unknown as Overview;
+}
+export function parseSapiensRisk(raw: unknown): SapiensFinanceRisk {
+  if (!isObj(raw) || (raw.state !== 'ok' && raw.state !== 'sem_lancamentos')) throw new Error('contrato');
+  if (raw.state === 'ok' && !Array.isArray(raw.courses)) throw new Error('contrato');
+  return raw as unknown as SapiensFinanceRisk;
 }
 export function parseStatement(raw: unknown): Statement {
   if (!isObj(raw) || !isObj(raw.student) || !Array.isArray(raw.charges)) throw new Error('contrato');

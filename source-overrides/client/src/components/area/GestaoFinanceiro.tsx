@@ -166,8 +166,13 @@ export default function GestaoFinanceiro({ institutionId, courses }: { instituti
         </div>
         <div className="gf-bloco"><h3>Por mês de vencimento</h3><table><thead><tr><th>Mês</th><th>Emitido</th><th>Recebido</th><th>Em aberto</th></tr></thead>
           <tbody>{overview.byMonth.map((m) => <tr key={m.month}><th>{m.month.split('-').reverse().join('/')}</th><td>{money(m.issued)}</td><td>{money(m.received)}</td><td>{money(m.open)}</td></tr>)}</tbody></table></div>
-        {overview.topOverdue.length > 0 && <div className="gf-bloco"><h3>Maiores valores vencidos</h3><table><thead><tr><th>Estudante</th><th>Matrícula</th><th>Vencido</th><th>Maior atraso</th><th></th></tr></thead>
+        {overview.crossing && <div className="gf-bloco gf-cruzamento"><h3>Cruzamento com o acadêmico</h3>
+          <p><strong>{overview.crossing.overdue60Students}</strong> estudante(s) com mais de 60 dias vencidos; <strong>{overview.crossing.withAcademicRisk}</strong> com reprovação por nota ou falta no semestre mais recente do histórico
+            {overview.crossing.withoutTranscript > 0 && <>; {overview.crossing.withoutTranscript} sem histórico importado (não contam como risco)</>}.</p>
+          <small>Regra {overview.crossing.rulesVersion}. Sinal para conversa com o estudante, não decisão: a abordagem é da coordenação e do financeiro.</small></div>}
+        {overview.topOverdue.length > 0 && <div className="gf-bloco"><h3>Maiores valores vencidos</h3><table><thead><tr><th>Estudante</th><th>Matrícula</th><th>Vencido</th><th>Maior atraso</th>{overview.topOverdue.some((s) => s.academicRisk != null) && <th>Acadêmico</th>}<th></th></tr></thead>
           <tbody>{overview.topOverdue.map((s) => <tr key={s.studentId}><th>{s.student}</th><td>{s.enrollmentCode ?? '—'}</td><td>{money(s.overdue)}</td><td>{s.maxDaysLate} dias</td>
+            {overview.topOverdue.some((x) => x.academicRisk != null) && <td>{s.academicRisk === true ? <span className="gf-tag-risco">Reprovação recente</span> : s.academicRisk === false ? 'Sem reprovação recente' : '—'}</td>}
             <td><button type="button" onClick={() => { setView('estudantes'); void openStatement(s.studentId); }}>Abrir extrato</button></td></tr>)}</tbody></table></div>}
         <p className="gf-nota">Regra {overview.rulesVersion}. Multa e juros não entram nos totais; aparecem no extrato de cada estudante.</p>
       </>)}

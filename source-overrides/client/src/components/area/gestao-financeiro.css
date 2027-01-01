@@ -45,3 +45,7 @@
 .gf-resultado{margin-top:12px}
 @media(max-width:1000px){.gf-cards{grid-template-columns:repeat(2,minmax(0,1fr))}.gf-grade,.gf-duas{grid-template-columns:1fr}}
 @media(max-width:560px){.gf-cards{grid-template-columns:1fr}.gf-topo{flex-direction:column}}
+
+.gf-cruzamento p { margin: 0 0 6px; font-size: 14px; }
+.gf-cruzamento small { color: #64748b; }
+.gf-tag-risco { display: inline-block; padding: 2px 8px; border-radius: 999px; background: #fee2e2; color: #991b1b; font-size: 12px; font-weight: 600; }

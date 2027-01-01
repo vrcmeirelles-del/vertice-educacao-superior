@@ -52,11 +52,31 @@ Primeiro bloco da Vértice Gestão. A IES lança seus dados financeiros direto n
 ## Catálogo
 O módulo `GEST_FINANCEIRO_ALUNO` entra no pacote `gestao360`, aba `financeiro-aluno`. Em instituições com módulos contratados, ele precisa ser ativado em Gerenciar Módulos.
 
+## Bloco 2 · sinal de risco no Sapiens e na Automação 360° (migração 20270101200000)
+- **Cruzamento acadêmico (`fin-aluno-cruzamento-v1`):** estudante com mais de 60 dias vencidos (principal pendente).
+  - Entra como risco se o histórico importado mostra RN (reprovado por nota) ou RF (reprovado por falta) no semestre mais recente.
+  - Vínculo pela matrícula, na mesma instituição. Sem histórico, aparece como "sem histórico" e não conta como risco.
+  - Reprovação antiga, com o último semestre aprovado, não conta.
+- **Financeiro (visão geral):** bloco "Cruzamento com o acadêmico" com os totais.
+  - A marca "Reprovação recente" na lista de maiores vencidos aparece só para a gestão (Master e Gestor).
+  - O operador e a consulta veem só o agregado.
+- **Sapiens (aba "Risco financeiro", Master e Gestor):** só agregados por curso, sem nomes.
+  - Mostra inadimplência, estudantes com mais de 60 dias e quantos deles têm reprovação recente.
+  - Faixas: crítico = acima de 10% e reprovação recente; atenção = um dos dois; estável = nenhum; sem dado = sem valor com vencimento.
+- **Automação 360°:** a fonte estratégica passa a alimentar duas regras que já estavam no catálogo sem fonte.
+  - `finance.overdue` (diária): títulos com mais de 60 dias de atraso.
+  - `finance.arrears` (semanal): inadimplência acima de 10%, em pontos-base e centavos BRL.
+  - Cada entrada aponta a regra exata (`ruleId`, motor `2027.01-strategic.2`).
+  - Sem títulos vencidos no escopo, não há entrada: dado ausente não vira zero.
+  - As regras ficam desligadas até a IES configurar e aprovar. O padrão é modo sombra, e todo alerta exige revisão humana.
+- **Reversão:** reaplicar a fonte de 20270101100000 e a visão geral de 20270101180000, remover as duas funções novas e voltar as regras para "pendente".
+
 ## Próximos blocos (propostos)
-1. **Sapiens e Automação 360°:** regra de risco "inadimplência acima de 60 dias" cruzada com frequência e notas, em modo sombra.
-2. **Área do Estudante:** o estudante vê o próprio extrato.
-3. **Demais áreas da Vértice Gestão:** secretaria, comercial (Matrícula 360) e regulação, no mesmo padrão de lançamento nativo.
+1. **Área do Estudante:** o estudante vê o próprio extrato.
+2. **Demais áreas da Vértice Gestão:** secretaria, comercial (Matrícula 360) e regulação, no mesmo padrão de lançamento nativo.
+3. **Frequência em curso:** quando houver importação de frequência do semestre corrente, o cruzamento pode incluir faltas parciais. Hoje a tabela de frequência está vazia.
 
 ## Verificação
 - SQL em PGlite: `scripts/tests/automacao360-sql/financeiro-aluno.test.mjs`, com 4 cenários (acesso, limites, carnê, baixas e indicadores).
 - Portal: `lib/gestao-financeiro.spec.ts` e `components/area/GestaoFinanceiro.ui.test.tsx`.
+- Bloco 2: `scripts/tests/automacao360-sql/financeiro-sapiens.test.mjs` (cruzamento, Sapiens, fonte da Automação), `scripts/tests/automacao360/strategic.test.mjs` (`ruleId`) e `components/area/SapiensFinanceRisk.ui.test.tsx`.

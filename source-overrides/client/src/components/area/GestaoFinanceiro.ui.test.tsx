@@ -5,7 +5,8 @@ const state = vi.hoisted(() => ({ rpc: [] as any[], level: 'gestao', empty: fals
 const OVERVIEW = { state: 'ok', asOf: '2027-01-01', rulesVersion: 'fin-aluno-v1', delinquencyPct: 33.3,
   totals: { issued: 3000, received: 1950, open: 1000, overdue: 1000, dueUntilAsOf: 3000, overdueStudents: 1, students: 2, charges: 3 },
   aging: { d1_30: 0, d31_60: 0, d61_90: 1000, d90p: 0 }, byCourse: [{ course: 'Direito', issued: 3000, received: 1950, overdue: 1000, overdueStudents: 1 }],
-  byMonth: [{ month: '2026-10', issued: 2000, received: 950, open: 1000 }], topOverdue: [{ studentId: 's2', student: 'Aluno Sintético Dois', enrollmentCode: 'D002', overdue: 1000, maxDaysLate: 83, charges: 1 }] };
+  byMonth: [{ month: '2026-10', issued: 2000, received: 950, open: 1000 }], crossing: { rulesVersion: 'fin-aluno-cruzamento-v1', overdue60Students: 1, withAcademicRisk: 1, withoutTranscript: 0 },
+  topOverdue: [{ studentId: 's2', student: 'Aluno Sintético Dois', enrollmentCode: 'D002', overdue: 1000, maxDaysLate: 83, charges: 1, academicRisk: true }] };
 const STATEMENT = { student: { id: 's2', name: 'Aluno Sintético Dois', enrollmentCode: 'D002', academicStatus: 'active' }, asOf: '2027-01-01',
   charges: [{ id: 'c1', description: 'Mensalidade 2026.2 · parcela 1/2', dueDate: '2026-10-10', gross: 1000, discount: 0, net: 1000, punctuality: 50, status: 'aberto',
     settledOn: null, cancelReason: null, paid: 0, dueToday: 1047.67, daysLate: 83, payments: [] }] };
@@ -42,6 +43,8 @@ it('visão geral mostra totais, inadimplência e faixas; sem lançamentos não v
   expect(el.textContent).toContain('33,3%');
   expect(el.textContent).toContain('61 a 90 dias');
   expect(el.textContent).toContain('Aluno Sintético Dois');
+  expect(el.textContent).toContain('Cruzamento com o acadêmico');
+  expect(el.textContent).toContain('Reprovação recente');
   await act(async () => root.unmount()); root = createRoot(el); state.empty = true;
   await render();
   expect(el.textContent).toContain('Sem lançamentos financeiros');
