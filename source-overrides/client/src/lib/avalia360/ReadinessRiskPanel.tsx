@@ -3,6 +3,7 @@ import {loadCompetencyEvidence} from './competency-api';
 import {computeMastery,type CompetencyEvidence,type Mastery} from './competency-mastery';
 import {classReadiness,ENADE_TEMPLATE,READINESS_RULES,readinessLabel,studentReadiness,type ExamArea,type ExamMatrix} from './readiness';
 import {evaluateRisk,RISK_RULES,type RiskSignal} from './academic-risk';
+import {ENADE_DIREITO_2025_EDITION,ENADE_DIREITO_2025_SOURCE,enadeDireito2025Areas,enadeItemName} from './enade-direito-2025';
 import {listExamMatrices,loadScoreSeries,publishRiskSignals,saveExamMatrix,validateExamMatrix} from './readiness-api';
 
 const blue='#164B92',line='#DCE7F4';
@@ -41,7 +42,7 @@ export default function ReadinessRiskPanel({institutionId,courseId,courseName}:{
  const risks=useMemo(()=>series.map(s=>({studentId:s.studentId,label:s.label,signal:evaluateRisk(s.series,masteriesByStudent.get(s.studentId)||[])}))
   .filter((r):r is {studentId:string;label:string;signal:RiskSignal&{level:'alto'|'atencao'}}=>r.signal.level!==null)
   .sort((a,b)=>(a.signal.level==='alto'?0:1)-(b.signal.level==='alto'?0:1)||a.label.localeCompare(b.label,'pt-BR')),[series,masteriesByStudent]);
- const compName=(k:string)=>{const c=evidence?.competencies.find(x=>x.key===k);return c?(c.code?c.code+' ':'')+(c.title||''):k.replace(/^cmp:/,'');};
+ const compName=(k:string)=>{const c=evidence?.competencies.find(x=>x.key===k);return c?(c.code?c.code+' ':'')+(c.title||''):enadeItemName(k)??k.replace(/^cmp:/,'');};
  const saveMatrix=async()=>{
   if(!editing)return;
   setBusy(true);
@@ -81,6 +82,7 @@ export default function ReadinessRiskPanel({institutionId,courseId,courseName}:{
     </span></li>)}</ul>
    {!editing&&<div style={{display:'flex',gap:6,flexWrap:'wrap'}}>
     <button type="button" style={btn(false)} onClick={()=>setEditing({exam:'enade',label:'ENADE · '+courseName,edition:'',sourceRef:'',areas:ENADE_TEMPLATE.map(a=>({...a}))})}>Nova matriz ENADE (modelo 25% FG / 75% CE)</button>
+    <button type="button" style={btn(false)} onClick={()=>setEditing({exam:'enade',label:'ENADE Direito '+ENADE_DIREITO_2025_EDITION+' · '+courseName,edition:ENADE_DIREITO_2025_EDITION,sourceRef:ENADE_DIREITO_2025_SOURCE,areas:enadeDireito2025Areas()})}>Nova matriz ENADE Direito 2025 (Portaria Inep 347/2025)</button>
     <button type="button" style={btn(false)} onClick={()=>setEditing({exam:'oab',label:'OAB 1ª fase',edition:'',sourceRef:'',areas:[]})}>Nova matriz OAB</button>
    </div>}
    {editing&&<fieldset style={{border:'1px solid '+line,borderRadius:10,padding:12,marginTop:8}}>
@@ -98,7 +100,9 @@ export default function ReadinessRiskPanel({institutionId,courseId,courseName}:{
       <button type="button" onClick={()=>setEditing({...editing,areas:editing.areas.filter((_,j)=>j!==i)})}>×</button>
      </div>
      <div style={{display:'flex',flexWrap:'wrap',gap:'4px 12px',marginTop:6,fontSize:12}}>
-      {evidence.competencies.length===0&&<span>Sem competências com evidência no curso ainda.</span>}
+      {evidence.competencies.length===0&&a.competencies.length===0&&<span>Sem competências com evidência no curso ainda.</span>}
+      {a.competencies.filter(k=>!evidence.competencies.some(c=>c.key===k)).map(k=><label key={k} title="Ainda sem questão corrigida em prova encerrada do curso"><input type="checkbox" checked
+       onChange={()=>setEditing({...editing,areas:editing.areas.map((x,j)=>j===i?{...x,competencies:x.competencies.filter(y=>y!==k)}:x)})}/> {compName(k)} <em style={{color:'#7A4B00'}}>(sem evidência ainda)</em></label>)}
       {evidence.competencies.map(c=><label key={c.key}><input type="checkbox" checked={a.competencies.includes(c.key)}
        onChange={e=>setEditing({...editing,areas:editing.areas.map((x,j)=>j===i?{...x,competencies:e.target.checked?[...x.competencies,c.key]:x.competencies.filter(k=>k!==c.key)}:x)})}/> {compName(c.key)}</label>)}
      </div></div>)}
@@ -107,7 +111,7 @@ export default function ReadinessRiskPanel({institutionId,courseId,courseName}:{
      <button type="button" style={btn(true)} disabled={busy} onClick={()=>void saveMatrix()}>Salvar rascunho</button>
      <button type="button" style={btn(false)} onClick={()=>setEditing(null)}>Cancelar</button>
     </div>
-    {editing.exam==='enade'&&<p style={{fontSize:12,color:'#7A4B00'}}>Modelo: a nota do ENADE combina formação geral (25%) e componente específico (75%). Confira no edital da edição antes de validar.</p>}
+    {editing.exam==='enade'&&<p style={{fontSize:12,color:'#7A4B00'}}>Modelo: a nota do ENADE combina formação geral (25%) e componente específico (75%). Confira no edital da edição antes de validar.{editing.sourceRef===ENADE_DIREITO_2025_SOURCE&&' Itens do componente específico: as 10 habilidades (art. 5º) e os 20 objetos de conhecimento (art. 6º) da Portaria Inep 347/2025. A portaria não fixa peso por objeto; a formação geral tem portaria própria e entra sem itens. Para a cobertura contar, cadastre os itens com o mesmo código e título na Construção Curricular e importe-os nos cadernos.'}</p>}
    </fieldset>}
 
    <h4 style={{margin:'16px 0 6px'}}>Prontidão</h4>
