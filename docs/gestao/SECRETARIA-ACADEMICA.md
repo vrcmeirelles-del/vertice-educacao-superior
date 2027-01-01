@@ -1,6 +1,6 @@
 # Vértice Gestão · Secretaria acadêmica
 
-## Bloco 1 — Protocolo de requerimentos (migração `20270101220000_gestao_secretaria_protocolo.sql`)
+## Bloco 1 — Protocolo de requerimentos (migração `20270101220000_gestao_secretaria_protocolo.sql`, aplicada em 01/01/2027)
 
 Lançamento nativo, sem importação e sem IA. O aluno abre o requerimento na Área do Estudante, ou a secretaria registra no balcão.
 A equipe analisa, pede complemento, defere, indefere ou atende. Cada etapa fica registrada com autor e horário.
