@@ -75,3 +75,19 @@ Lê a matriz ENADE validada mais recente do curso. Um item conta como coberto qu
 questão corrigida (não pendente) numa aplicação encerrada do curso. A regra alerta quando há item
 sem cobertura, com prioridade P0 e frequência semanal. Sem matriz validada, ela se abstém. Migração:
 `20270101120000_automacao360_enade_matriz.sql`.
+
+## Formação Geral — portarias localizadas (01/01/2027)
+- **Enade 2025, bacharelados:** Portaria Inep nº 339, de 28/05/2025 (DOU 30/05/2025, Seção 1, p. 79).
+  Arquivo: `fontes/portarias/portaria-inep-339-2025-formacao-geral-bacharelado.pdf`
+  (sha256 `4badd34020c49c09bba9482cf5c723b74990407bef38100bfea7d691eecc2aba`).
+  - 15 questões de múltipla escolha.
+  - 2 competências com 5 habilidades cada: comunicação, expressão e interação social; resolução de problemas e tomada de decisão.
+  - 12 objetos de conhecimento.
+- **A partir do Enade 2026:** Portaria Inep nº 154, de 14/04/2026 (DOU 16/04/2026, Seção 1, p. 90), para bacharelados e tecnólogos.
+  Arquivo: `fontes/portarias/portaria-inep-154-2026-formacao-geral.pdf`
+  (sha256 `2e83b15e577a5c2c77ecd48e9e8230c4d133f63368fb58db3ffaff59d8daf507`).
+  - 15 questões de múltipla escolha e 4 horas de prova.
+  - 2 competências, com 2 e 3 habilidades.
+  - 12 objetos de conhecimento, parte deles reescrita.
+
+A matriz do modelo ainda traz a Formação Geral sem itens.
