@@ -1,0 +1,82 @@
+/**
+ * Área do Estudante — parte pura e testável.
+ * O histórico vem do último arquivo importado do e-ORBIT para a matrícula (vertice_student_portal_history).
+ * A trajetória usa o mesmo cálculo da coordenação (computeTrajectory), com uma diferença deliberada:
+ * disciplina ainda em conferência pela coordenação (pendência de casamento com a matriz) não conta
+ * como cumprida para o aluno. Nada é estimado aqui: sem histórico importado, não há trajetória.
+ */
+import { computeTrajectory, situationLabel, type MatchResult, type SituationCode, type TranscriptEntryInput, type Trajectory } from './historicos-aluno';
+import type { MatrixComponentInput } from './matrizes-integralizacao';
+
+export const STUDENT_SESSION_KEYS = ['vx-student-session', 'vx-student-trail-session'] as const;
+export const ACCESS_CODE_ALPHABET = /^[A-HJ-NP-Z2-9]{8}$/;
+
+export interface HubHistoryEntry { period: number; semester: string | null; code: string; name: string; hours: number;
+  grade: number | null; absences: number | null; situation: string; matchStatus: string; componentCode: string | null }
+export interface HubComponent { code: string; name: string; period: number; kind: string; hoursTotal: number; repeatable: boolean;
+  prerequisites: { rawText: string; prerequisiteCode: string | null }[] }
+export interface HubHistory {
+  transcript: null | { courseName: string | null; matrixLabel: string | null; entrySemester: string | null; entryMode: string | null;
+    declaredCompletedHours: number | null; enrollmentSemesters: number | null; overallAverage: number | null; failureCount: number | null;
+    importedAt: string };
+  entries?: HubHistoryEntry[]; components?: HubComponent[]; unavailable?: boolean;
+}
+export interface HubData {
+  student: { full_name: string; enrollment_code: string; course_name: string | null; current_semester: number | null; enrollment_date: string | null };
+  modules: { ac: boolean; estagio: boolean; trilha: boolean; conecta: boolean };
+  history: HubHistory;
+  activities: {
+    ac: { credited_minutes: number; required_minutes: number | null; pending: number; submissions: { title: string; status: string; created_at: string; documentary_minutes: number | null }[] };
+    internships: { id: string; lifecycle: string; starts_at: string | null; ends_at: string | null; advisor_name: string | null }[];
+    extension: { title: string; semester: string | null }[];
+  };
+}
+
+/** Aceita "abcd-2345", "ABCD 2345" etc.; devolve os 8 caracteres ou null. */
+export function normalizeAccessCode(value: string): string | null {
+  const v = value.toUpperCase().replace(/[^A-Z0-9]/g, '');
+  return ACCESS_CODE_ALPHABET.test(v) ? v : null;
+}
+
+const KNOWN: SituationCode[] = ['AD','AF','RF','RN','AC','EQ','TR','DP','CU','OU'];
+const asSituation = (s: string): SituationCode => (KNOWN as string[]).includes(s) ? s as SituationCode : 'OU';
+
+/** Disciplinas agrupadas por semestre letivo, na ordem cronológica; sem semestre informado vai ao fim. */
+export function historyBySemester(entries: HubHistoryEntry[]) {
+  const groups = new Map<string, HubHistoryEntry[]>();
+  for (const e of entries) {
+    const k = e.semester ?? 'Semestre não informado';
+    groups.set(k, [...(groups.get(k) ?? []), e]);
+  }
+  return [...groups.entries()].sort(([a], [b]) => (a === 'Semestre não informado' ? 1 : b === 'Semestre não informado' ? -1 : a.localeCompare(b)))
+    .map(([semester, list]) => ({ semester, entries: list.sort((x, y) => x.period - y.period || x.code.localeCompare(y.code)) }));
+}
+
+export const studentSituationLabel = (s: string): string => situationLabel(s);
+
+/** Trajetória do aluno contra a matriz do histórico. null quando não há histórico ou matriz. */
+export function studentTrajectory(history: HubHistory): (Trajectory & { inReview: number }) | null {
+  const components = history.components ?? [], entries = history.entries ?? [];
+  if (!history.transcript || !components.length) return null;
+  const comps: MatrixComponentInput[] = components.map((c, i) => ({ code: c.code, name: c.name, period: c.period, kind: c.kind as never,
+    hoursTotal: c.hoursTotal, repeatable: c.repeatable, sortOrder: i + 1,
+    prerequisites: c.prerequisites.map((p) => ({ rawText: p.rawText, kind: 'pre' as const, prerequisiteCode: p.prerequisiteCode ?? undefined })) }) as MatrixComponentInput);
+  const input: TranscriptEntryInput[] = entries.map((e) => ({ period: e.period, semester: e.semester, code: e.code, name: e.name,
+    hours: e.hours, grade: e.grade, situation: asSituation(e.situation), rawLine: '', absences: e.absences }));
+  const inReview = entries.filter((e) => e.matchStatus === 'pendencia').length;
+  const matches: MatchResult[] = entries.map((e, i) => ({ entryIndex: i, status: 'automatico', rule: 'divergente', evidence: '',
+    componentCode: e.matchStatus === 'pendencia' ? null : e.componentCode }) as MatchResult);
+  return { ...computeTrajectory(comps, input, matches), pendingCount: inReview, inReview };
+}
+
+export function minutesLabel(m: number | null | undefined): string {
+  if (!m || m <= 0) return '0h';
+  const h = Math.floor(m / 60), min = m % 60;
+  return min ? `${h}h${String(min).padStart(2, '0')}` : `${h}h`;
+}
+
+export function formatDateBR(value: string | null | undefined): string {
+  if (!value) return '—';
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(value);
+  return m ? `${m[3]}/${m[2]}/${m[1]}` : '—';
+}
