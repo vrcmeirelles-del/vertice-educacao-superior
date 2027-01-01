@@ -33,9 +33,9 @@ export function fraseCertificado(kind: CertificateKind, c: CertificateData, inst
   return `Certificamos que ${c.holderName} participou ${what}, promovido por ${institution}${when ? ', ' + when : ''}, com carga horária de ${cargaHoraria(c.minutes)}.`;
 }
 // Helvetica padrão usa WinAnsi: troca o que não cabe nela (aspas tipográficas, travessão etc.).
-const safe = (s: string) => s.replace(/[“”]/g, '"').replace(/[‘’]/g, "'").replace(/[–—]/g, '-').replace(/[^\x20-\x7E -ÿ]/g, '');
+export const safe = (s: string) => s.replace(/[“”]/g, '"').replace(/[‘’]/g, "'").replace(/[–—]/g, '-').replace(/[^\x20-\x7E -ÿ]/g, '');
 
-function wrap(text: string, font: PDFFont, size: number, width: number): string[] {
+export function wrap(text: string, font: PDFFont, size: number, width: number): string[] {
   const lines: string[] = []; let cur = '';
   for (const w of text.split(/\s+/)) {
     const next = cur ? `${cur} ${w}` : w;
@@ -44,7 +44,7 @@ function wrap(text: string, font: PDFFont, size: number, width: number): string[
   if (cur) lines.push(cur);
   return lines;
 }
-function center(page: PDFPage, text: string, y: number, font: PDFFont, size: number, color = rgb(0.1, 0.16, 0.25)) {
+export function center(page: PDFPage, text: string, y: number, font: PDFFont, size: number, color = rgb(0.1, 0.16, 0.25)) {
   const w = font.widthOfTextAtSize(text, size);
   page.drawText(text, { x: (page.getWidth() - w) / 2, y, size, font, color });
 }

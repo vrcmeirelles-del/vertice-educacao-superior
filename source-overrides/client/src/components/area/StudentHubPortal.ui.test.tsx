@@ -164,6 +164,24 @@ it('requerimentos: abre pelo portal, mostra a orientação da secretaria e respo
   } finally { delete (hub as any).requests; state.fail = ''; }
 });
 
+it('requerimento atendido com declaração: baixa o PDF; revogada avisa', async () => {
+  const doc = { code: 'ABCD-EFGH-JKLM', status: 'emitido', holderName: 'Aluna Sintética', enrollmentCode: 'M1', courseName: 'Direito', semester: 5, academicPeriod: '2027.1',
+    purpose: null, signerName: 'Maria', signerRole: 'Secretária', issuedAt: '2027-01-04T12:00:00Z', institution: 'IES sintética' };
+  (hub as any).requests = { types: [], requests: [{ id: 'q2', number: '2027/000004', typeLabel: 'Declaração de matrícula', description: 'Para estágio', status: 'atendido',
+    openedAt: '2027-01-04T12:00:00Z', dueDate: '2027-01-06', closedAt: '2027-01-04T15:00:00Z', events: [], document: doc }] };
+  try {
+    await act(async () => root.render(<StudentHubPortal institutionId="ies-a" institutionName="IES sintética" token={'d'.repeat(64)} />));
+    await click('Requerimentos');
+    expect(el.textContent).toContain('Código ABCD-EFGH-JKLM');
+    expect([...el.querySelectorAll('button')].some((b) => b.textContent === 'Baixar declaração (PDF)')).toBe(true);
+    await act(async () => root.unmount()); root = createRoot(el);
+    (hub as any).requests.requests[0].document = { ...doc, status: 'revogado' };
+    await act(async () => root.render(<StudentHubPortal institutionId="ies-a" institutionName="IES sintética" token={'d'.repeat(64)} />));
+    await click('Requerimentos');
+    expect(el.textContent).toContain('foi revogada pela instituição');
+  } finally { delete (hub as any).requests; }
+});
+
 it('sem tipos liberados e sem protocolos, não há aba de requerimentos', async () => {
   (hub as any).requests = { types: [], requests: [] };
   try {

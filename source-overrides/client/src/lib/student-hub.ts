@@ -37,7 +37,9 @@ export type HubRequests =
   | { unavailable: true }
   | { rulesVersion?: string; types: { code: string; label: string; slaDays: number }[];
       requests: { id: string; number: string; typeLabel: string; description: string; status: HubRequestStatus; openedAt: string; dueDate: string; closedAt: string | null;
-        events: { kind: 'aberto' | 'status' | 'resposta_aluno'; toStatus: HubRequestStatus | null; noteStudent: string | null; createdAt: string }[] }[] };
+        events: { kind: 'aberto' | 'status' | 'resposta_aluno'; toStatus: HubRequestStatus | null; noteStudent: string | null; createdAt: string }[];
+        /** Documento emitido pela secretaria neste protocolo (declaração de matrícula), quando houver. */
+        document?: import('./declaracao-pdf').DeclarationData | null }[] };
 export interface HubData {
   student: { full_name: string; enrollment_code: string; course_name: string | null; current_semester: number | null; enrollment_date: string | null };
   modules: { ac: boolean; estagio: boolean; trilha: boolean; conecta: boolean };

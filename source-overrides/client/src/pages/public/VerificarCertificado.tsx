@@ -3,9 +3,11 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { supabase } from '@/lib/supabase';
 import { cargaHoraria, periodo } from '@/lib/certificate-pdf';
 
-type Resultado = { found: false } | { found: true; status: 'emitido' | 'revogado'; kind: 'extensao' | 'ensino'; holderName: string; activityTitle: string;
-  minutes: number; periodStart: string | null; periodEnd: string | null; issuedAt: string; signerName: string; signerRole: string; institution: string;
+type Comum = { found: true; status: 'emitido' | 'revogado'; holderName: string; issuedAt: string; signerName: string; signerRole: string; institution: string;
   contentSha256: string; revokedAt: string | null };
+type Resultado = { found: false }
+  | (Comum & { kind: 'extensao' | 'ensino'; activityTitle: string; minutes: number; periodStart: string | null; periodEnd: string | null })
+  | (Comum & { kind: 'declaracao_matricula'; courseName: string | null; semester: number | null; academicPeriod: string });
 const dia = (v: string) => v.slice(0, 10).split('-').reverse().join('/');
 
 export default function VerificarCertificado() {
@@ -24,22 +26,32 @@ export default function VerificarCertificado() {
   const enviar = (e: FormEvent) => { e.preventDefault(); void consultar(codigo); };
   return (
     <main style={{ maxWidth: 720, margin: '0 auto', padding: '40px 16px' }}>
-      <h1>Verificação de certificado</h1>
-      <p>Digite o código impresso no certificado, ou leia o QR code.</p>
+      <h1>Verificação de certificado ou declaração</h1>
+      <p>Digite o código impresso no documento, ou leia o QR code.</p>
       <form onSubmit={enviar} style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
         <label>Código <input value={codigo} maxLength={14} onChange={(e) => setCodigo(e.target.value)} placeholder="ABCD-EFGH-JKLM" autoComplete="off" /></label>
         <button disabled={busy}>{busy ? 'Consultando…' : 'Verificar'}</button>
       </form>
       {erro && <p role="alert">{erro}</p>}
-      {res && !res.found && <p role="status">Nenhum certificado encontrado com este código. Confira a digitação.</p>}
+      {res && !res.found && <p role="status">Nenhum certificado ou declaração encontrado com este código. Confira a digitação.</p>}
       {res && res.found && <section role="status" aria-label="Resultado da verificação">
-        <h2>{res.status === 'emitido' ? 'Certificado válido' : 'Certificado revogado'}</h2>
-        {res.status === 'revogado' && <p>Este certificado foi revogado pela instituição{res.revokedAt ? ` em ${dia(res.revokedAt)}` : ''} e não tem validade.</p>}
+        {res.kind === 'declaracao_matricula'
+          ? <><h2>{res.status === 'emitido' ? 'Declaração de matrícula válida' : 'Declaração de matrícula revogada'}</h2>
+            {res.status === 'revogado' && <p>Esta declaração foi revogada pela instituição{res.revokedAt ? ` em ${dia(res.revokedAt)}` : ''} e não tem validade.</p>}</>
+          : <><h2>{res.status === 'emitido' ? 'Certificado válido' : 'Certificado revogado'}</h2>
+            {res.status === 'revogado' && <p>Este certificado foi revogado pela instituição{res.revokedAt ? ` em ${dia(res.revokedAt)}` : ''} e não tem validade.</p>}</>}
         <dl>
+          {res.kind === 'declaracao_matricula' ? <>
+            <dt>Estudante</dt><dd>{res.holderName}</dd>
+            {res.courseName && <><dt>Curso</dt><dd>{res.courseName}{res.semester ? `, ${res.semester}º semestre` : ''}</dd></>}
+            <dt>Período letivo</dt><dd>{res.academicPeriod}</dd>
+            <dt>Validade</dt><dd>A declaração reflete a matrícula na data de emissão.</dd>
+          </> : <>
           <dt>Participante</dt><dd>{res.holderName}</dd>
           <dt>{res.kind === 'extensao' ? 'Projeto de extensão' : 'Atividade de ensino'}</dt><dd>{res.activityTitle}</dd>
           <dt>Carga horária</dt><dd>{cargaHoraria(res.minutes)}</dd>
           {periodo(res.periodStart, res.periodEnd) && <><dt>Realização</dt><dd>{periodo(res.periodStart, res.periodEnd)}</dd></>}
+          </>}
           <dt>Instituição</dt><dd>{res.institution}</dd>
           <dt>Assinado por</dt><dd>{res.signerName}, {res.signerRole}</dd>
           <dt>Emitido em</dt><dd>{dia(res.issuedAt)}</dd>

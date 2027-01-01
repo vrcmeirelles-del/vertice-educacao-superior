@@ -80,3 +80,30 @@ drop function vertice_private.sec_open(uuid, uuid, text, text, text, uuid), vert
 delete from public.vertice_module_catalog where code = 'GEST_SECRETARIA_ACADEMICA';
 ```
 A função de borda anterior continua compatível: se a RPC faltar, o campo `requests` volta como `{unavailable: true}` e a aba não aparece.
+
+## Bloco 2 — Declaração de matrícula (migração `20270101230000_secretaria_declaracao_matricula.sql`)
+
+A secretaria emite a declaração **a partir de um protocolo "Declaração de matrícula"** que esteja aberto ou em análise. Ao emitir, o protocolo passa a "atendido" e o aluno recebe o código e baixa o PDF na Área do Estudante.
+
+### Regras (`sec-declaracao-v1`)
+- **Fonte do texto.** Nome, matrícula, curso e semestre vêm do cadastro da instituição (`vertice_student_registry`). O período letivo e a finalidade (opcional) são informados por quem emite. Dado ausente no cadastro, como o semestre, é omitido; nada é presumido.
+- **Só matrícula ativa.** Outra situação é recusada com a situação atual na mensagem; a equipe confere o cadastro ou indefere com justificativa.
+- **Modo de apoio.** Quando a Vértice é sistema de apoio, quem emite confirma que conferiu a matrícula no sistema oficial. A confirmação fica gravada no documento e na trilha do protocolo.
+- **Imutável.** O conteúdo tem sha256 e não pode ser alterado nem apagado. Só a gestão revoga, com justificativa de 10 a 1.000 caracteres.
+- **Um documento vigente por protocolo.** Nova declaração exige novo protocolo.
+- **Código e verificação pública.** O código usa o mesmo formato e alfabeto dos certificados (`vertice_private.certificate_code`) e é único nas duas tabelas. A verificação é feita na mesma página, `/verificar-certificado`, por `public.vertice_certificate_verify`, agora estendida: a resposta dos certificados é idêntica à anterior. Para a declaração, a página mostra nome, curso e semestre, período letivo, emissão, signatário e situação, **sem matrícula, CPF ou e-mail**.
+- **Assinatura.** É a identificação do signatário informada por quem emite, e não assinatura digital ICP-Brasil; o rodapé do PDF diz isso.
+
+### Frase-padrão do PDF (A4, com QR para a verificação)
+"Declaramos[, para fins de FINALIDADE,] que NOME[, matrícula M,] está regularmente matriculado(a)[ no curso de CURSO][, Nº semestre,] no período letivo P, conforme o registro acadêmico desta instituição na data de emissão."
+
+### Verificação
+- `scripts/tests/automacao360-sql/secretaria-declaracao.test.mjs`, com 2 testes que cobrem:
+  - permissões e conferência no modo de apoio;
+  - formato do período, signatário e matrícula não ativa;
+  - outro tipo de protocolo e protocolo encerrado;
+  - emissão e protocolo atendido;
+  - entrega ao aluno;
+  - verificação pública com e sem matrícula, e certificados inalterados;
+  - imutabilidade e revogação.
+- `declaracao-pdf.test.ts`, `GestaoSecretaria.ui.test.tsx`, `StudentHubPortal.ui.test.tsx` e `VerificarCertificado.ui.test.tsx`.
