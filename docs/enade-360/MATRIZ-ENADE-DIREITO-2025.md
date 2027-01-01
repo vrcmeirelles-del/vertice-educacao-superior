@@ -68,7 +68,7 @@ propositivo; ético; autônomo e dinâmico na própria aprendizagem.
 - Os pesos: o modelo usa formação geral 25% e componente específico 75%. Essa divisão não consta
   desta portaria e deve ser conferida antes de validar.
 - A validação da matriz, por pessoa diferente de quem a cadastrou.
-- A formação geral entra sem itens até que sua portaria seja transcrita.
+- A formação geral segue a Portaria 339/2025 (22 itens). Para a próxima edição de Direito, confira a portaria vigente (hoje, a 154/2026).
 
 ## Regra `enade.gap` (Automação 360°)
 Lê a matriz ENADE validada mais recente do curso. Um item conta como coberto quando tem ao menos uma
@@ -90,4 +90,40 @@ sem cobertura, com prioridade P0 e frequência semanal. Sem matriz validada, ela
   - 2 competências, com 2 e 3 habilidades.
   - 12 objetos de conhecimento, parte deles reescrita.
 
-A matriz do modelo ainda traz a Formação Geral sem itens.
+### Itens da Formação Geral no modelo (Portaria 339/2025)
+A área "Formação Geral" do modelo traz os 22 itens abaixo, transcritos do texto oficial. A versão de 2026
+(Portaria 154/2026) não entra nesta matriz, porque vale para a edição seguinte.
+
+Competência I, comunicação, expressão e interação social:
+| Código | Título |
+|---|---|
+| ENADE-FG-H1.1 | Identificar diferentes expressões humanas, suas variações e significados em contextos específicos |
+| ENADE-FG-H1.2 | Utilizar linguagem adequada ao público e ao contexto para comunicação de ideias e informações |
+| ENADE-FG-H1.3 | Analisar diferentes linguagens e seus impactos na comunicação e na construção de significados |
+| ENADE-FG-H1.4 | Avaliar diferentes argumentos de forma crítica, a fim de promover discussões fundamentadas |
+| ENADE-FG-H1.5 | Propor e implementar práticas de convivência que incentivem o diálogo e o compartilhamento de saberes em diferentes contextos socioculturais |
+
+Competência II, resolução de problemas e tomada de decisão:
+| Código | Título |
+|---|---|
+| ENADE-FG-H2.1 | Identificar soluções para situações-problema, considerando a complexidade e as variáveis envolvidas |
+| ENADE-FG-H2.2 | Classificar e selecionar informações relevantes para tomar decisões e resolver problemas |
+| ENADE-FG-H2.3 | Organizar processos e recursos a fim de implementar ações para resolução de problemas |
+| ENADE-FG-H2.4 | Determinar abordagens adequadas para diferentes contextos de problemas, com base na análise profunda das condições envolvidas |
+| ENADE-FG-H2.5 | Criar e aplicar estratégias inovadoras para atender às necessidades emergentes, utilizando raciocínio crítico e criatividade |
+
+Objetos de conhecimento:
+| Código | Título |
+|---|---|
+| ENADE-FG-OC01 | Ética, democracia, cidadania e direitos humanos |
+| ENADE-FG-OC02 | Estado, sociedade e trabalho |
+| ENADE-FG-OC03 | Educação e desenvolvimento humano e social |
+| ENADE-FG-OC04 | Meio ambiente, mudanças climáticas e desafios socioambientais |
+| ENADE-FG-OC05 | Desigualdades, opressões e explorações étnico-raciais, de classe, de gênero e de sexualidade |
+| ENADE-FG-OC06 | Cultura, arte e comunicação |
+| ENADE-FG-OC07 | Ciência, tecnologia e inovação |
+| ENADE-FG-OC08 | Processos de globalização e política internacional |
+| ENADE-FG-OC09 | Cidades, habitação e qualidade de vida |
+| ENADE-FG-OC10 | Territórios, sociodiversidade e diversidade cultural |
+| ENADE-FG-OC11 | Acessibilidade e inclusão social |
+| ENADE-FG-OC12 | Promoção da saúde e prevenção de doenças |
