@@ -212,3 +212,19 @@ html { scroll-behavior: smooth; }
   .corporate-site .reitor-private-note,
   .corporate-site .reitor-calculator fieldset { padding: 20px 18px; }
 }
+
+/* ── Cabeçalho: menu "Mais" (links secundários) e botão sem quebra ── */
+.corp-navigation .corp-button.small { white-space: nowrap; }
+.corp-more { position: relative; display: flex; align-items: center; }
+.corp-more-toggle { display: inline-flex; align-items: center; gap: 4px; border: 0; background: none; font: inherit; color: inherit; cursor: pointer; padding: 6px 0; }
+.corp-more-toggle svg { transition: transform .18s ease; }
+.corp-more.open .corp-more-toggle svg { transform: rotate(180deg); }
+.corp-more-panel { display: none; position: absolute; top: calc(100% + 14px); right: -12px; min-width: 210px; background: #fff; border: 1px solid var(--line, #dce5eb); border-radius: 12px; box-shadow: 0 14px 34px rgba(36, 54, 83, .12); padding: 8px; z-index: 50; flex-direction: column; }
+.corp-more.open .corp-more-panel { display: flex; }
+.corp-more-panel a { padding: 10px 12px; border-radius: 8px; white-space: nowrap; }
+.corp-more-panel a:hover, .corp-more-panel a[aria-current="page"] { background: #f1f6f9; }
+@media (max-width: 1280px) {
+  .corp-more { display: contents; }
+  .corp-more-toggle { display: none; }
+  .corp-more-panel { display: contents; }
+}

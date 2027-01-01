@@ -92,7 +92,7 @@ export default function RegistryContacts({institutionId,courses,manage,firstVisi
   </details>}
   <details open={firstVisit || undefined}><summary>Minhas preferências de comunicação</summary>
    <p>Escolha como receber avisos de gestão acadêmica desta instituição. A escolha é opcional e pode ser alterada aqui a qualquer momento.</p>
-   <form className="area-form" onSubmit={saveChoices}>
+   <form className="area-form registry-choices" onSubmit={saveChoices}>
     <HelpLabel><input type="checkbox" checked={email} onChange={e=>setEmail(e.target.checked)}/> Aceito receber avisos por e-mail na minha conta</HelpLabel>
     <HelpLabel><input type="checkbox" checked={whatsapp} onChange={e=>setWhatsapp(e.target.checked)}/> Aceito receber avisos pelo WhatsApp</HelpLabel>
     {whatsapp&&<HelpLabel>Meu número de WhatsApp <input type="tel" required value={number} onChange={e=>setNumber(e.target.value)} placeholder="+5563999999999"/></HelpLabel>}

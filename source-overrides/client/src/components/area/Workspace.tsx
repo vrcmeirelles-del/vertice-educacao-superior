@@ -589,13 +589,13 @@ export default function Workspace({
       {can.manageGoals(role)&&Boolean(institution.cnpj)&&<CnpjConnections institutionId={id}/>}
       {(role==="master"||role==="gestor")&&
        <div className="area-panel" style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:14,flexWrap:"wrap"}}>
-        <div><strong>Agente de IA · Cruzamento de dados</strong><p className="area-muted" style={{margin:"4px 0 0"}}>Consulte divergências de matrículas, metas, documentos e vínculos autorizados por CNPJ.</p></div>
+        <div><strong>Cruzamento de dados da instituição</strong><p className="area-muted" style={{margin:"4px 0 0"}}>Consulte divergências de matrículas, metas, documentos e vínculos autorizados por CNPJ. Respostas por regras sobre as fontes da instituição.</p></div>
         <button type="button" className="corp-button" onClick={()=>{
           choose("base");
           const p=new URLSearchParams(window.location.hash.slice(1));p.set("assistente","1");
           window.history.replaceState(null,"","#"+p.toString());
           window.dispatchEvent(new Event("vertice-open-assistant"));
-        }}>Abrir agente de IA</button>
+        }}>Abrir cruzamento de dados</button>
        </div>}
       </>}
       {role !== "master" && <section className="vx-modules" aria-label="Central de Gestão Institucional">

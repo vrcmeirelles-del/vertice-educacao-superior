@@ -92,7 +92,7 @@ export default function App() {
   const institutionalPath = normalized.toLowerCase().match(/^\/([a-z0-9]+(?:-[a-z0-9]+)*)(?:\/([a-z0-9_]+(?:-[a-z0-9_]+)*))?$/);
   if (!isPublic && !demoPaths.has(normalized) && !["/painel-real", "/master/aquisicoes", "/reitor/reservado"].includes(normalized) && !passwordCallback && institutionalPath) {
     const [, slug, section] = institutionalPath;
-    return <ErrorBoundary><PublicLayout><InstitutionEntry key={slug} slug={slug} section={section} /></PublicLayout></ErrorBoundary>;
+    return <ErrorBoundary><PublicLayout portal><InstitutionEntry key={slug} slug={slug} section={section} /></PublicLayout></ErrorBoundary>;
   }
   return (
     <ErrorBoundary>
