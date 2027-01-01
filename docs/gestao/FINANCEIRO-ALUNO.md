@@ -2,7 +2,7 @@
 
 Primeiro bloco da Vértice Gestão. A IES lança seus dados financeiros direto na Vértice, sem precisar importar planilhas. O Sapiens passa a ler essa base nos próximos blocos.
 
-- **Migração:** `supabase/migrations_nao_aplicadas/20270101180000_gestao_financeiro_aluno.sql`. Ainda não foi aplicada em produção.
+- **Migração:** `supabase/migrations/20270101180000_gestao_financeiro_aluno.sql`. Aplicada em produção em 01/01/2027, com autorização do responsável.
 - **Regras:** `fin-aluno-v1`, deterministas, sem IA.
 
 ## O que a IES faz na tela
