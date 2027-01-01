@@ -66,3 +66,16 @@ it('declaração de frequência: mostra o percentual apurado ou a atestação, s
   expect(el.textContent).toContain('Frequência regular atestada pela secretaria acadêmica');
   expect(el.textContent).not.toContain('%');
 });
+
+it('histórico parcial: mostra resumo e data da importação, sem matrícula e sem notas', async () => {
+  const h = { found: true, status: 'emitido', kind: 'historico_parcial', holderName: 'Aluna Sintética', courseName: 'Direito', semester: 5, academicPeriod: '2027.1',
+    issuedAt: '2027-01-04T12:00:00Z', signerName: 'Maria', signerRole: 'Secretária acadêmica', institution: 'IES X', contentSha256: 'b'.repeat(64), revokedAt: null,
+    transcriptSummary: { disciplines: 42, importedAt: '2026-12-20T12:00:00Z', declaredCompletedHours: 1200, overallAverage: 8.1 } };
+  window.history.replaceState(null, '', '/verificar-certificado?codigo=ABCD-EFGH-JKLM');
+  fx.rpc.mockResolvedValue({ data: h, error: null });
+  await render();
+  expect(el.textContent).toContain('Histórico escolar parcial válido');
+  expect(el.textContent).toContain('42 registro(s) de disciplina, copiados do histórico importado em 20/12/2026');
+  expect(el.textContent).toContain('média geral 8,10');
+  expect(el.textContent).not.toContain('Período letivo');
+});

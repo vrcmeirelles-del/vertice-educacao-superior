@@ -1,7 +1,7 @@
 import { beforeEach, afterEach, it, expect, vi } from 'vitest';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-const state = vi.hoisted(() => ({ rpc: [] as any[], level: 'gestao', empty: false, setupError: '', decl: false, freq: false, att: null as any, docs: [] as any[] }));
+const state = vi.hoisted(() => ({ rpc: [] as any[], level: 'gestao', empty: false, setupError: '', decl: false, freq: false, hist: false, tp: null as any, att: null as any, docs: [] as any[] }));
 const TYPES = [{ code: 'declaracao_matricula', label: 'Declaração de matrícula', kind: 'atendimento', slaDays: 2, studentCanOpen: true, active: true },
   { code: 'trancamento', label: 'Trancamento de matrícula', kind: 'decisao', slaDays: 10, studentCanOpen: true, active: true }];
 const ROWS = [{ id: 'r1', number: '2027/000001', student: 'Aluna Sintética Um', enrollmentCode: 'D001', course: 'Direito', type: 'trancamento', typeLabel: 'Trancamento de matrícula',
@@ -13,7 +13,7 @@ const DETAIL = { ...ROWS[0], kind: 'decisao', description: 'Trancamento por muda
 const DOC = { id: 'doc1', code: 'ABCD-EFGH-JKLM', status: 'emitido', holderName: 'Aluna Sintética Um', enrollmentCode: 'D001', courseName: 'Direito', semester: 5,
   academicPeriod: '2027.1', purpose: null, signerName: 'Maria', signerRole: 'Secretária acadêmica', issuedAt: '2027-01-04T12:00:00Z', institution: 'IES', revokedAt: null, revokedReason: null };
 const pdf = vi.hoisted(() => ({ calls: [] as any[] }));
-vi.mock('@/lib/declaracao-pdf', () => ({ DECLARATION_TITLE: { declaracao_matricula: 'Declaração de matrícula', declaracao_frequencia: 'Declaração de frequência' },
+vi.mock('@/lib/declaracao-pdf', () => ({ DECLARATION_TITLE: { declaracao_matricula: 'Declaração de matrícula', declaracao_frequencia: 'Declaração de frequência', historico_parcial: 'Histórico escolar parcial' },
   downloadDeclaration: vi.fn(async (d: any) => { pdf.calls.push(d); }) }));
 vi.mock('@/lib/supabase', () => ({ supabase: {
   rpc: vi.fn(async (name: string, args: any) => {
@@ -24,6 +24,9 @@ vi.mock('@/lib/supabase', () => ({ supabase: {
       : { state: 'ok', asOf: '2027-01-08', rulesVersion: 'sec-protocolo-v1', totals: { open: 1, overdue: 1, waitingStudent: 0, unassigned: 1, closed180: 4 },
         withinSlaPct: 75, avgDaysToClose: 3.5, byStatus: { em_analise: 1 }, byType: [{ code: 'trancamento', label: 'Trancamento de matrícula', total: 2, open: 1, overdue: 1 }] }, error: null };
     if (name === 'vertice_gestao_sec_requests') return { data: state.empty ? [] : ROWS, error: null };
+    if (name === 'vertice_gestao_sec_request' && state.hist) return { data: { ...DETAIL, type: 'historico_parcial', typeLabel: 'Histórico escolar parcial', kind: 'atendimento' }, error: null };
+    if (name === 'vertice_gestao_sec_transcript_preview') return { data: state.tp, error: null };
+    if (name === 'vertice_gestao_sec_transcript_issue') { state.docs = [{ ...DOC, kind: 'historico_parcial' }]; return { data: DOC, error: null }; }
     if (name === 'vertice_gestao_sec_request' && state.freq) return { data: { ...DETAIL, type: 'declaracao_frequencia', typeLabel: 'Declaração de frequência ou vínculo', kind: 'atendimento' }, error: null };
     if (name === 'vertice_gestao_sec_attendance_preview') return { data: state.att, error: null };
     if (name === 'vertice_gestao_sec_attendance_declaration_issue') { state.docs = [{ ...DOC, kind: 'declaracao_frequencia' }]; return { data: DOC, error: null }; }
@@ -39,7 +42,7 @@ vi.mock('@/lib/supabase', () => ({ supabase: {
 import GestaoSecretaria from './GestaoSecretaria';
 
 let el: HTMLDivElement, root: Root;
-beforeEach(() => { (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true; Object.assign(state, { rpc: [], level: 'gestao', empty: false, setupError: '', decl: false, freq: false, att: null, docs: [] }); pdf.calls = []; localStorage.clear();
+beforeEach(() => { (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true; Object.assign(state, { rpc: [], level: 'gestao', empty: false, setupError: '', decl: false, freq: false, hist: false, tp: null, att: null, docs: [] }); pdf.calls = []; localStorage.clear();
   el = document.createElement('div'); document.body.append(el); root = createRoot(el); });
 afterEach(async () => { await act(async () => root.unmount()); el.remove(); });
 const flush = () => act(async () => { await new Promise((r) => setTimeout(r, 0)); });
@@ -148,4 +151,32 @@ it('declaração de frequência: prévia do resumo; sem resumo completo exige at
     p_attest: true, p_official_checked: true });
   expect(state.rpc.some(([n]) => n === 'vertice_gestao_sec_declaration_issue')).toBe(false);
   expect(el.textContent).toContain('Código ABCD-EFGH-JKLM');
+});
+
+it('histórico parcial: prévia do histórico importado, sem período; emite pela RPC própria; sem histórico não envia', async () => {
+  state.hist = true; state.tp = { state: 'sem_historico' };
+  await render();
+  await click('2027/000001'); await flush();
+  await click('Emitir histórico escolar parcial'); await flush();
+  let form = el.querySelector('form.gf-form') as HTMLFormElement;
+  expect(form.textContent).toContain('Não há histórico importado');
+  expect(form.textContent).not.toContain('Período letivo');
+  let inputs = [...form.querySelectorAll('input:not([type=checkbox])')] as HTMLInputElement[];
+  await type(inputs[1], 'Maria'); await type(inputs[2], 'Secretária acadêmica');
+  await act(async () => { form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); });
+  expect(el.querySelector('[role=alert]')?.textContent).toContain('Não há histórico importado');
+  expect(state.rpc.some(([n]) => n === 'vertice_gestao_sec_transcript_issue')).toBe(false);
+
+  await click('Voltar');
+  state.tp = { state: 'ok', importedAt: '2026-12-20T12:00:00Z', disciplines: 4, matrixLabel: 'Matriz 2024', declaredCompletedHours: 1200 };
+  await click('Emitir histórico escolar parcial'); await flush();
+  form = el.querySelector('form.gf-form') as HTMLFormElement;
+  expect(form.textContent).toContain('histórico importado em 20/12/2026: 4 registro(s)');
+  inputs = [...form.querySelectorAll('input:not([type=checkbox])')] as HTMLInputElement[];
+  await type(inputs[0], 'transferência'); await type(inputs[1], 'Maria'); await type(inputs[2], 'Secretária acadêmica');
+  await act(async () => { (form.querySelector('input[type=checkbox]') as HTMLInputElement).click(); });
+  await act(async () => { form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); }); await flush(); await flush();
+  expect(state.rpc.find(([n]) => n === 'vertice_gestao_sec_transcript_issue')![1]).toEqual({ p_institution: 'ies', p_request: 'r1', p_purpose: 'transferência',
+    p_signer_name: 'Maria', p_signer_role: 'Secretária acadêmica', p_official_checked: true });
+  expect(el.textContent).toContain('Histórico escolar parcial ABCD-EFGH-JKLM');
 });

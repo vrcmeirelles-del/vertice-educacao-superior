@@ -149,3 +149,45 @@ Modelo **híbrido**, decidido pelo responsável. A secretaria emite a partir de 
 1. Apagar as funções `public.vertice_gestao_sec_attendance_*` e `vertice_private.sec_attendance`.
 2. Recriar `vertice_private.sec_document_json`, `vertice_private.sec_document_guard` e `public.vertice_certificate_verify` com o texto da migração `20270101230000`.
 3. Se nenhuma declaração de frequência tiver sido entregue, apagar os documentos `declaracao_frequencia`, remover as colunas `attendance_*` e restaurar o check de `kind`.
+
+## Bloco 4 — Histórico escolar parcial (migração `20270102100000_secretaria_historico_parcial.sql`, não aplicada)
+
+A secretaria emite o documento a partir de um protocolo "Histórico escolar parcial" que esteja aberto ou em análise. Ele fica na mesma tabela das declarações e tem as mesmas garantias: conteúdo imutável com sha256, código verificável, revogação pela gestão e um documento vigente por protocolo.
+
+### Regra `sec-historico-v1`
+- **Fonte única.** O documento usa o histórico importado mais recente do aluno (`vertice_student_transcripts/entries`), casado pela matrícula do cadastro. É o mesmo histórico exibido na Área do Estudante. Sem histórico importado, ou com histórico sem disciplinas, a emissão é recusada e a equipe importa o histórico ou indefere com justificativa.
+- **Cópia fiel.** O documento grava uma cópia das linhas do histórico: semestre, código, disciplina, carga horária, nota, faltas e situação. Grava também os totais **declarados pela fonte**: carga horária integralizada, média geral e reprovações.
+  - A Vértice não recalcula nem completa nada. Nota ou semestre ausentes aparecem como "—".
+  - O casamento com a matriz é interno e não entra no documento.
+- **Reimportação.** Reimportar o histórico depois não altera o documento já emitido. Para refletir a nova importação, revogue o documento e emita outro por novo protocolo.
+- **Extrato parcial.** O documento informa a data da importação do histórico e não é o histórico final de conclusão.
+- **Situação no cadastro.** O documento é emitido em qualquer situação, porque registra o que foi cursado. No modo de apoio, quem emite confirma que conferiu o histórico no sistema oficial.
+- **Verificação pública.** Mostra nome, curso, quantidade de disciplinas, totais declarados e data da importação, **sem matrícula e sem notas**. As notas constam só do documento impresso.
+- **Prévia.** `vertice_gestao_sec_transcript_preview` informa à equipe, antes de emitir, a data da importação e a quantidade de disciplinas.
+
+### PDF
+Tem uma ou mais páginas A4, com:
+- cabeçalho com estudante, curso, matriz curricular, ingresso e os totais declarados;
+- tabela com semestre, código, disciplina, CH, nota, faltas e situação por extenso;
+- nota de extrato parcial com a data da importação;
+- signatário, QR code e código de verificação em todas as páginas.
+
+### Verificação
+- `scripts/tests/automacao360-sql/secretaria-historico.test.mjs`, com 2 testes que cobrem:
+  - uso do histórico mais recente da mesma instituição e ordem das linhas;
+  - campos ausentes preservados e casamento interno excluído;
+  - prévia e permissões;
+  - entrega ao aluno;
+  - verificação pública sem matrícula e sem notas;
+  - reimportação sem efeito no documento;
+  - imutabilidade e revogação;
+  - recusas por falta de histórico ou de linhas, por outro tipo de protocolo e por protocolo encerrado;
+  - aluno trancado;
+  - forma do documento imposta pelo banco;
+  - bloqueio do acesso anônimo.
+- `historico-pdf.test.ts`, incluindo o caso de várias páginas, `gestao-secretaria.spec.ts`, `GestaoSecretaria.ui.test.tsx` e `VerificarCertificado.ui.test.tsx`.
+
+### Reversão
+1. Apagar `public.vertice_gestao_sec_transcript_*` e `vertice_private.sec_transcript_snapshot`.
+2. Recriar `sec_document_json`, `sec_document_guard` e `vertice_certificate_verify` com o texto da migração `20270101240000`.
+3. Se nenhum histórico parcial tiver sido entregue, apagar os documentos `historico_parcial`, remover a coluna `transcript_snapshot` e restaurar os checks.

@@ -83,3 +83,17 @@ export function attendanceText(a: AttendancePreview | null): string {
   if (a.state === 'incompleto') return `O resumo de ${a.semester} está incompleto: ${a.missing} de ${a.disciplines} disciplina(s) sem faltas ou aulas dadas. Sem percentual parcial: a emissão depende da atestação da secretaria.`;
   return `Não há resumo de frequência importado para ${a.semester}. A emissão depende da atestação da secretaria.`;
 }
+
+export type TranscriptPreview = { state: 'ok' | 'sem_historico' | 'sem_linhas'; importedAt?: string; disciplines?: number; matrixLabel?: string | null;
+  declaredCompletedHours?: number | null; overallAverage?: number | string | null; failureCount?: number | null };
+/** Prévia do histórico parcial (sec-historico-v1): de onde vêm as linhas e de quando; sem histórico, a emissão não é possível. */
+export function transcriptText(h: TranscriptPreview | null, loading = false): string {
+  if (loading) return 'Consultando o histórico importado…';
+  if (!h) return 'Não foi possível consultar o histórico importado.';
+  const quando = h.importedAt ? h.importedAt.slice(0, 10).split('-').reverse().join('/') : '—';
+  if (h.state === 'ok') return `O documento copia o histórico importado em ${quando}: ${h.disciplines} registro(s) de disciplina`
+    + `${h.matrixLabel ? `, matriz ${h.matrixLabel}` : ''}, carga horária integralizada declarada ${h.declaredCompletedHours ?? '—'} h. `
+    + 'Nada é recalculado; se o histórico estiver desatualizado, importe o mais recente antes de emitir.';
+  if (h.state === 'sem_linhas') return `O histórico importado em ${quando} não tem disciplinas. Importe o histórico do aluno antes de emitir ou indefira com justificativa.`;
+  return 'Não há histórico importado para esta matrícula. Importe o histórico do aluno antes de emitir ou indefira com justificativa.';
+}
