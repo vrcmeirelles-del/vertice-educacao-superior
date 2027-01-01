@@ -1,1 +1,10 @@
-aW1wb3J0IHtkZWZpbmVDb25maWd9IGZyb20gJ3ZpdGVzdC9jb25maWcnOwppbXBvcnQgcGF0aCBmcm9tICdub2RlOnBhdGgnOwovLyBSb2RhIG5hIMOhcnZvcmUgY29tcG9zdGEgKHppcCBiYXNlICsgc291cmNlLW92ZXJyaWRlcyksIGNvbW8gb3MgZGVtYWlzCi8vIGNvbmZpZ3Mgc2NyaXB0cy8qLnZpdGVzdC5jb25maWcudHM6IHNjcmlwdHMvIGZpY2EgbmEgcmFpeiBjb21wb3N0YS4KZXhwb3J0IGRlZmF1bHQgZGVmaW5lQ29uZmlnKHsKICByZXNvbHZlOnthbGlhczp7J0AnOnBhdGgucmVzb2x2ZShpbXBvcnQubWV0YS5kaXJuYW1lLCcuLi9jbGllbnQvc3JjJyksJ0BzaGFyZWQnOnBhdGgucmVzb2x2ZShpbXBvcnQubWV0YS5kaXJuYW1lLCcuLi9zaGFyZWQnKX19LAogIGVzYnVpbGQ6e2pzeDonYXV0b21hdGljJ30sCiAgdGVzdDp7ZW52aXJvbm1lbnQ6J25vZGUnLGVudmlyb25tZW50TWF0Y2hHbG9iczpbWycqKi8qLnVpLnRlc3QudHN4JywnanNkb20nXV0sCiAgICBpbmNsdWRlOlsnY2xpZW50L3NyYy9jb21wb25lbnRzL2FyZWEvUm9zdGVyVXBsb2FkLnVpLnRlc3QudHN4J10scG9vbDonZm9ya3MnLG1heFdvcmtlcnM6MSxtaW5Xb3JrZXJzOjF9LAp9KTsK
+import {defineConfig} from 'vitest/config';
+import path from 'node:path';
+// Roda na árvore composta (zip base + source-overrides), como os demais
+// configs scripts/*.vitest.config.ts: scripts/ fica na raiz composta.
+export default defineConfig({
+  resolve:{alias:{'@':path.resolve(import.meta.dirname,'../client/src'),'@shared':path.resolve(import.meta.dirname,'../shared')}},
+  esbuild:{jsx:'automatic'},
+  test:{environment:'node',environmentMatchGlobs:[['**/*.ui.test.tsx','jsdom']],
+    include:['client/src/components/area/RosterUpload.ui.test.tsx'],pool:'forks',maxWorkers:1,minWorkers:1},
+});
