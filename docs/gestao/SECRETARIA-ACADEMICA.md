@@ -108,7 +108,7 @@ A secretaria emite a declaração **a partir de um protocolo "Declaração de ma
   - imutabilidade e revogação.
 - `declaracao-pdf.test.ts`, `GestaoSecretaria.ui.test.tsx`, `StudentHubPortal.ui.test.tsx` e `VerificarCertificado.ui.test.tsx`.
 
-## Bloco 3 — Declaração de frequência (migração `20270101240000_secretaria_declaracao_frequencia.sql`, não aplicada)
+## Bloco 3 — Declaração de frequência (migração `20270101240000_secretaria_declaracao_frequencia.sql`, aplicada em 01/01/2027)
 
 Modelo **híbrido**, decidido pelo responsável. A secretaria emite a partir de um protocolo "Declaração de frequência ou vínculo" aberto ou em análise. O documento fica na mesma tabela da declaração de matrícula e tem as mesmas garantias: conteúdo imutável com sha256, código verificável, revogação pela gestão e um documento vigente por protocolo.
 
