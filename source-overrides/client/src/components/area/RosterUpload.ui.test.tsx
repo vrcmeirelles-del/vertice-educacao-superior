@@ -106,8 +106,16 @@ it('sem a conferência, vincula mas NÃO registra as matrículas de aprendizagem
   expect(host.textContent).toContain('Sinais dos alunos seguirá sem a lista nominal');
 });
 
+// Gera um CPF sintético com dígitos verificadores válidos a partir de uma base.
+const cpfValido=(base:number)=>{
+  const d=String(base).padStart(9,'0').split('').map(Number);
+  const dv=(arr:number[])=>{let s=0;for(let i=0;i<arr.length;i++)s+=arr[i]*(arr.length+1-i);const r=(s*10)%11;return r===10?0:r;};
+  const d1=dv(d);const d2=dv([...d,d1]);
+  return [...d,d1,d2].join('');
+};
+
 it('reparte 205 alunos em lotes de 200 (vínculo) e de 100 (aprendizagem)',async()=>{
-  const rows=Array.from({length:205},(_,i)=>row(String(2026001+i),'ALUNO SINTETICO '+(i+1),String(10000000000+i)));
+  const rows=Array.from({length:205},(_,i)=>row(String(2026001+i),'ALUNO SINTETICO '+(i+1),cpfValido(100000001+i)));
   await render();await loadFile(csv(rows),'lote.csv');
   const box=host.querySelector('.roster-attest input[type=checkbox]') as HTMLInputElement;
   await act(async()=>{box.click();});
@@ -135,4 +143,51 @@ it('papel fora da gestão não vê a importação',async()=>{
   await render('coordenador');
   expect(host.textContent).toBe('');
   expect(mocks.calls).toHaveLength(0);
+});
+
+it('CPF com dígito verificador inválido é separado como pendência da fonte e não bloqueia os demais',async()=>{
+  const invalido=row('2026009','ALUNO SINTETICO CPF RUIM','111.444.777-36');
+  await render();await loadFile(csv([row('2026001','ALUNA SINTETICA UM',CPF1),invalido,row('2026002','ALUNO SINTETICO DOIS',CPF2)]));
+  const box=host.querySelector('.roster-attest input[type=checkbox]') as HTMLInputElement;
+  await act(async()=>{box.click();});
+  await clickImport();
+  const rosters=mocks.calls.filter(c=>c.body.operation==='import_roster');
+  expect(rosters).toHaveLength(1);
+  expect(rosters[0].body.rows.map((r:{enrollmentRef:string})=>r.enrollmentRef)).toEqual(['2026001','2026002']);
+  expect(host.textContent).toContain('Matrículas de aprendizagem registradas para o Sapiens: 2');
+  expect(host.textContent).toContain('1 aluno(s) com CPF inválido');
+  expect(host.textContent).toContain('Pendências da fonte');
+  expect(host.textContent).toContain('2026009');
+});
+
+it('falha no registro de um curso não interrompe o registro dos cursos seguintes',async()=>{
+  const COURSE_B='44444444-4444-4444-8444-444444444444';
+  const cursos=[{id:COURSE,name:'Direito'},{id:COURSE_B,name:'Medicina'}] as never[];
+  const rowCur=(mat:string,nome:string,cpf:string,curso:string)=>`${mat},${nome},${curso},01,3,Matriculado,2025/1,Vestibular,${cpf},aluno@example.com,63999990001`;
+  const text=csv([
+    rowCur('2026001','ALUNA SINTETICA UM',CPF1,'DIREITO'),
+    rowCur('2026002','ALUNO SINTETICO DOIS',CPF2,'DIREITO'),
+    rowCur('2026003','ALUNO SINTETICO TRES',cpfValido(100000777),'DIREITO'),
+    rowCur('2027001','ALUNA SINTETICA MED UM',cpfValido(100000888),'MEDICINA'),
+    rowCur('2027002','ALUNO SINTETICO MED DOIS',cpfValido(100000999),'MEDICINA'),
+  ]);
+  mocks.invoke.mockImplementation(async(_fn:string,opts:{body:Record<string,any>})=>{
+    const body=opts.body;
+    if(body.operation==='batch_link')return{data:{total:body.students.length,matched:body.students.length,linked:body.students.length,skipped:0},error:null};
+    if(body.operation==='import_roster'){
+      if(body.rows[0].courseId===COURSE)return{data:null,error:{message:'Edge Function returned a non-2xx status code'}};
+      return{data:{ok:true,accepted:body.rows.length,rawCpfStored:false},error:null};
+    }
+    return{data:{},error:null};
+  });
+  await act(async()=>root.render(<RosterUpload institutionId={INST} courses={cursos} role={'gestor' as never}/>));
+  await loadFile(text);
+  const box=host.querySelector('.roster-attest input[type=checkbox]') as HTMLInputElement;
+  await act(async()=>{box.click();});
+  await clickImport();
+  const rosters=mocks.calls.filter(c=>c.body.operation==='import_roster');
+  expect(rosters.map(c=>c.body.rows[0].courseId)).toEqual([COURSE,COURSE_B]);
+  expect(host.textContent).toContain('Matrículas de aprendizagem registradas para o Sapiens: 2');
+  expect(host.textContent).toContain('Falha no registro de aprendizagem em 1 curso(s)');
+  expect(host.textContent).toContain('DIREITO');
 });
