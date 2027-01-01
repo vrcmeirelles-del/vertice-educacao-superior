@@ -33,5 +33,20 @@ it('revogado e inexistente são ditos com clareza; código malformado não consu
   window.history.replaceState(null, '', '/verificar-certificado?codigo=ZZZZ-ZZZZ-ZZZZ');
   fx.rpc.mockResolvedValue({ data: { found: false }, error: null });
   await render();
-  expect(el.textContent).toContain('Nenhum certificado encontrado');
+  expect(el.textContent).toContain('Nenhum certificado ou declaração encontrado');
+});
+
+it('declaração de matrícula: mostra curso e período, sem matrícula; revogada avisa', async () => {
+  const dec = { found: true, status: 'emitido', kind: 'declaracao_matricula', holderName: 'Aluna Sintética', courseName: 'Direito', semester: 5, academicPeriod: '2027.1',
+    issuedAt: '2027-01-04T12:00:00Z', signerName: 'Maria', signerRole: 'Secretária acadêmica', institution: 'IES X', contentSha256: 'b'.repeat(64), revokedAt: null };
+  window.history.replaceState(null, '', '/verificar-certificado?codigo=ABCD-EFGH-JKLM');
+  fx.rpc.mockResolvedValue({ data: dec, error: null });
+  await render();
+  expect(el.textContent).toContain('Declaração de matrícula válida');
+  expect(el.textContent).toContain('Direito, 5º semestre'); expect(el.textContent).toContain('2027.1');
+  expect(el.textContent).not.toContain('Carga horária');
+  await act(async () => root!.unmount()); root = undefined; el.remove();
+  fx.rpc.mockResolvedValue({ data: { ...dec, status: 'revogado', revokedAt: '2027-01-05T10:00:00Z' }, error: null });
+  await render();
+  expect(el.textContent).toContain('Declaração de matrícula revogada'); expect(el.textContent).toContain('05/01/2027');
 });

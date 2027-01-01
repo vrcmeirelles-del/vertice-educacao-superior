@@ -1,7 +1,7 @@
 import { beforeEach, afterEach, it, expect, vi } from 'vitest';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-const state = vi.hoisted(() => ({ rpc: [] as any[], level: 'gestao', empty: false, setupError: '' }));
+const state = vi.hoisted(() => ({ rpc: [] as any[], level: 'gestao', empty: false, setupError: '', decl: false, docs: [] as any[] }));
 const TYPES = [{ code: 'declaracao_matricula', label: 'Declaração de matrícula', kind: 'atendimento', slaDays: 2, studentCanOpen: true, active: true },
   { code: 'trancamento', label: 'Trancamento de matrícula', kind: 'decisao', slaDays: 10, studentCanOpen: true, active: true }];
 const ROWS = [{ id: 'r1', number: '2027/000001', student: 'Aluna Sintética Um', enrollmentCode: 'D001', course: 'Direito', type: 'trancamento', typeLabel: 'Trancamento de matrícula',
@@ -10,6 +10,10 @@ const DETAIL = { ...ROWS[0], kind: 'decisao', description: 'Trancamento por muda
   student: { id: 's1', name: 'Aluna Sintética Um', enrollmentCode: 'D001', academicStatus: 'active', course: 'Direito' },
   events: [{ kind: 'aberto', fromStatus: null, toStatus: 'aberto', noteInternal: null, noteStudent: null, actorKind: 'aluno', actor: null, createdAt: '2026-12-20T12:00:00Z' },
     { kind: 'status', fromStatus: 'aberto', toStatus: 'em_analise', noteInternal: 'Conferir débitos', noteStudent: null, actorKind: 'equipe', actor: 'operador@exemplo.edu.br', createdAt: '2026-12-21T12:00:00Z' }] };
+const DOC = { id: 'doc1', code: 'ABCD-EFGH-JKLM', status: 'emitido', holderName: 'Aluna Sintética Um', enrollmentCode: 'D001', courseName: 'Direito', semester: 5,
+  academicPeriod: '2027.1', purpose: null, signerName: 'Maria', signerRole: 'Secretária acadêmica', issuedAt: '2027-01-04T12:00:00Z', institution: 'IES', revokedAt: null, revokedReason: null };
+const pdf = vi.hoisted(() => ({ calls: [] as any[] }));
+vi.mock('@/lib/declaracao-pdf', () => ({ downloadDeclaration: vi.fn(async (d: any) => { pdf.calls.push(d); }) }));
 vi.mock('@/lib/supabase', () => ({ supabase: {
   rpc: vi.fn(async (name: string, args: any) => {
     state.rpc.push([name, args]);
@@ -19,7 +23,9 @@ vi.mock('@/lib/supabase', () => ({ supabase: {
       : { state: 'ok', asOf: '2027-01-08', rulesVersion: 'sec-protocolo-v1', totals: { open: 1, overdue: 1, waitingStudent: 0, unassigned: 1, closed180: 4 },
         withinSlaPct: 75, avgDaysToClose: 3.5, byStatus: { em_analise: 1 }, byType: [{ code: 'trancamento', label: 'Trancamento de matrícula', total: 2, open: 1, overdue: 1 }] }, error: null };
     if (name === 'vertice_gestao_sec_requests') return { data: state.empty ? [] : ROWS, error: null };
-    if (name === 'vertice_gestao_sec_request') return { data: DETAIL, error: null };
+    if (name === 'vertice_gestao_sec_request') return { data: state.decl ? { ...DETAIL, type: 'declaracao_matricula', typeLabel: 'Declaração de matrícula', kind: 'atendimento' } : DETAIL, error: null };
+    if (name === 'vertice_gestao_sec_declarations') return { data: state.docs, error: null };
+    if (name === 'vertice_gestao_sec_declaration_issue') { state.docs = [{ ...DOC }]; return { data: DOC, error: null }; }
     if (name === 'vertice_gestao_sec_request_open') return { data: { id: 'r9', number: '2027/000009', dueDate: '2027-01-12', slaDays: 2 }, error: null };
     return { data: { ok: true }, error: null };
   }),
@@ -29,7 +35,7 @@ vi.mock('@/lib/supabase', () => ({ supabase: {
 import GestaoSecretaria from './GestaoSecretaria';
 
 let el: HTMLDivElement, root: Root;
-beforeEach(() => { (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true; Object.assign(state, { rpc: [], level: 'gestao', empty: false, setupError: '' });
+beforeEach(() => { (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true; Object.assign(state, { rpc: [], level: 'gestao', empty: false, setupError: '', decl: false, docs: [] }); pdf.calls = []; localStorage.clear();
   el = document.createElement('div'); document.body.append(el); root = createRoot(el); });
 afterEach(async () => { await act(async () => root.unmount()); el.remove(); });
 const flush = () => act(async () => { await new Promise((r) => setTimeout(r, 0)); });
@@ -93,4 +99,27 @@ it('consulta só lê: sem balcão, sem ações; sem permissão mostra o erro do 
   await act(async () => root.unmount()); root = createRoot(el); state.setupError = 'Sem permissão na Secretaria acadêmica desta instituição.';
   await render();
   expect(el.querySelector('[role=alert]')?.textContent).toContain('Sem permissão na Secretaria acadêmica');
+});
+
+it('declaração de matrícula: emite pelo protocolo com período, signatário e conferência; depois baixa o PDF', async () => {
+  state.decl = true;
+  await render();
+  await click('2027/000001'); await flush();
+  await click('Emitir declaração de matrícula');
+  const form = el.querySelector('form.gf-form') as HTMLFormElement;
+  expect(form.textContent).toContain('matrícula D001');
+  const inputs = [...form.querySelectorAll('input:not([type=checkbox])')] as HTMLInputElement[];
+  expect(inputs[0].value).toMatch(/^\d{4}\.[12]$/);
+  await act(async () => { form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); });
+  expect(el.querySelector('[role=alert]')?.textContent).toContain('signatário');
+  await type(inputs[0], '2027.1'); await type(inputs[2], 'Maria'); await type(inputs[3], 'Secretária acadêmica');
+  await act(async () => { (form.querySelector('input[type=checkbox]') as HTMLInputElement).click(); });
+  await act(async () => { form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); }); await flush(); await flush();
+  expect(state.rpc.find(([n]) => n === 'vertice_gestao_sec_declaration_issue')![1]).toMatchObject({ p_request: 'r1', p_academic_period: '2027.1',
+    p_signer_name: 'Maria', p_signer_role: 'Secretária acadêmica', p_official_checked: true, p_purpose: null });
+  expect(el.textContent).toContain('Código ABCD-EFGH-JKLM');
+  expect(JSON.parse(localStorage.getItem('vx-sec-signer')!)).toEqual({ signer: 'Maria', role: 'Secretária acadêmica' });
+  await click('Baixar PDF');
+  expect(pdf.calls[0].code).toBe('ABCD-EFGH-JKLM');
+  expect(el.textContent).toContain('Revogar');
 });
