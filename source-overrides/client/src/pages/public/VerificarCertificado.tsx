@@ -7,11 +7,12 @@ type Comum = { found: true; status: 'emitido' | 'revogado'; holderName: string; 
   contentSha256: string; revokedAt: string | null };
 type Resultado = { found: false }
   | (Comum & { kind: 'extensao' | 'ensino'; activityTitle: string; minutes: number; periodStart: string | null; periodEnd: string | null })
-  | (Comum & { kind: 'declaracao_matricula' | 'declaracao_frequencia'; courseName: string | null; semester: number | null; academicPeriod: string;
-      attendanceBasis?: 'importada' | 'atestada' | null; attendancePct?: number | null });
-const TITULO = { declaracao_matricula: 'Declaração de matrícula', declaracao_frequencia: 'Declaração de frequência' } as const;
-const ehDeclaracao = (r: Resultado): r is Extract<Resultado, { kind: 'declaracao_matricula' | 'declaracao_frequencia' }> =>
-  r.found && (r.kind === 'declaracao_matricula' || r.kind === 'declaracao_frequencia');
+  | (Comum & { kind: 'declaracao_matricula' | 'declaracao_frequencia' | 'historico_parcial'; courseName: string | null; semester: number | null; academicPeriod: string;
+      attendanceBasis?: 'importada' | 'atestada' | null; attendancePct?: number | null;
+      transcriptSummary?: { disciplines: number; importedAt: string; declaredCompletedHours: number | null; overallAverage: number | string | null } });
+const TITULO = { declaracao_matricula: 'Declaração de matrícula', declaracao_frequencia: 'Declaração de frequência', historico_parcial: 'Histórico escolar parcial' } as const;
+const ehDeclaracao = (r: Resultado): r is Extract<Resultado, { kind: 'declaracao_matricula' | 'declaracao_frequencia' | 'historico_parcial' }> =>
+  r.found && (r.kind === 'declaracao_matricula' || r.kind === 'declaracao_frequencia' || r.kind === 'historico_parcial');
 const dia = (v: string) => v.slice(0, 10).split('-').reverse().join('/');
 
 export default function VerificarCertificado() {
@@ -40,7 +41,7 @@ export default function VerificarCertificado() {
       {res && !res.found && <p role="status">Nenhum certificado ou declaração encontrado com este código. Confira a digitação.</p>}
       {res && res.found && <section role="status" aria-label="Resultado da verificação">
         {ehDeclaracao(res)
-          ? <><h2>{`${TITULO[res.kind]} ${res.status === 'emitido' ? 'válida' : 'revogada'}`}</h2>
+          ? <><h2>{`${TITULO[res.kind]} ${res.status === 'emitido' ? (res.kind === 'historico_parcial' ? 'válido' : 'válida') : (res.kind === 'historico_parcial' ? 'revogado' : 'revogada')}`}</h2>
             {res.status === 'revogado' && <p>Esta declaração foi revogada pela instituição{res.revokedAt ? ` em ${dia(res.revokedAt)}` : ''} e não tem validade.</p>}</>
           : <><h2>{res.status === 'emitido' ? 'Certificado válido' : 'Certificado revogado'}</h2>
             {res.status === 'revogado' && <p>Este certificado foi revogado pela instituição{res.revokedAt ? ` em ${dia(res.revokedAt)}` : ''} e não tem validade.</p>}</>}
@@ -48,11 +49,15 @@ export default function VerificarCertificado() {
           {ehDeclaracao(res) ? <>
             <dt>Estudante</dt><dd>{res.holderName}</dd>
             {res.courseName && <><dt>Curso</dt><dd>{res.courseName}{res.semester ? `, ${res.semester}º semestre` : ''}</dd></>}
-            <dt>Período letivo</dt><dd>{res.academicPeriod}</dd>
+            {res.kind === 'historico_parcial' && res.transcriptSummary ? <>
+              <dt>Conteúdo</dt><dd>{res.transcriptSummary.disciplines} registro(s) de disciplina, copiados do histórico importado em {dia(res.transcriptSummary.importedAt)}</dd>
+              <dt>Totais declarados</dt><dd>Carga horária integralizada {res.transcriptSummary.declaredCompletedHours ?? '—'} h · média geral {res.transcriptSummary.overallAverage == null
+                ? '—' : Number(res.transcriptSummary.overallAverage).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</dd>
+            </> : <><dt>Período letivo</dt><dd>{res.academicPeriod}</dd></>}
             {res.kind === 'declaracao_frequencia' && <><dt>Frequência</dt><dd>{res.attendanceBasis === 'importada' && res.attendancePct != null
               ? `${res.attendancePct.toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%, apurada no resumo de frequência da instituição`
               : 'Frequência regular atestada pela secretaria acadêmica'}</dd></>}
-            <dt>Validade</dt><dd>{res.kind === 'declaracao_frequencia' ? 'A declaração reflete a matrícula e a frequência na data de emissão.' : 'A declaração reflete a matrícula na data de emissão.'}</dd>
+            <dt>Validade</dt><dd>{res.kind === 'historico_parcial' ? 'Extrato parcial na data de emissão; as notas constam só do documento impresso.' : res.kind === 'declaracao_frequencia' ? 'A declaração reflete a matrícula e a frequência na data de emissão.' : 'A declaração reflete a matrícula na data de emissão.'}</dd>
           </> : <>
           <dt>Participante</dt><dd>{res.holderName}</dd>
           <dt>{res.kind === 'extensao' ? 'Projeto de extensão' : 'Atividade de ensino'}</dt><dd>{res.activityTitle}</dd>

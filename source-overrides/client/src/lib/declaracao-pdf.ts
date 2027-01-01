@@ -10,10 +10,12 @@ import { VERIFY_BASE, center, safe, verifyUrl, wrap } from './certificate-pdf';
 export type DeclarationData = {
   code: string; status: 'emitido' | 'revogado'; holderName: string; enrollmentCode: string | null; courseName: string | null; semester: number | null;
   academicPeriod: string; purpose: string | null; signerName: string; signerRole: string; issuedAt: string; institution: string;
-  kind?: 'declaracao_matricula' | 'declaracao_frequencia'; attendanceBasis?: 'importada' | 'atestada' | null;
+  kind?: 'declaracao_matricula' | 'declaracao_frequencia' | 'historico_parcial'; attendanceBasis?: 'importada' | 'atestada' | null;
   attendancePct?: number | null; attendanceDisciplines?: number | null;
+  transcript?: import('./historico-pdf').TranscriptSnapshot | null;
 };
-export const DECLARATION_TITLE = { declaracao_matricula: 'Declaração de matrícula', declaracao_frequencia: 'Declaração de frequência' } as const;
+export const DECLARATION_TITLE = { declaracao_matricula: 'Declaração de matrícula', declaracao_frequencia: 'Declaração de frequência',
+  historico_parcial: 'Histórico escolar parcial' } as const;
 const kindOf = (d: DeclarationData) => d.kind ?? 'declaracao_matricula';
 const pct = (n: number) => `${n.toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`;
 const dia = (iso: string) => iso.slice(0, 10).split('-').reverse().join('/');
@@ -39,6 +41,7 @@ export function fraseDeclaracao(d: DeclarationData): string {
 
 export async function buildDeclarationPdf(d: DeclarationData): Promise<Uint8Array> {
   if (d.status !== 'emitido') throw new Error('Documento revogado não é impresso.');
+  if (kindOf(d) === 'historico_parcial') throw new Error('Histórico parcial usa buildTranscriptPdf.');
   const doc = await PDFDocument.create();
   doc.setTitle(`${DECLARATION_TITLE[kindOf(d)]} ${d.code}`); doc.setProducer('Vértice'); doc.setCreator('Vértice');
   const regular = await doc.embedFont(StandardFonts.Helvetica), bold = await doc.embedFont(StandardFonts.HelveticaBold);
@@ -62,8 +65,8 @@ export async function buildDeclarationPdf(d: DeclarationData): Promise<Uint8Arra
 }
 
 export async function downloadDeclaration(d: DeclarationData) {
-  const bytes = await buildDeclarationPdf(d);
+  const bytes = kindOf(d) === 'historico_parcial' ? await (await import('./historico-pdf')).buildTranscriptPdf(d) : await buildDeclarationPdf(d);
   const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: 'application/pdf' }));
-  const a = document.createElement('a'); a.href = url; a.download = `${kindOf(d) === 'declaracao_frequencia' ? 'declaracao-frequencia' : 'declaracao-matricula'}-${d.code}.pdf`;
+  const a = document.createElement('a'); a.href = url; a.download = `${kindOf(d).replace('_', '-')}-${d.code}.pdf`;
   a.click(); setTimeout(() => URL.revokeObjectURL(url), 5000);
 }

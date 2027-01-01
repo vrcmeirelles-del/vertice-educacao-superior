@@ -43,3 +43,14 @@ describe('prévia da declaração de frequência', () => {
     expect(attendanceText(null)).toContain('Informe o período letivo');
   });
 });
+
+describe('prévia do histórico parcial', () => {
+  it('diz de quando é o histórico importado; sem histórico, orienta importar ou indeferir', async () => {
+    const { transcriptText } = await import('./gestao-secretaria');
+    expect(transcriptText({ state: 'ok', importedAt: '2026-12-20T12:00:00Z', disciplines: 4, matrixLabel: 'Matriz 2024', declaredCompletedHours: 1200 }))
+      .toContain('histórico importado em 20/12/2026: 4 registro(s) de disciplina, matriz Matriz 2024, carga horária integralizada declarada 1200 h');
+    expect(transcriptText({ state: 'sem_historico' })).toContain('Não há histórico importado');
+    expect(transcriptText({ state: 'sem_linhas', importedAt: '2026-12-20T00:00:00Z' })).toContain('não tem disciplinas');
+    expect(transcriptText(null, true)).toContain('Consultando');
+  });
+});

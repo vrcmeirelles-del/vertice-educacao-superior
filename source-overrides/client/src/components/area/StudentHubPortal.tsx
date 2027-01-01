@@ -355,8 +355,8 @@ function Requerimentos({ data, session, onData }: { data: HubData; session: stri
             <p style={{ margin: '6px 0', whiteSpace: 'pre-wrap' }}>{q.description}</p>
             {q.document && (q.document.status === 'emitido'
               ? <p style={{ margin: '6px 0' }}><button type="button" style={primary} onClick={() => void import('@/lib/declaracao-pdf').then((m) => m.downloadDeclaration(q.document!))}>
-                  Baixar declaração (PDF)</button> <span style={small}>Código {q.document.code}</span></p>
-              : <p style={{ ...small, margin: '6px 0' }}>A declaração {q.document.code} foi revogada pela instituição e não tem validade.</p>)}
+                  {q.document.kind === 'historico_parcial' ? 'Baixar histórico parcial (PDF)' : 'Baixar declaração (PDF)'}</button> <span style={small}>Código {q.document.code}</span></p>
+              : <p style={{ ...small, margin: '6px 0' }}>{q.document.kind === 'historico_parcial' ? 'O histórico parcial' : 'A declaração'} {q.document.code} foi revogad{q.document.kind === 'historico_parcial' ? 'o' : 'a'} pela instituição e não tem validade.</p>)}
             {note && <p style={{ margin: '6px 0', padding: '6px 10px', background: 'var(--vx-surface-2,#f8fafc)', borderLeft: '3px solid var(--vx-accent,#1e3a8a)' }}><span style={small}>Secretaria:</span> {note}</p>}
             {(q.status === 'pendente_aluno' || q.status === 'aberto') && (reply?.id === q.id
               ? <form onSubmit={async (e) => { e.preventDefault();

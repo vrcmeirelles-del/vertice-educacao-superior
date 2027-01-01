@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { supabase } from '@/lib/supabase';
 import {
-  ACTION_LABEL, CHANNEL_LABEL, REQ_STATUS_LABEL, SEC_LEVEL_LABEL, attendanceText, deadlineLabel, needsStudentNote, nextStatuses, parseReqList, parseSecOverview, parseSecSetup, secMessage,
-  type AttendancePreview, type ReqDetail, type ReqRow, type ReqStatus, type SecOverview, type SecSetup,
+  ACTION_LABEL, CHANNEL_LABEL, REQ_STATUS_LABEL, SEC_LEVEL_LABEL, attendanceText, deadlineLabel, transcriptText, needsStudentNote, nextStatuses, parseReqList, parseSecOverview, parseSecSetup, secMessage,
+  type AttendancePreview, type ReqDetail, type TranscriptPreview, type ReqRow, type ReqStatus, type SecOverview, type SecSetup,
 } from '@/lib/gestao-secretaria';
 import { DECLARATION_TITLE, downloadDeclaration, type DeclarationData } from '@/lib/declaracao-pdf';
 import { currentPeriod } from '@/lib/gestao-financeiro';
@@ -36,6 +36,7 @@ export default function GestaoSecretaria({ institutionId }: { institutionId: str
   const [docs, setDocs] = useState<SecDoc[]>([]);
   const [emit, setEmit] = useState<{ period: string; purpose: string; signer: string; role: string; checked: boolean; attest: boolean } | null>(null);
   const [att, setAtt] = useState<AttendancePreview | null>(null);
+  const [hist, setHist] = useState<TranscriptPreview | null | 'carregando'>(null);
 
   const level = setup?.level;
   const canOperate = level === 'gestao' || level === 'operador';
@@ -89,7 +90,7 @@ export default function GestaoSecretaria({ institutionId }: { institutionId: str
   }
 
   async function openDetail(id: string) {
-    setMove(null); setComment(''); setEmit(null); setDocs([]); setAtt(null);
+    setMove(null); setComment(''); setEmit(null); setDocs([]); setAtt(null); setHist(null);
     const { data, error: e } = await supabase.rpc('vertice_gestao_sec_request', { p_institution: institutionId, p_request: id });
     if (e || !data) { setError(secMessage(e)); return; }
     setDetail(data as ReqDetail);
@@ -105,6 +106,15 @@ export default function GestaoSecretaria({ institutionId }: { institutionId: str
     const period = currentPeriod(today());
     setMove(null); setEmit({ period, purpose: '', signer: saved.signer, role: saved.role, checked: false, attest: false });
     if (detail?.type === 'declaracao_frequencia') void loadPreview(period);
+    if (detail?.type === 'historico_parcial') void loadTranscriptPreview();
+  }
+
+  async function loadTranscriptPreview() {
+    if (!detail) return;
+    setHist('carregando');
+    const { data, error: e } = await supabase.rpc('vertice_gestao_sec_transcript_preview', { p_institution: institutionId, p_request: detail.id });
+    if (e) { setHist(null); setError(secMessage(e)); return; }
+    setHist(data as TranscriptPreview);
   }
 
   async function loadPreview(period: string) {
@@ -118,15 +128,20 @@ export default function GestaoSecretaria({ institutionId }: { institutionId: str
   async function issueDeclaration(ev: FormEvent) {
     ev.preventDefault();
     if (!detail || !emit) return;
-    if (!/^\d{4}[./][12]$/.test(emit.period.trim())) { setError('Período letivo no formato 2027.1 ou 2027/1.'); return; }
+    const historico = detail.type === 'historico_parcial';
+    if (!historico && !/^\d{4}[./][12]$/.test(emit.period.trim())) { setError('Período letivo no formato 2027.1 ou 2027/1.'); return; }
     if (emit.signer.trim().length < 3 || emit.role.trim().length < 3) { setError('Informe o signatário e o cargo.'); return; }
     const freq = detail.type === 'declaracao_frequencia';
     if (freq && att?.state !== 'ok' && !emit.attest) { setError('Sem resumo de frequência completo: marque a atestação da secretaria para emitir.'); return; }
     const args = { p_institution: institutionId, p_request: detail.id, p_academic_period: emit.period.trim(), p_purpose: emit.purpose.trim() || null,
       p_signer_name: emit.signer.trim(), p_signer_role: emit.role.trim(), p_official_checked: emit.checked };
-    const r = await run(() => freq
+    if (historico && (hist === null || hist === 'carregando' || hist.state !== 'ok')) { setError('Não há histórico importado com disciplinas para esta matrícula.'); return; }
+    const r = await run(() => historico
+      ? supabase.rpc('vertice_gestao_sec_transcript_issue', { p_institution: institutionId, p_request: detail.id, p_purpose: args.p_purpose,
+        p_signer_name: args.p_signer_name, p_signer_role: args.p_signer_role, p_official_checked: args.p_official_checked })
+      : freq
       ? supabase.rpc('vertice_gestao_sec_attendance_declaration_issue', { ...args, p_attest: att?.state === 'ok' ? false : emit.attest })
-      : supabase.rpc('vertice_gestao_sec_declaration_issue', args), 'Declaração emitida.');
+      : supabase.rpc('vertice_gestao_sec_declaration_issue', args), historico ? 'Histórico parcial emitido.' : 'Declaração emitida.');
     if (r && typeof r === 'object' && 'code' in r) {
       try { localStorage.setItem(SIGNER_KEY, JSON.stringify({ signer: emit.signer.trim(), role: emit.role.trim() })); } catch { /* opcional */ }
       setNotice(`Declaração emitida. Código ${(r as unknown as { code: string }).code}. O protocolo foi marcado como atendido e o aluno pode baixar o PDF.`);
@@ -207,16 +222,18 @@ export default function GestaoSecretaria({ institutionId }: { institutionId: str
         </dl>
         <blockquote className="gs-pedido">{detail.description}</blockquote>
         {isDocType(detail.type) && <div className="gs-docs">
-          {docs.map((doc) => <p key={doc.id}><strong>Declaração {doc.code}</strong> · {doc.status === 'emitido' ? `emitida em ${d(doc.issuedAt)}` : `revogada em ${d(doc.revokedAt)}: ${doc.revokedReason ?? ''}`}
+          {docs.map((doc) => <p key={doc.id}><strong>{DECLARATION_TITLE[doc.kind ?? (detail.type as DocType)]} {doc.code}</strong> · {doc.status === 'emitido' ? `emitido em ${d(doc.issuedAt)}` : `revogado em ${d(doc.revokedAt)}: ${doc.revokedReason ?? ''}`}
             {doc.status === 'emitido' && <> <button type="button" onClick={() => void downloadDeclaration(doc)}>Baixar PDF</button>
               {isGestao && <button type="button" className="gf-perigo" onClick={() => void revokeDoc(doc)}>Revogar</button>}</>}</p>)}
           {canOperate && (detail.status === 'aberto' || detail.status === 'em_analise') && !emit &&
             <button type="button" className="corp-button small" onClick={startEmit}>Emitir {DECLARATION_TITLE[detail.type].toLowerCase()}</button>}
         </div>}
         {emit && detail && isDocType(detail.type) && <form className="gf-form" onSubmit={issueDeclaration}><h4>Emitir {DECLARATION_TITLE[detail.type].toLowerCase()}</h4>
-          <p className="gf-nota">O texto usa o cadastro: {detail.student.name}, matrícula {detail.student.enrollmentCode ?? '—'}, {detail.student.course ?? 'sem curso'}. Só é emitida com situação ativa (atual: {detail.student.academicStatus ?? '—'}).</p>
-          <label>Período letivo<input value={emit.period} maxLength={6} onChange={(e) => setEmit({ ...emit, period: e.target.value })}
-            onBlur={() => { if (detail.type === 'declaracao_frequencia') void loadPreview(emit.period); }} placeholder="2027.1"/></label>
+          {detail.type === 'historico_parcial'
+            ? <p className="gf-nota" aria-live="polite">{transcriptText(hist === 'carregando' ? null : hist, hist === 'carregando')}</p>
+            : <p className="gf-nota">O texto usa o cadastro: {detail.student.name}, matrícula {detail.student.enrollmentCode ?? '—'}, {detail.student.course ?? 'sem curso'}. Só é emitida com situação ativa (atual: {detail.student.academicStatus ?? '—'}).</p>}
+          {detail.type !== 'historico_parcial' && <label>Período letivo<input value={emit.period} maxLength={6} onChange={(e) => setEmit({ ...emit, period: e.target.value })}
+            onBlur={() => { if (detail.type === 'declaracao_frequencia') void loadPreview(emit.period); }} placeholder="2027.1"/></label>}
           {detail.type === 'declaracao_frequencia' && <div className="gf-nota" aria-live="polite">{attendanceText(att)}
             {att && att.state !== 'ok' && <label className="gs-check"><input type="checkbox" checked={emit.attest} onChange={(e) => setEmit({ ...emit, attest: e.target.checked })}/>
               Atesto, pela secretaria, a frequência regular do(a) estudante no período (a declaração sai sem percentual e a atestação fica registrada)</label>}</div>}
@@ -224,7 +241,7 @@ export default function GestaoSecretaria({ institutionId }: { institutionId: str
           <label>Signatário<input value={emit.signer} maxLength={200} onChange={(e) => setEmit({ ...emit, signer: e.target.value })}/></label>
           <label>Cargo<input value={emit.role} maxLength={200} onChange={(e) => setEmit({ ...emit, role: e.target.value })} placeholder="Secretária acadêmica"/></label>
           <label className="gs-check"><input type="checkbox" checked={emit.checked} onChange={(e) => setEmit({ ...emit, checked: e.target.checked })}/>
-            Conferi a matrícula no sistema oficial da instituição (obrigatório quando a Vértice é sistema de apoio)</label>
+            Conferi {detail.type === 'historico_parcial' ? 'o histórico' : 'a matrícula'} no sistema oficial da instituição (obrigatório quando a Vértice é sistema de apoio)</label>
           <div className="gf-botoes"><button className="corp-button small" disabled={busy}>Emitir e atender o protocolo</button><button type="button" onClick={() => setEmit(null)}>Voltar</button></div>
           <p className="gf-nota">O documento recebe código de verificação e não pode ser alterado; só revogado pela gestão, com justificativa.</p></form>}
         {canOperate && !detail.closedAt && <div className="gs-acoes">
