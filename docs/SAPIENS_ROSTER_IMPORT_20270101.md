@@ -1,1 +1,85 @@
-IyBSZWdpc3RybyBkZSBtYXRyw61jdWxhcyBkZSBhcHJlbmRpemFnZW0gKGltcG9ydF9yb3N0ZXIpIOKAlCB0ZWxhIGUgb3BlcmHDp8OjbwoKRmFzZSAxIGRvIFNhcGllbnMgKDIwMjctMDEtMDEpLiBGZWNoYSBvIHByw6ktcmVxdWlzaXRvIGFwb250YWRvIGVtCmBkb2NzL1NBUElFTlNfU0lHTkFMU18yMDI2MTExOS5tZGA6IGEgcmVsYcOnw6NvIGB2ZXJ0aWNlX3ByaXZhdGUubGVhcm5pbmdfc3R1ZGVudHNgCmVzdGF2YSB2YXppYSBwb3JxdWUgbmVuaHVtYSB0ZWxhIGNoYW1hdmEgYSBvcGVyYcOnw6NvIGBpbXBvcnRfcm9zdGVyYC4KCiMjIE8gcXVlIGrDoSBleGlzdGlhIChzZXJ2aWRvciwgc2VtIGFsdGVyYcOnw6NvKQoKLSBPcGVyYcOnw6NvIGBpbXBvcnRfcm9zdGVyYCBkYSBwb250ZSBgdmVydGljZS1sZWFybmluZy1icmlkZ2VgOiBleGlnZSBzZXNzw6NvLAogIE1GQSAoQUFMMiBvdSBpbnN0aXR1acOnw6NvIHNlbSBNRkEgb2JyaWdhdMOzcmlvKSBlIHBhcGVsIE1hc3RlciBvdSBkZSBhbHRhCiAgZ2VzdMOjbzsgZXhpZ2UgYHNvdXJjZUF0dGVzdGVkPXRydWVgOyBhdMOpIDEwMCBsaW5oYXMgcG9yIGNoYW1hZGE7IGNvbnZlcnRlIG8KICBDUEYgZW0gdG9rZW4gSE1BQyBubyBzZXJ2aWRvciDigJQgKipDUEYgbnVuY2Egw6kgZ3JhdmFkbywgbG9nYWRvIG91IGRldm9sdmlkbyoqLgotIFJQQyBgdmVydGljZV9icmlkZ2VfYWNjZXB0X3Jvc3RlcmAgKHPDsyBgc2VydmljZV9yb2xlYCk6IHZhbGlkYSBlIGZheiB1cHNlcnQKICBpZGVtcG90ZW50ZSBlbSBgdmVydGljZV9wcml2YXRlLmxlYXJuaW5nX3N0dWRlbnRzYCAodG9rZW4gw5cgY3Vyc28gw5cKICBtYXRyw61jdWxhIMOXIGZvbnRlIGNvbmZlcmlkYSkuCi0gUlBDIGB2ZXJ0aWNlX3NhcGllbnNfc2lnbmFsX3Jvc3RlcmA6IHRyYWR1eiB0b2tlbiDihpIgbWF0csOtY3VsYS9jdXJzbyBwYXJhIGEKICBhYmEgU2luYWlzIGRvcyBhbHVub3MuIFJQQyBgdmVydGljZV9icmlkZ2VfY2FuZGlkYXRlc2A6IGEgc2luY3Jvbml6YcOnw6NvCiAgY29uZmlybWEgdsOtbmN1bG9zIGNvbnRyYSBlc3NhIG1lc21hIHJlbGHDp8Ojby4KCiMjIE8gcXVlIGVzdGEgZW50cmVnYSBhZGljaW9uYSAoc29tZW50ZSBjbGllbnRlKQoKRW0gKipBcHJlbmRpemFnZW0gQ29uZWN0YWRhIOKGkiAiSW1wb3J0YXIgdHVybWEg4oCUIHZpbmN1bGHDp8OjbyBpbnN0aXR1Y2lvbmFsIioqCihgUm9zdGVyVXBsb2FkYCksIGEgbWVzbWEgcGxhbmlsaGEgcXVlIGrDoSBmYXppYSBvIGBiYXRjaF9saW5rYCBwYXNzYSBhIHBvZGVyCnJlZ2lzdHJhciBhcyBtYXRyw61jdWxhcyBkZSBhcHJlbmRpemFnZW06CgoxLiBPIGxlaXRvciBkZSBwbGFuaWxoYSBjYXB0dXJhIGEgY29sdW5hICoqTWF0csOtY3VsYSoqIChtb2RlbG8gSUVTOgogICBgTWF0csOtY3VsYSpgKTsgYSBwcsOpdmlhIG1vc3RyYSBhIG1hdHLDrWN1bGEgZSBhIGNvbnRhZ2VtICJjb20gbWF0csOtY3VsYSIsCiAgIGNvbSBDUEYgc2VtcHJlIG1hc2NhcmFkby4KMi4gQ2FpeGEgZGUgY29uZmVyw6puY2lhIGV4cGzDrWNpdGEg4oCUICoiQ29uZmVyaSBlc3RhIHJlbGHDp8OjbyBuYSBmb250ZSBhY2Fkw6ptaWNhCiAgIG9maWNpYWwgKG1hdHLDrWN1bGFzIGUgQ1BGcyBjb25mZXJlbSkiKiDigJQgw6kgbyBgc291cmNlQXR0ZXN0ZWRgIGRhIHBvbnRlLgogICBTZW0gZWxhLCBvIGNvbXBvcnRhbWVudG8gw6kgbyBhbnRlcmlvciAoc8OzIGBiYXRjaF9saW5rYCkgZSBhIG1lbnNhZ2VtIGZpbmFsCiAgIGF2aXNhIHF1ZSBvcyBTaW5haXMgc2VndWlyw6NvIHNlbSBsaXN0YSBub21pbmFsLgozLiBDb20gYSBjb25mZXLDqm5jaWEgbWFyY2FkYSwgYXDDs3Mgb3MgbG90ZXMgZGUgdsOtbmN1bG8gZGUgY2FkYSBjdXJzbyBhIHRlbGEKICAgZW52aWEgYGltcG9ydF9yb3N0ZXJgIGVtIGxvdGVzIGRlIDEwMCwgY29tIGBzb3VyY2VMYWJlbGAgPSBub21lIGRvIGFycXVpdm8uCiAgIEFsdW5vIHNlbSBtYXRyw61jdWxhIGVudHJhIG5vIHbDrW5jdWxvLCBmaWNhIGZvcmEgZGVzdGUgcmVnaXN0cm8gZSDDqSBjb250YWRvCiAgIG5hIG1lbnNhZ2VtIGZpbmFsLgo0LiBBIG1lbnNhZ2VtIGZpbmFsIHNlcGFyYSBvcyBkb2lzIHJlc3VsdGFkb3M6IHZpbmN1bGFkb3MgYW8gRmF0byAmIE9yZGVtIMOXCiAgIG1hdHLDrWN1bGFzIGRlIGFwcmVuZGl6YWdlbSByZWdpc3RyYWRhcy4KCkd1YXJkYSBlIHBhcMOpaXMgc8OjbyBvcyBkYSB0ZWxhIGV4aXN0ZW50ZSAobWFzdGVyLCByZWl0b3IsIGdlc3RvciwKZGlyZXRvcl9nZXJhbCwgZGlyZXRvcl9wZWRhZ29naWNvLCBwcm9jdXJhZG9yKSwgc29iIGEgZ3VhcmRhIGRhIHByw7NwcmlhIHBvbnRlLgpBdWRpdG9yaWEgc2VtIENQRjogYSBpbXBvcnRhw6fDo28gY29udGludWEgcmVnaXN0cmFkYSBlbQpgdmVydGljZV9yb3N0ZXJfaW1wb3J0c2AvYHZlcnRpY2Vfcm9zdGVyX2VudHJpZXNgIChoYXNoIHJlZGlnaWRvKSBwZWxvIGZsdXhvCmRvIGBiYXRjaF9saW5rYDsgYSByZWxhw6fDo28gZGUgYXByZW5kaXphZ2VtIGd1YXJkYSBmb250ZSBlIGRhdGEgZGEgY29uZmVyw6puY2lhCnBvciBhbHVubywgc2VtIENQRi4KCiMjIFZlcmlmaWNhw6fDo28gZXhlY3V0YWRhCgotIGBSb3N0ZXJVcGxvYWQudWkudGVzdC50c3hgICg2IHRlc3RlcywgY29uZmlnIGBzY3JpcHRzL3Jvc3Rlci52aXRlc3QuY29uZmlnLnRzYCwKICDDoXJ2b3JlIGNvbXBvc3RhIHppcCArIG92ZXJsYXkpOiBsZWl0dXJhIGRvIG1vZGVsbyBJRVMgY29tIGNhYmXDp2FsaG9zIGAqYCwKICBtYXRyw61jdWxhIG5hIHByw6l2aWEgZSBDUEYgbWFzY2FyYWRvOyBjb20gY29uZmVyw6puY2lhLCBgYmF0Y2hfbGlua2AgKwogIGBpbXBvcnRfcm9zdGVyYCBjb20gbyBwYXlsb2FkIGV4YXRvOyBzZW0gY29uZmVyw6puY2lhLCBuZW5odW0gYGltcG9ydF9yb3N0ZXJgCiAgZSBhdmlzbyBleHBsw61jaXRvOyBmYXRpYW1lbnRvIDIwMC8xMDAgY29tIDIwNSBhbHVub3M7IGFsdW5vIHNlbSBtYXRyw61jdWxhCiAgY29udGFkbyDDoCBwYXJ0ZTsgcGFwZWwgZm9yYSBkYSBnZXN0w6NvIG7Do28gdsOqIGEgaW1wb3J0YcOnw6NvLgotIGBzY3JpcHRzL3Rlc3RzL3NhcGllbnMtcm9zdGVyL3Jvc3Rlci1jb250cmFjdC50ZXN0Lm1qc2AgKDYgdGVzdGVzLCBQR2xpdGUsCiAgbWlncmHDp8O1ZXMgMjAyNjExMDcyMTQ5MTQgKyAyMDI2MTEwNzIxNTA1NCArIDIwMjYxMTE5MDg1NTA5IHZlcmJhdGltLAogIGNvbmZpZ3VyYcOnw6NvIHBhZHLDo28pOiBhY2VpdGUgZ3JhdmEgYSByZWxhw6fDo28gc2VtIG5lbmh1bSBDUEY7IHJlaW1wb3J0YcOnw6NvCiAgaWRlbXBvdGVudGU7IHRyYWR1w6fDo28gZG9zIFNpbmFpczsgY2FuZGlkYXRvcyBkYSBzaW5jcm9uaXphw6fDo287IGxvdGVzCiAgaW52w6FsaWRvcyByZWN1c2Fkb3MgcG9yIGludGVpcm87IHPDsyBgc2VydmljZV9yb2xlYCBleGVjdXRhL2zDqi4KLSBTdcOtdGVzIGV4aXN0ZW50ZXMgbmEgw6Fydm9yZSBjb21wb3N0YTogcG9ydGFsLXR5cGVzIDg1NS84NTUsIGNvbmVjdGEgMzUvMzUsCiAgYHRzYyAtLW5vRW1pdGAgbGltcG8uIENJOiBgdmFsaWRhdGUtbGVhcm5pbmctY29ubmVjdGVkLnltbGAgcm9kYSBvcyBkb2lzCiAgdGVzdGVzIG5vdm9zLgoKIyMgT3BlcmHDp8OjbyBwYXJhIG8gcHJpbWVpcm8gY2ljbG8gKFVOSVRPUCkKCjEuIFBhaW5lbCBkYSBVTklUT1Ag4oaSIGdydXBvICoqSW50ZWxpZ8OqbmNpYSoqIOKGkiAqKkFwcmVuZGl6YWdlbSBDb25lY3RhZGEqKiDihpIKICAgaW1wb3J0YXIgYGFsdW5vcy5jc3ZgIGRvIG1vZGVsbyBJRVMgKDMuMzYxIGFsdW5vcywgNDUgY3Vyc29zKSwgY29uZmVyaXIgbwogICBtYXBlYW1lbnRvIGN1cnNvIGRhIHBsYW5pbGhhIOKGkiBjdXJzbyBWw6lydGljZSwgbWFyY2FyIGEgY29uZmVyw6puY2lhIGUKICAgaW1wb3J0YXIuIFJlc3VsdGFkbyBlc3BlcmFkbzogdsOtbmN1bG9zIG5vIEZhdG8gJiBPcmRlbSArIDMuMzYxIG1hdHLDrWN1bGFzCiAgIGRlIGFwcmVuZGl6YWdlbSByZWdpc3RyYWRhcy4KMi4gTmEgbWVzbWEgdGVsYTogKipIYWJpbGl0YXIgZXN0YSBpbnN0aXR1acOnw6NvKiogKHByb3Zpc2lvbl90ZW5hbnQpLCBzZSBhaW5kYQogICBuw6NvIGVzdGl2ZXIgYXRpdmEgbm8gRmF0byAmIE9yZGVtLgozLiBBbHVub3MgZXN0dWRhbSBubyBGYXRvICYgT3JkZW0gcGVsbyBsaW5rIGRlIHZpbmN1bGHDp8OjbyBkYSBpbnN0aXR1acOnw6NvLgo0LiAqKlNpbmNyb25pemFyIGRlc2VtcGVuaG8qKjogY29uZmlybWEgb3MgdsOtbmN1bG9zIGNvbnRyYSBhIHJlbGHDp8OjbwogICBpbXBvcnRhZGEgZSBpbmdlcmUgb3MgZXZlbnRvcyAoZ2VyYSBhcyBtw6l0cmljYXMpLgo1LiBIdWIgTWFzdGVyIOKGkiAqKlNhcGllbnMqKiDihpIgVU5JVE9QIOKGkiAqKkV4ZWN1dGFyIGRpYWduw7NzdGljbyBjb20gYSBiYXNlCiAgIGF0dWFsKio6IGdlcmEgbyBwcmltZWlybyBkaWFnbsOzc3RpY28gZSBhcyBpbnRlcnZlbsOnw7VlcyBwcm9wb3N0YXM7CiAgIGFwcm92YXIgbmEgYWJhIEludGVydmVuw6fDtWVzIGVudmlhIGFvIEZhdG8gJiBPcmRlbTsgKipBdHVhbGl6YXIKICAgcmVzdWx0YWRvcyoqIHRyYXogYSBtZWRpw6fDo28uCjYuIEEgYWJhICoqU2luYWlzIGRvcyBhbHVub3MqKiBwYXNzYSBhIGxpc3RhciBvcyBhbHVub3MgcG9yIG1hdHLDrWN1bGEgKG9zCiAgIHF1ZSBvIEZhdG8gJiBPcmRlbSByZXBvcnRhciBlIHF1ZSB0aXZlcmVtIG1hdHLDrWN1bGEgYXRpdmEgbmEgcmVsYcOnw6NvKS4KCk5lbmh1bSBwYXNzbyBhY2ltYSBmb2kgZXhlY3V0YWRvIGVtIHByb2R1w6fDo28gcG9yIGVzdGEgZW50cmVnYTogZWxhIGVudHJlZ2EgYQp0ZWxhLCBvcyB0ZXN0ZXMgZSBlc3RlIHJvdGVpcm8uIEEgaW1wb3J0YcOnw6NvIHJlYWwgw6kgb3BlcmHDp8OjbyBkbyBNYXN0ZXIsIGNvbSBhCmNvbmZlcsOqbmNpYSBkYSBmb250ZSBmZWl0YSBwb3IgZWxlIG5hIHRlbGEuCg==
+# Registro de matrículas de aprendizagem (import_roster) — tela e operação
+
+Fase 1 do Sapiens (2027-01-01). Fecha o pré-requisito apontado em
+`docs/SAPIENS_SIGNALS_20261119.md`: a relação `vertice_private.learning_students`
+estava vazia porque nenhuma tela chamava a operação `import_roster`.
+
+## O que já existia (servidor, sem alteração)
+
+- Operação `import_roster` da ponte `vertice-learning-bridge`: exige sessão,
+  MFA (AAL2 ou instituição sem MFA obrigatório) e papel Master ou de alta
+  gestão; exige `sourceAttested=true`; até 100 linhas por chamada; converte o
+  CPF em token HMAC no servidor — **CPF nunca é gravado, logado ou devolvido**.
+- RPC `vertice_bridge_accept_roster` (só `service_role`): valida e faz upsert
+  idempotente em `vertice_private.learning_students` (token × curso ×
+  matrícula × fonte conferida).
+- RPC `vertice_sapiens_signal_roster`: traduz token → matrícula/curso para a
+  aba Sinais dos alunos. RPC `vertice_bridge_candidates`: a sincronização
+  confirma vínculos contra essa mesma relação.
+
+## O que esta entrega adiciona (somente cliente)
+
+Em **Aprendizagem Conectada → "Importar turma — vinculação institucional"**
+(`RosterUpload`), a mesma planilha que já fazia o `batch_link` passa a poder
+registrar as matrículas de aprendizagem:
+
+1. O leitor de planilha captura a coluna **Matrícula** (modelo IES:
+   `Matrícula*`); a prévia mostra a matrícula e a contagem "com matrícula",
+   com CPF sempre mascarado.
+2. Caixa de conferência explícita — *"Conferi esta relação na fonte acadêmica
+   oficial (matrículas e CPFs conferem)"* — é o `sourceAttested` da ponte.
+   Sem ela, o comportamento é o anterior (só `batch_link`) e a mensagem final
+   avisa que os Sinais seguirão sem lista nominal.
+3. Com a conferência marcada, após os lotes de vínculo de cada curso a tela
+   envia `import_roster` em lotes de 100, com `sourceLabel` = nome do arquivo.
+   Aluno sem matrícula entra no vínculo, fica fora deste registro e é contado
+   na mensagem final.
+4. A mensagem final separa os dois resultados: vinculados ao Fato & Ordem ×
+   matrículas de aprendizagem registradas.
+
+Guarda e papéis são os da tela existente (master, reitor, gestor,
+diretor_geral, diretor_pedagogico, procurador), sob a guarda da própria ponte.
+Auditoria sem CPF: a importação continua registrada em
+`vertice_roster_imports`/`vertice_roster_entries` (hash redigido) pelo fluxo
+do `batch_link`; a relação de aprendizagem guarda fonte e data da conferência
+por aluno, sem CPF.
+
+## Verificação executada
+
+- `RosterUpload.ui.test.tsx` (6 testes, config `scripts/roster.vitest.config.ts`,
+  árvore composta zip + overlay): leitura do modelo IES com cabeçalhos `*`,
+  matrícula na prévia e CPF mascarado; com conferência, `batch_link` +
+  `import_roster` com o payload exato; sem conferência, nenhum `import_roster`
+  e aviso explícito; fatiamento 200/100 com 205 alunos; aluno sem matrícula
+  contado à parte; papel fora da gestão não vê a importação.
+- `scripts/tests/sapiens-roster/roster-contract.test.mjs` (6 testes, PGlite,
+  migrações 20261107214914 + 20261107215054 + 20261119085509 verbatim,
+  configuração padrão): aceite grava a relação sem nenhum CPF; reimportação
+  idempotente; tradução dos Sinais; candidatos da sincronização; lotes
+  inválidos recusados por inteiro; só `service_role` executa/lê.
+- Suítes existentes na árvore composta: portal-types 855/855, conecta 35/35,
+  `tsc --noEmit` limpo. CI: `validate-learning-connected.yml` roda os dois
+  testes novos.
+
+## Operação para o primeiro ciclo (UNITOP)
+
+1. Painel da UNITOP → grupo **Inteligência** → **Aprendizagem Conectada** →
+   importar `alunos.csv` do modelo IES (3.361 alunos, 45 cursos), conferir o
+   mapeamento curso da planilha → curso Vértice, marcar a conferência e
+   importar. Resultado esperado: vínculos no Fato & Ordem + 3.361 matrículas
+   de aprendizagem registradas.
+2. Na mesma tela: **Habilitar esta instituição** (provision_tenant), se ainda
+   não estiver ativa no Fato & Ordem.
+3. Alunos estudam no Fato & Ordem pelo link de vinculação da instituição.
+4. **Sincronizar desempenho**: confirma os vínculos contra a relação
+   importada e ingere os eventos (gera as métricas).
+5. Hub Master → **Sapiens** → UNITOP → **Executar diagnóstico com a base
+   atual**: gera o primeiro diagnóstico e as intervenções propostas;
+   aprovar na aba Intervenções envia ao Fato & Ordem; **Atualizar
+   resultados** traz a medição.
+6. A aba **Sinais dos alunos** passa a listar os alunos por matrícula (os
+   que o Fato & Ordem reportar e que tiverem matrícula ativa na relação).
+
+Nenhum passo acima foi executado em produção por esta entrega: ela entrega a
+tela, os testes e este roteiro. A importação real é operação do Master, com a
+conferência da fonte feita por ele na tela.
