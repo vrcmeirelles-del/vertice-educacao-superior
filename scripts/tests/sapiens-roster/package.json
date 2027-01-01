@@ -1,1 +1,1 @@
-eyJkZXBlbmRlbmNpZXMiOnsiQGVsZWN0cmljLXNxbC9wZ2xpdGUiOiIwLjUuOCJ9LCJuYW1lIjoic2FwaWVucy1yb3N0ZXItY29udHJhY3QtdGVzdHMiLCJwcml2YXRlIjp0cnVlLCJ0eXBlIjoibW9kdWxlIn0=
+{"dependencies":{"@electric-sql/pglite":"0.5.8"},"name":"sapiens-roster-contract-tests","private":true,"type":"module"}
