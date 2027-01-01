@@ -67,7 +67,7 @@ export default function Login({institutionPath, institutionalOnly = false, exten
   }
   if (resetting) return <ResetPassword />;
   return <section className="corp-section corp-login-section"><div className="corp-container corp-login-grid">
-    <div className="corp-login-intro"><span className="corp-eyebrow">ÁREA RESTRITA</span><h1>Seu espaço<br/>de gestão.</h1><p>Acesse as instituições autorizadas para sua conta.</p><div className="corp-login-trust"><ShieldCheck size={24}/><p>A autenticação é feita pelo Supabase. O acesso aos dados depende das permissões da conta.</p></div><Link href="/demonstracao">Conhecer a demonstração</Link><p style={{marginTop:16}}><a href="/acesso-estudante">Sou estudante: entrar na Área do Estudante</a></p></div>
+    <div className="corp-login-intro"><span className="corp-eyebrow">ÁREA RESTRITA</span><h1>Seu espaço<br/>de gestão.</h1><p>Acesse as instituições autorizadas para sua conta.</p><div className="corp-login-trust"><ShieldCheck size={24}/><p>Acesso protegido por senha e, se você ativar, por segundo fator no aplicativo autenticador. O que você vê depende das permissões da sua conta.</p></div><div className="corp-login-shortcuts"><a href="/acesso-estudante"><strong>Sou estudante</strong><span>Histórico, trajetória e serviços, sem senha.</span></a><Link href="/demonstracao"><strong>Conhecer a demonstração</strong><span>Dados ilustrativos, sem cadastro.</span></Link></div></div>
     <div className="corp-login-card"><LockKeyhole size={30}/><h2>{resetting ? 'Definir nova senha' : factor ? 'Confirme seu acesso' : recovery ? 'Recuperar acesso' : 'Entrar no Vértice'}</h2>
     {(checking || (busy && session && !factor)) ? <p role="status">Verificando sessão…</p> : session && !factor && !resetting ? <><p>Conectado como <strong>{session.user.email}</strong>.</p>{specificDestination
       ? <a className="corp-button" href={specificDestination}>Abrir minha área</a>
@@ -75,15 +75,13 @@ export default function Login({institutionPath, institutionalOnly = false, exten
     {factor ? <HelpLabel>Código do autenticador<input autoComplete="one-time-code" inputMode="numeric" pattern="[0-9]{6}" maxLength={6} required value={code} onChange={e=>setCode(e.target.value)}/></HelpLabel> : <>
     <HelpLabel>E-mail<input type="email" autoComplete="username" required maxLength={254} value={email} onChange={e=>setEmail(e.target.value)}/></HelpLabel>
     {!recovery && <HelpLabel>Senha<input type="password" autoComplete="current-password" required maxLength={256} value={password} onChange={e=>setPassword(e.target.value)}/></HelpLabel>}
-    <p><Link href="/privacidade.html">Política de Privacidade e Proteção de Dados</Link></p>
-    {!recovery && <HelpLabel className="access-check"><input type="checkbox" checked={privacyRead} onChange={e=>setPrivacyRead(e.target.checked)}/>Li o aviso de privacidade. Esta ciência não autoriza publicidade.</HelpLabel>}
+    {!recovery && <HelpLabel className="access-check"><input type="checkbox" checked={privacyRead} onChange={e=>setPrivacyRead(e.target.checked)}/>Li o <Link href="/privacidade.html">aviso de privacidade</Link>. Esta ciência não autoriza publicidade.</HelpLabel>}
     </>}
     <button className="corp-button corp-login-submit" disabled={busy || (!factor && !recovery && !privacyRead)}>{busy?'Aguarde…':resetting?'Salvar nova senha':factor?'Validar código':recovery?'Enviar instruções':'Entrar'}</button>
     {!factor && !resetting && <button className="corp-login-text-button" type="button" onClick={()=>{setRecovery(!recovery);setMessage('');}}>{recovery?'Voltar ao login':'Esqueci minha senha'}</button>}
     </form>}
     {message && <p role="status">{message}</p>}
-    <p className="corp-login-privacy">Acesso por convite. Cadastros públicos permanecem fechados durante a organização do serviço. A sessão é armazenada nesta aba. Use Sair ao concluir, especialmente em computadores compartilhados.</p>
-    <Link href="/privacidade.html">Privacidade e uso dos dados</Link>
+    <p className="corp-login-privacy">Acesso por convite. Cadastros públicos permanecem fechados durante a organização do serviço. A sessão é armazenada neste navegador. Use Sair ao concluir, especialmente em computadores compartilhados. <Link href="/privacidade.html">Privacidade e uso dos dados</Link>.</p>
     </div></div></section>;
 }
 

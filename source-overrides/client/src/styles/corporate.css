@@ -1792,3 +1792,6 @@
 .corporate-site .corp-button.light:hover{background:#edf5f8;color:#243653!important}
 .corporate-site .corp-text-link:hover{color:#243653;text-decoration:underline;text-decoration-color:#328ea8;text-underline-offset:5px}
 .corporate-site :focus-visible{outline:3px solid #328ea8;outline-offset:3px}
+
+.corp-login-shortcuts{display:grid;gap:12px;max-width:480px;margin-top:8px}.corp-login-shortcuts a{display:flex;flex-direction:column;gap:3px;padding:16px 18px;border:1px solid #d5dee7;border-radius:12px;background:#fff;color:#243653;text-decoration:none;transition:border-color .15s,box-shadow .15s}.corp-login-shortcuts a:hover,.corp-login-shortcuts a:focus-visible{border-color:#358ba5;box-shadow:0 6px 18px #2436530f}.corp-login-shortcuts strong{font-size:16px}.corp-login-shortcuts span{font-size:14px;color:#5e6975}
+.corp-login-card .access-check a,.corp-login-privacy a{text-decoration:underline;text-underline-offset:2px;color:#1d5f8a}

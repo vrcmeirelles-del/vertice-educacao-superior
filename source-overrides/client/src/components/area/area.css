@@ -322,7 +322,7 @@
 .vx-modules-fav-filter,.vx-modules-clear{min-height:40px;border-radius:10px;border:1px solid #d0dedb;background:#fff;padding:9px 12px;color:#276057;font-size:12px;font-weight:700;cursor:pointer}
 .vx-modules-fav-filter.selected{background:#fff5d9;border-color:#d9ad47;color:#805918}
 .vx-modules-clear{border:0;background:transparent;color:#627973}
-.vx-modules-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:15px;align-items:stretch}
+.vx-modules-grid{display:block;columns:4;column-gap:15px}.vx-modules-grid>.vx-module-group{break-inside:avoid;margin:0 0 15px;width:100%}
 .vx-module-group{background:#fff;min-width:0;border-radius:15px;border:1px solid #dce8e7;padding:14px;box-shadow:0 3px 12px #0a44360f;display:flex;flex-direction:column;gap:12px}
 .vx-module-group-head{display:flex;align-items:center;gap:11px;padding:4px 3px 14px;border-bottom:1px solid #edf1f2}
 .vx-module-group-icon{display:grid;place-items:center;width:43px;height:43px;flex:none;border-radius:12px;background:linear-gradient(135deg,#d7f4ed,#aee6d9);font-size:27px;font-weight:600;color:#057e70}
@@ -351,7 +351,9 @@
 .vx-module-link:focus-visible,.vx-module-star:focus-visible,.vx-modules-tools button:focus-visible{outline:3px solid #078b7a;outline-offset:2px}
 .vx-modules-empty{padding:25px;border:1px dashed #b8d7d3;border-radius:12px;text-align:center;color:#42615e;margin-top:8px;background:white}
 .vx-modules-empty p{font-size:12px}
-@media(max-width:1250px){.vx-modules-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:1250px){.vx-modules-grid{columns:2}}
 @media(max-width:760px){.vx-modules{padding:15px}.vx-modules-head{gap:13px}.vx-modules-tools{width:100%}.vx-modules-search{flex:1}.vx-modules-search input{width:100%}.vx-module-group{padding:12px}}
-@media(max-width:610px){.vx-modules-grid{grid-template-columns:1fr}.vx-modules-head h3{font-size:21px}.vx-module-entry-copy strong{font-size:13px}.vx-module-entry-copy small{font-size:11px}}
+@media(max-width:610px){.vx-modules-grid{columns:1}.vx-modules-head h3{font-size:21px}.vx-module-entry-copy strong{font-size:13px}.vx-module-entry-copy small{font-size:11px}}
 @media(prefers-reduced-motion:reduce){.vx-module-entry{transition:none}.vx-module-entry:hover{transform:none}}
+
+.registry-choices{display:flex;flex-direction:column;align-items:flex-start;gap:10px}.registry-choices label{display:flex;align-items:center;gap:9px;font-weight:500}.registry-choices label input[type=checkbox]{width:18px;height:18px;flex:none;margin:0}.registry-choices .corp-button{margin-top:4px}

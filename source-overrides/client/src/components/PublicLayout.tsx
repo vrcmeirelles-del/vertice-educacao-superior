@@ -1,7 +1,7 @@
 import React from "react";
 import { useEffect, useState, type ReactNode } from "react";
 import { Link, useLocation } from "wouter";
-import { ArrowUpRight, Menu, X } from "lucide-react";
+import { ArrowUpRight, ChevronDown, Menu, X } from "lucide-react";
 import { Brand } from "./Brand";
 import { company, publicPages } from "@/lib/consultancy";
 import { supabase } from "@/lib/supabase";
@@ -11,15 +11,20 @@ const links = [
   { href: "/servicos.html", label: "Soluções" },
   { href: "/plataforma-ies", label: "Para sua IES" },
   { href: "/plataforma.html", label: "O painel" },
+  { href: "/caso-real.html", label: "Caso real" },
+];
+// Secundários: no desktop ficam em "Mais" para o cabeçalho caber em 1366/1440 px; no menu recolhido aparecem na lista.
+const moreLinks = [
   { href: "/extensao.html", label: "Extensão" },
   { href: "/aquisicoes", label: "Aquisições" },
   { href: "/metodo.html", label: "Nosso método" },
-  { href: "/caso-real.html", label: "Caso real" },
   { href: "/fundador.html", label: "Quem conduz" },
 ];
 export default function PublicLayout({ children, portal = false }: { children: ReactNode; portal?: boolean }) {
   const [location] = useLocation();
+  const current = (href: string) => location === href || location === href.replace(/\.html$/, "");
   const [open, setOpen] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
   const [logged, setLogged] = useState(false);
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => setLogged(Boolean(data.session)), () => undefined);
@@ -28,6 +33,7 @@ export default function PublicLayout({ children, portal = false }: { children: R
   }, []);
   useEffect(() => {
     setOpen(false);
+    setMoreOpen(false);
     const page = publicPages.find(
       p => p.path === location.replace(/\.html$/, "")
     );
@@ -43,13 +49,17 @@ export default function PublicLayout({ children, portal = false }: { children: R
     }
   }, [location]);
   useEffect(() => {
-    if (!open) return;
+    if (!open && !moreOpen) return;
     const close = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setOpen(false);
+      if (e.key === "Escape") { setOpen(false); setMoreOpen(false); }
+    };
+    const outside = (e: PointerEvent) => {
+      if (moreOpen && !(e.target as Element | null)?.closest?.(".corp-more")) setMoreOpen(false);
     };
     window.addEventListener("keydown", close);
-    return () => window.removeEventListener("keydown", close);
-  }, [open]);
+    window.addEventListener("pointerdown", outside);
+    return () => { window.removeEventListener("keydown", close); window.removeEventListener("pointerdown", outside); };
+  }, [open, moreOpen]);
   return (
     <div className={`corporate-site${portal || ['/entrar','/redefinir-senha','/recuperar-senha','/gestor','/admin-ies','/painel-real','/reitor/reservado','/experience'].includes(location.replace(/\.html$/, '')) ? ' vertice-portal' : ''}`}>
       <a className="skip-link" href="#conteudo">
@@ -78,29 +88,37 @@ export default function PublicLayout({ children, portal = false }: { children: R
             className={open ? "corp-navigation open" : "corp-navigation"}
             aria-label="Navegação empresarial"
           >
-            {links.map(l => (
-              <Link
-                href={l.href}
-                key={l.href}
-                aria-current={
-                  location === l.href ||
-                  location === l.href.replace(/\.html$/, "")
-                    ? "page"
-                    : undefined
-                }
-              >
-                {l.label}
-              </Link>
-            ))}
-            <Link href="/demonstracao" className="corp-demo-link">
+            {portal ? (
+              <Link href="/">Site institucional</Link>
+            ) : (<>
+              {links.map(l => (
+                <Link href={l.href} key={l.href} aria-current={current(l.href) ? "page" : undefined}>
+                  {l.label}
+                </Link>
+              ))}
+              <div className={moreOpen ? "corp-more open" : "corp-more"}>
+                <button type="button" className="corp-more-toggle" aria-expanded={moreOpen} aria-controls="corp-more-panel"
+                  onClick={() => setMoreOpen(v => !v)}>
+                  Mais <ChevronDown size={15} aria-hidden="true" />
+                </button>
+                <div id="corp-more-panel" className="corp-more-panel">
+                  {moreLinks.map(l => (
+                    <Link href={l.href} key={l.href} aria-current={current(l.href) ? "page" : undefined}>
+                      {l.label}
+                    </Link>
+                  ))}
+                </div>
+              </div>
+            </>)}
+            {!portal && <Link href="/demonstracao" className="corp-demo-link">
               Experimente a Vértice <ArrowUpRight size={15} />
-            </Link>
+            </Link>}
             <Link href={logged ? "/master" : "/entrar"} className="corp-button small">
               {logged ? "Meu painel" : "Entrar"} <ArrowUpRight size={15} />
             </Link>
-            <Link href="/contato.html" className="corp-demo-link">
+            {!portal && <Link href="/contato.html" className="corp-demo-link">
               Vamos conversar <ArrowUpRight size={15} />
-            </Link>
+            </Link>}
           </nav>
         </div>
       </header>
