@@ -6,7 +6,8 @@
 // vertice-student-portal; o navegador não consulta tabelas de estudantes.
 import { useEffect, useMemo, useState } from 'react';
 import { supabase } from '@/lib/supabase';
-import { formatDateBR, historyBySemester, minutesLabel, normalizeAccessCode, STUDENT_SESSION_KEYS, studentSituationLabel, studentTrajectory, type HubData } from '@/lib/student-hub';
+import { chargeStatusLabel, formatDateBR, hasFinance, historyBySemester, minutesLabel, normalizeAccessCode, STUDENT_SESSION_KEYS, studentSituationLabel, studentTrajectory, type HubData } from '@/lib/student-hub';
+import { METHOD_LABEL, money, type Method } from '@/lib/gestao-financeiro';
 import './egressos360.css';
 
 interface Props { institutionId: string; institutionName: string; token?: string | null }
@@ -61,7 +62,7 @@ export default function StudentHubPortal({ institutionId, institutionName, token
   const [data, setData] = useState<HubData | null>(null);
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
-  const [tab, setTab] = useState<'inicio' | 'historico' | 'trajetoria'>('inicio');
+  const [tab, setTab] = useState<'inicio' | 'historico' | 'trajetoria' | 'financeiro'>('inicio');
   const base = `/acesso-estudante?ies=${encodeURIComponent(institutionId)}`;
 
   useEffect(() => {
@@ -157,12 +158,13 @@ export default function StudentHubPortal({ institutionId, institutionName, token
       <button type="button" style={ghost} onClick={logout}>Sair</button>
     </header>
     <div role="tablist" aria-label="Seções" style={{ display: 'flex', gap: 8, margin: '16px 0' }}>
-      {([['inicio', 'Início'], ['historico', 'Meu histórico'], ['trajetoria', 'Minha trajetória']] as const).map(([k, l]) =>
+      {([['inicio', 'Início'], ['historico', 'Meu histórico'], ['trajetoria', 'Minha trajetória'], ...(hasFinance(data) ? [['financeiro', 'Meu financeiro']] as const : [])] as const).map(([k, l]) =>
         <button key={k} type="button" role="tab" aria-selected={tab === k} style={tab === k ? primary : ghost} onClick={() => setTab(k)}>{l}</button>)}
     </div>
     {tab === 'inicio' && <Inicio data={data} base={base} />}
     {tab === 'historico' && <Historico data={data} />}
     {tab === 'trajetoria' && <Trajetoria data={data} />}
+    {tab === 'financeiro' && <Financeiro data={data} />}
   </main>;
 }
 
@@ -179,6 +181,15 @@ function Inicio({ data, base }: { data: HubData; base: string }) {
       {mods.map((m) => <a key={m.title} href={m.href} style={{ ...card, display: 'block', textDecoration: 'none', color: 'inherit' }}>
         <strong>{m.title}</strong><br /><span style={small}>{m.text}</span></a>)}
     </section>
+    {data.finance?.state === 'ok' && <section style={card} aria-label="Resumo financeiro">
+      <h2 style={{ fontSize: '1.05rem' }}>Financeiro</h2>
+      <ul style={{ margin: 0, paddingLeft: 18 }}>
+        {data.finance.summary.overdueCount > 0
+          ? <li><strong>{data.finance.summary.overdueCount} mensalidade(s) vencida(s)</strong>: {money(data.finance.summary.overdueToday)} hoje, com multa e juros.</li>
+          : <li>Nenhuma mensalidade vencida.</li>}
+        {data.finance.summary.next && <li>Próximo vencimento: {formatDateBR(data.finance.summary.next.dueDate)}, {money(data.finance.summary.next.amountUntilDue)} até a data.</li>}
+      </ul>
+    </section>}
     <section style={card} aria-label="Resumo acadêmico">
       <h2 style={{ fontSize: '1.05rem' }}>Resumo</h2>
       <ResumoHistorico data={data} />
@@ -264,5 +275,41 @@ function Trajetoria({ data }: { data: HubData }) {
         {a.extension.map((p) => <li key={p.title}>Extensão: {p.title}{p.semester ? ` (${p.semester})` : ''}</li>)}
       </ul>}
     </div>
+  </section>;
+}
+
+function Financeiro({ data }: { data: HubData }) {
+  const f = data.finance;
+  if (!f || f.state !== 'ok') return <section style={card}><p style={small}>Nenhuma mensalidade lançada na Vértice.</p></section>;
+  const s = f.summary;
+  return <section aria-label="Meu financeiro">
+    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(200px,1fr))', gap: 12 }}>
+      <div style={card}><span style={small}>Em aberto hoje</span><br /><strong style={{ fontSize: '1.25rem' }}>{money(s.openToday)}</strong></div>
+      <div style={{ ...card, borderColor: s.overdueCount ? '#fca5a5' : undefined }}><span style={small}>Vencido hoje</span><br />
+        <strong style={{ fontSize: '1.25rem' }}>{money(s.overdueToday)}</strong><br /><span style={small}>{s.overdueCount} mensalidade(s)</span></div>
+      <div style={card}><span style={small}>Já pago</span><br /><strong style={{ fontSize: '1.25rem' }}>{money(s.paidTotal)}</strong></div>
+      {s.next && <div style={card}><span style={small}>Próximo vencimento</span><br /><strong>{formatDateBR(s.next.dueDate)}</strong><br />
+        <span style={small}>{money(s.next.amountUntilDue)} com desconto de pontualidade até a data</span></div>}
+    </div>
+    <div style={card}>
+      <h2 style={{ fontSize: '1rem' }}>Mensalidades e cobranças</h2>
+      <div style={{ overflowX: 'auto' }}><table style={{ width: '100%', borderCollapse: 'collapse' }}>
+        <thead><tr><th style={th}>Vencimento</th><th style={th}>Descrição</th><th style={th}>Valor</th><th style={th}>Bolsa/desconto</th><th style={th}>Líquido</th><th style={th}>Pago</th><th style={th}>Situação</th><th style={th}>Valor hoje</th></tr></thead>
+        <tbody>{f.charges.map((c, i) => <tr key={`${c.dueDate}-${i}`}>
+          <td style={td}>{formatDateBR(c.dueDate)}</td>
+          <td style={td}>{c.description}{c.payments.length > 0 && <><br /><span style={small}>{c.payments.map((p) => `${formatDateBR(p.paidOn)} · ${money(p.amount)} · ${METHOD_LABEL[p.method as Method] ?? p.method}`).join(' | ')}</span></>}</td>
+          <td style={td}>{money(c.gross)}</td>
+          <td style={td}>{Number(c.discount) ? money(c.discount) : '—'}</td>
+          <td style={td}>{money(c.net)}</td>
+          <td style={td}>{Number(c.paid) ? money(c.paid) : '—'}</td>
+          <td style={td}>{chargeStatusLabel(c)}</td>
+          <td style={td}>{c.status === 'aberto' ? money(c.dueToday) : '—'}</td>
+        </tr>)}</tbody>
+      </table></div>
+    </div>
+    {f.plans.length > 0 && <div style={card}><h2 style={{ fontSize: '1rem' }}>Regras do seu plano</h2>
+      <ul style={{ margin: 0, paddingLeft: 18 }}>{f.plans.map((p) => <li key={p.referencePeriod + p.name}>{p.name} ({p.referencePeriod}): multa de {String(p.lateFeePct).replace('.', ',')}% após o vencimento,
+        juros de {String(p.interestMonthPct).replace('.', ',')}% ao mês proporcionais aos dias de atraso{Number(p.punctualityPct) ? `, desconto de ${String(p.punctualityPct).replace('.', ',')}% pagando até o vencimento` : ''}.</li>)}</ul></div>}
+    <p style={small}>Extrato calculado em {formatDateBR(f.asOf)} a partir dos lançamentos do financeiro da instituição (regra {f.rulesVersion}). Pagamento feito e ainda não baixado pode levar alguns dias para aparecer. Divergência? Procure o financeiro da instituição.</p>
   </section>;
 }

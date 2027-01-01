@@ -71,12 +71,29 @@ O módulo `GEST_FINANCEIRO_ALUNO` entra no pacote `gestao360`, aba `financeiro-a
   - As regras ficam desligadas até a IES configurar e aprovar. O padrão é modo sombra, e todo alerta exige revisão humana.
 - **Reversão:** reaplicar a fonte de 20270101100000 e a visão geral de 20270101180000, remover as duas funções novas e voltar as regras para "pendente".
 
+## Bloco 3 · extrato na Área do Estudante (migração 20270101210000)
+- **Leitura:** `public.vertice_student_portal_finance`, só service_role.
+  - A função de borda `vertice-student-portal` chama depois de validar a sessão acadêmica do aluno.
+  - O aluno nunca acessa as tabelas.
+- **O aluno vê:**
+  - títulos ativos, com valor, bolsa ou desconto, líquido, pago e situação;
+  - valor de hoje com multa e juros, pela mesma regra da gestão;
+  - pagamentos válidos (data, valor e forma);
+  - regras do plano (multa, juros ao mês, pontualidade).
+- **O aluno não vê:**
+  - títulos cancelados e pagamentos estornados, nem os motivos;
+  - referência interna do pagamento e quem lançou;
+  - dados de outros alunos e qualquer sinal de risco ou cruzamento acadêmico.
+- **Tela:** a aba "Meu financeiro" e o resumo no Início só aparecem quando há mensalidade lançada na Vértice.
+  - Sem lançamento, nada aparece: a IES que usa outro sistema oficial não confunde o aluno com um extrato vazio.
+- **Regra:** `fin-aluno-extrato-v1`.
+
 ## Próximos blocos (propostos)
-1. **Área do Estudante:** o estudante vê o próprio extrato.
-2. **Demais áreas da Vértice Gestão:** secretaria, comercial (Matrícula 360) e regulação, no mesmo padrão de lançamento nativo.
-3. **Frequência em curso:** quando houver importação de frequência do semestre corrente, o cruzamento pode incluir faltas parciais. Hoje a tabela de frequência está vazia.
+1. **Demais áreas da Vértice Gestão:** secretaria, comercial (Matrícula 360) e regulação, no mesmo padrão de lançamento nativo.
+2. **Frequência em curso:** quando houver importação de frequência do semestre corrente, o cruzamento pode incluir faltas parciais. Hoje a tabela de frequência está vazia.
 
 ## Verificação
 - SQL em PGlite: `scripts/tests/automacao360-sql/financeiro-aluno.test.mjs`, com 4 cenários (acesso, limites, carnê, baixas e indicadores).
 - Portal: `lib/gestao-financeiro.spec.ts` e `components/area/GestaoFinanceiro.ui.test.tsx`.
+- Bloco 3: `scripts/tests/automacao360-sql/estudante-extrato.test.mjs`, `lib/student-hub.spec.ts` e `components/area/StudentHubPortal.ui.test.tsx`.
 - Bloco 2: `scripts/tests/automacao360-sql/financeiro-sapiens.test.mjs` (cruzamento, Sapiens, fonte da Automação), `scripts/tests/automacao360/strategic.test.mjs` (`ruleId`) e `components/area/SapiensFinanceRisk.ui.test.tsx`.

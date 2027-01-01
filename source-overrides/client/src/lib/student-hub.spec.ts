@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatDateBR, historyBySemester, minutesLabel, normalizeAccessCode, studentTrajectory, type HubHistory } from './student-hub';
+import { chargeStatusLabel, formatDateBR, hasFinance, historyBySemester, minutesLabel, normalizeAccessCode, studentTrajectory, type HubData, type HubHistory } from './student-hub';
 
 const history: HubHistory = {
   transcript: { courseName: 'Direito', matrixLabel: 'Direito 2024', entrySemester: '2024/1', entryMode: 'Vestibular', declaredCompletedHours: null,
@@ -48,5 +48,21 @@ describe('Área do Estudante: lógica pura', () => {
     expect(minutesLabel(null)).toBe('0h');
     expect(formatDateBR('2026-12-01T10:00:00Z')).toBe('01/12/2026');
     expect(formatDateBR(null)).toBe('—');
+  });
+});
+
+describe('extrato financeiro', () => {
+  it('situação do título usa só o que o servidor calculou', () => {
+    expect(chargeStatusLabel({ status: 'pago', daysLate: 0, dueToday: null })).toBe('Pago');
+    expect(chargeStatusLabel({ status: 'aberto', daysLate: 0, dueToday: 950 })).toBe('A vencer');
+    expect(chargeStatusLabel({ status: 'aberto', daysLate: 1, dueToday: 1000 })).toBe('Vencido há 1 dia');
+    expect(chargeStatusLabel({ status: 'aberto', daysLate: 30, dueToday: 1030 })).toBe('Vencido há 30 dias');
+    expect(chargeStatusLabel({ status: 'aberto', daysLate: 30, dueToday: 0 })).toBe('Sem saldo a pagar');
+  });
+  it('aba só com lançamentos', () => {
+    const base = { finance: undefined } as unknown as HubData;
+    expect(hasFinance(base)).toBe(false);
+    expect(hasFinance({ ...base, finance: { state: 'sem_lancamentos' } })).toBe(false);
+    expect(hasFinance({ ...base, finance: { state: 'indisponivel' } })).toBe(false);
   });
 });
