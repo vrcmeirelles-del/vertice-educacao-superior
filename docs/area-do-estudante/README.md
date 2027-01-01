@@ -1,6 +1,6 @@
 # Área do Estudante (porta única)
 
-Estado em 01/01/2027: código no PR; migração `20270101140000_estudante_porta_unica.sql` em `supabase/migrations_nao_aplicadas/`; função de borda `vertice-student-portal` ainda não republicada.
+Estado em 01/01/2027: em produção. Migração `20270101140000_estudante_porta_unica.sql` aplicada (sha256 f3a87ee8…2a43) e registrada; função de borda `vertice-student-portal` versão 19, publicada como ponto de entrada que importa o código do commit 2c2098f (o revisado no PR #435).
 
 ## Como o aluno entra
 - **Endereços:**
