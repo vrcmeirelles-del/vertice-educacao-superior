@@ -31,12 +31,21 @@ export type HubFinance =
       charges: { description: string; dueDate: string; gross: number; discount: number; net: number; punctuality: number;
         status: 'aberto' | 'pago'; settledOn: string | null; paid: number; dueToday: number | null; daysLate: number;
         payments: { paidOn: string; amount: number; method: string }[] }[] };
+/** Requerimentos à secretaria (vertice_student_portal_requests, regra sec-protocolo-v1). Sem anotações internas. */
+export type HubRequestStatus = 'aberto' | 'em_analise' | 'pendente_aluno' | 'deferido' | 'indeferido' | 'atendido' | 'cancelado';
+export type HubRequests =
+  | { unavailable: true }
+  | { rulesVersion?: string; types: { code: string; label: string; slaDays: number }[];
+      requests: { id: string; number: string; typeLabel: string; description: string; status: HubRequestStatus; openedAt: string; dueDate: string; closedAt: string | null;
+        events: { kind: 'aberto' | 'status' | 'resposta_aluno'; toStatus: HubRequestStatus | null; noteStudent: string | null; createdAt: string }[] }[] };
 export interface HubData {
   student: { full_name: string; enrollment_code: string; course_name: string | null; current_semester: number | null; enrollment_date: string | null };
   modules: { ac: boolean; estagio: boolean; trilha: boolean; conecta: boolean };
   history: HubHistory;
   /** Ausente em respostas de versões anteriores da função de borda. */
   finance?: HubFinance;
+  /** Ausente em respostas de versões anteriores da função de borda. */
+  requests?: HubRequests;
   activities: {
     ac: { credited_minutes: number; required_minutes: number | null; pending: number; submissions: { title: string; status: string; created_at: string; documentary_minutes: number | null }[] };
     internships: { id: string; lifecycle: string; starts_at: string | null; ends_at: string | null; advisor_name: string | null }[];
@@ -101,3 +110,17 @@ export function chargeStatusLabel(c: { status: 'aberto' | 'pago'; daysLate: numb
 }
 /** A aba financeira só aparece quando a IES lança mensalidades na Vértice. */
 export const hasFinance = (data: HubData): boolean => data.finance?.state === 'ok';
+
+export const REQUEST_STATUS_LABEL: Record<HubRequestStatus, string> = {
+  aberto: 'Recebido', em_analise: 'Em análise', pendente_aluno: 'Aguardando você', deferido: 'Deferido', indeferido: 'Indeferido', atendido: 'Atendido', cancelado: 'Cancelado',
+};
+/** A aba de requerimentos aparece quando a IES libera algum tipo ao aluno ou quando ele já tem protocolo. */
+export function hasRequests(data: HubData): boolean {
+  const r = data.requests;
+  return !!r && !('unavailable' in r) && (r.types.length > 0 || r.requests.length > 0);
+}
+/** Última mensagem da secretaria ao aluno (pendência, indeferimento ou orientação). */
+export function lastStudentNote(req: { events: { noteStudent: string | null; kind: string }[] }): string | null {
+  for (let i = req.events.length - 1; i >= 0; i--) if (req.events[i].kind === 'status' && req.events[i].noteStudent) return req.events[i].noteStudent;
+  return null;
+}

@@ -53,7 +53,7 @@ export const MACRO_TABS: MacroTabDef[] = [
     label: 'Gestão e Acessos',
     icon: '♙',
     description: 'Equipe, metas, planos e governança',
-    tabs: ['mercado','gestao-escolar','escola-financeiro','financeiro-aluno','escola-captacao','planejamento-estrategico', 'planejamento-semestral', 'equipe', 'metas', 'programas-pdi', 'plano', 'diagnostico', 'governanca', 'aquisicoes', 'automacao360'],
+    tabs: ['mercado','gestao-escolar','escola-financeiro','financeiro-aluno','secretaria-academica','escola-captacao','planejamento-estrategico', 'planejamento-semestral', 'equipe', 'metas', 'programas-pdi', 'plano', 'diagnostico', 'governanca', 'aquisicoes', 'automacao360'],
   },
   {
     key: 'integracoes',

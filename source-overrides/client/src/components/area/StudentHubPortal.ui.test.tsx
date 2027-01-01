@@ -20,7 +20,7 @@ vi.mock('@/lib/supabase', () => ({ supabase: {
     state.calls.push(body);
     if (state.fail) return { error: { context: new Response(JSON.stringify({ error: state.fail }), { status: 401 }) }, data: null };
     if (body.action === 'code_redeem' || body.action === 'redeem') return { error: null, data: { session: 'c'.repeat(64), expires_at: new Date(Date.now() + 8 * 3600000).toISOString(), data: hub } };
-    if (body.action === 'hub') return { error: null, data: { data: hub } };
+    if (body.action === 'hub' || body.action === 'request_open' || body.action === 'request_action') return { error: null, data: { data: hub } };
     return { error: null, data: { ok: true } };
   }) },
   rpc: vi.fn(async (name: string, args: any) => { state.rpc.push([name, args]); return { data: { code: 'ABCD-2345', expiresAt: '2027-01-03T12:00:00Z', studentName: 'Aluna Sintética', enrollment: 'M1', revokedPrevious: 1 }, error: null }; }),
@@ -129,6 +129,47 @@ it('extrato financeiro: resumo no início, títulos, pagamentos e regras do plan
     expect(f.textContent).toContain('juros de 1% ao mês');
     expect(f.textContent).toContain('Procure o financeiro da instituição');
   } finally { delete (hub as any).finance; }
+});
+
+it('requerimentos: abre pelo portal, mostra a orientação da secretaria e responde a pendência', async () => {
+  const reqs = { rulesVersion: 'sec-protocolo-v1', types: [{ code: 'declaracao_matricula', label: 'Declaração de matrícula', slaDays: 2 }],
+    requests: [{ id: 'q1', number: '2027/000003', typeLabel: 'Trancamento de matrícula', description: 'Mudança de cidade', status: 'pendente_aluno',
+      openedAt: '2027-01-04T12:00:00Z', dueDate: '2027-01-18', closedAt: null,
+      events: [{ kind: 'aberto', toStatus: 'aberto', noteStudent: null, createdAt: '2027-01-04T12:00:00Z' },
+        { kind: 'status', toStatus: 'pendente_aluno', noteStudent: 'Anexe o comprovante de residência.', createdAt: '2027-01-05T12:00:00Z' }] }] };
+  (hub as any).requests = reqs;
+  try {
+    await act(async () => root.render(<StudentHubPortal institutionId="ies-a" institutionName="IES sintética" token={'d'.repeat(64)} />));
+    await click('Requerimentos');
+    const sec = el.querySelector('[aria-label="Requerimentos"]')!;
+    expect(sec.textContent).toContain('Aguardando você');
+    expect(sec.textContent).toContain('Anexe o comprovante de residência.');
+    const setVal = (n: HTMLSelectElement | HTMLTextAreaElement, v: string) => { const proto = n instanceof HTMLSelectElement ? HTMLSelectElement.prototype : HTMLTextAreaElement.prototype;
+      Object.getOwnPropertyDescriptor(proto, 'value')!.set!.call(n, v); n.dispatchEvent(new Event(n instanceof HTMLSelectElement ? 'change' : 'input', { bubbles: true })); };
+    await act(async () => { setVal(sec.querySelector('select')!, 'declaracao_matricula'); });
+    expect(sec.textContent).toContain('até 2 dia(s) útil(eis)');
+    await act(async () => { setVal(sec.querySelector('textarea')!, 'Declaração para o estágio no TJ'); });
+    await act(async () => { sec.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); });
+    expect(state.calls.at(-1)).toMatchObject({ action: 'request_open', type: 'declaracao_matricula', description: 'Declaração para o estágio no TJ', module: 'hub' });
+    await click('Responder pendência');
+    const forms = el.querySelectorAll('[aria-label="Requerimentos"] form');
+    await act(async () => { setVal(forms[1].querySelector('textarea')!, 'Comprovante entregue'); });
+    await act(async () => { forms[1].dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); });
+    expect(state.calls.at(-1)).toMatchObject({ action: 'request_action', request: 'q1', operation: 'responder', text: 'Comprovante entregue' });
+    // Erro conhecido vira mensagem clara.
+    state.fail = 'request_limit';
+    await act(async () => { setVal(el.querySelector('[aria-label="Requerimentos"] select')!, 'declaracao_matricula'); setVal(el.querySelector('[aria-label="Requerimentos"] textarea')!, 'Outro pedido de teste'); });
+    await act(async () => { el.querySelector('[aria-label="Requerimentos"] form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); });
+    expect(el.querySelector('[role=alert]')?.textContent).toContain('Limite de 5 requerimentos');
+  } finally { delete (hub as any).requests; state.fail = ''; }
+});
+
+it('sem tipos liberados e sem protocolos, não há aba de requerimentos', async () => {
+  (hub as any).requests = { types: [], requests: [] };
+  try {
+    await act(async () => root.render(<StudentHubPortal institutionId="ies-a" institutionName="IES sintética" token={'d'.repeat(64)} />));
+    expect([...el.querySelectorAll('[role=tab]')].map((b) => b.textContent)).not.toContain('Requerimentos');
+  } finally { delete (hub as any).requests; }
 });
 
 it('coordenação: busca o aluno, emite o código pela RPC e mostra uma única vez', async () => {

@@ -74,6 +74,7 @@ const SchoolIndividual = lazy(() => import("./SchoolIndividual"));
 const AuditoriaCurricular = lazy(() => import("./AuditoriaCurricular"));
 const SchoolOperations = lazy(() => import("./SchoolOperations"));
 const GestaoFinanceiro = lazy(() => import("./GestaoFinanceiro"));
+const GestaoSecretaria = lazy(() => import("./GestaoSecretaria"));
 const Avalia360Escolar = lazy(() => import("./Avalia360Escolar"));
 const SchoolPlanning = lazy(() => import("./SchoolPlanning"));
 const SchoolManagement = lazy(() => import("../bi/SchoolManagement"));
@@ -123,7 +124,7 @@ const TAB_GROUPS: {label:string;subtitle:string;icon:string;tabs:Tab[];tier?:'su
   {label:'BI da Gestão',subtitle:'BI geral e BI de cada módulo, com gráficos coloridos',icon:'📊',tabs:['bi-gestao'],tier:'both'},
   {label:'Radar Regulatório',subtitle:'Normas, decisões e prazos do ensino superior e da educação básica',icon:'🛰️',tabs:['radar-regulatorio'],tier:'both'},
   {label:'Gestão',subtitle:'Planejamento, metas e governança',icon:'▦',tabs:['planejamento-estrategico','planejamento-semestral','base','metas','plano','diagnostico','equipe','cpa-autoavaliacao','automacao360'],tier:'both'},
-  {label:'Vértice Gestão',subtitle:'Financeiro do aluno; as demais áreas alimentam o Sapiens',icon:'▦',tabs:['financeiro-aluno'],tier:'superior'},
+  {label:'Vértice Gestão',subtitle:'Financeiro do aluno e secretaria acadêmica; as demais áreas alimentam o Sapiens',icon:'▦',tabs:['financeiro-aluno','secretaria-academica'],tier:'superior'},
   {label:'Gestão Institucional',subtitle:'Programas e metas do PDI',icon:'◎',tabs:['programas-pdi'],tier:'superior'},
   {label:'Regulação',subtitle:'Instrumentos e evidências MEC/INEP',icon:'◇',tabs:['emec','repositorio','validacao','avaliacao','novo_instrumento','biblioteca'],tier:'superior'},
   {label:'Acadêmico',sortByLabel:true,subtitle:'Currículo, desempenho e avaliação',icon:'▤',tabs:['avalia360','discursiva','geral','cadastro','visao','construcao-curricular','matrizes-integralizacao','trilhas-enade','enade','atividades-ensino','eorbit','backups','auditoria'],tier:'superior'},
@@ -214,6 +215,7 @@ const TAB_DETAILS: Partial<Record<Tab,{icon:string;description:string}>> = {
   'integracao-ies':{icon:'🔑',description:'Chave de API, dados autorizados e frequência de sincronização'},
   billing:{icon:'💰',description:'Contratos, faturas, MRR e pacotes comerciais'},
   'financeiro-aluno':{icon:'▦',description:'Planos de mensalidade, bolsas, carnê, baixas e inadimplência por regra fixa'},
+  'secretaria-academica':{icon:'✎',description:'Protocolo de requerimentos com prazo em dias úteis, decisão humana e acompanhamento pelo aluno'},
   'escola-enem':{icon:'🎯',description:'Histórico ENEM, simulados, competências, metas e ranking'},
   'escola-egressos':{icon:'🎓',description:'Para onde seus alunos foram: universidade, técnico, mercado'},
   validacao:{icon:'🤖',description:'Fila de pré-validação e espelhamento transversal de evidências'},
@@ -289,6 +291,7 @@ const TABS: [Tab, string][] = [
   ["integracao-ies", "Configurar Integração"],
   ["billing", "Painel Financeiro"],
   ["financeiro-aluno", "Financeiro do Aluno"],
+  ["secretaria-academica", "Secretaria Acadêmica"],
   ["escola-enem", "ENEM 360°"],
   ["escola-egressos", "Egressos Escolar"],
   ["validacao", "Validação Pendente"],
@@ -779,6 +782,8 @@ export default function Workspace({
         role === "master" || role === "gestor" ? <ResultadoCursoBI institutionId={id} institutionName={String(institution.name)}/> : <p>O módulo de resultado por curso é reservado ao Gestor da instituição e ao Master.</p>
       ) : tab === "financeiro-aluno" ? (
         <Suspense fallback={<p role="status">Carregando financeiro…</p>}><GestaoFinanceiro key={`${id}:fin`} institutionId={String(id)} courses={data.courses.map((c: Row) => ({ id: String(c.id), name: String(c.name) }))}/></Suspense>
+      ) : tab === "secretaria-academica" ? (
+        <Suspense fallback={<p role="status">Carregando secretaria…</p>}><GestaoSecretaria key={`${id}:sec`} institutionId={String(id)}/></Suspense>
       ) : tab === "simulador" ? (
         role === "master" || role === "gestor" ? <CostSimulator institutionId={id} onUploadDocument={openInstrumentUpload}/> : <p>O simulador de custo é reservado ao Gestor da instituição e ao Master.</p>
       ) : tab === "raio-x-direito" ? (
