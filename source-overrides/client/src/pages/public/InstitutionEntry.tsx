@@ -26,5 +26,6 @@ export default function InstitutionEntry({slug,section}:{slug:string;section?:st
   {address.logo_url?.startsWith('https://')&&<img src={address.logo_url} alt={`Logo ${address.display_name}`} style={{maxWidth:180,maxHeight:80,objectFit:'contain'}}/>}
   <p className="corp-eyebrow">{address.tier==='escolas'?'VÉRTICE ESCOLAS':'VÉRTICE EDUCAÇÃO SUPERIOR'}</p>
   <h1>{address.display_name}</h1><p>Bem-vindo ao portal da sua instituição. Entre com sua conta para acessar as áreas autorizadas.</p>
+  {address.tier==='superior'&&<p><a className="corp-button" href={`/acesso-estudante?ies=${encodeURIComponent(address.institution_id)}`}>Sou estudante</a> <span style={{fontSize:'.85rem'}}>Histórico, trajetória e serviços acadêmicos, sem senha.</span></p>}
  </header><Suspense fallback={<p role="status">Verificando acesso…</p>}><OwnerDashboard institutionId={address.institution_id} institutionPath={path} login={<Login institutionPath={path}/>} /></Suspense></>;
 }

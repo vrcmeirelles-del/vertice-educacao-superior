@@ -93,6 +93,42 @@ async function trailDashboard(student: RegistryStudent) {
   };
 }
 
+// Área do Estudante (porta única): cabeçalho, módulos liberados, histórico importado e atividades na Vértice.
+// Só dados do próprio aluno; sinais de risco e avaliações internas não entram.
+async function hubData(student: { id: string; institution_id: string; course_id: string; full_name: string; enrollment_code: string; curriculum_version: string | null; current_semester?: number | null }) {
+  const [course, reg, rule, internshipRules, placements, balance, subs, trailIds, history] = await Promise.all([
+    admin.from("vertice_courses").select("name").eq("id", student.course_id).maybeSingle(),
+    admin.from("vertice_student_registry").select("enrollment_date").eq("id", student.id).maybeSingle(),
+    activeRule(student),
+    admin.from("vertice_internship_rules").select("id", { count: "exact", head: true }).eq("institution_id", student.institution_id).eq("course_id", student.course_id),
+    admin.from("vertice_internship_placements").select("id, lifecycle, starts_at, ends_at, advisor_name")
+      .eq("student_id", student.id).eq("institution_id", student.institution_id).order("created_at", { ascending: false }).limit(10),
+    admin.from("v_ac_student_balance").select("credited_minutes, total_required_minutes, submissions_pending")
+      .eq("student_id", student.id).eq("institution_id", student.institution_id),
+    admin.from("vertice_ac_submissions").select("title, status, created_at, documentary_minutes")
+      .eq("student_id", student.id).eq("institution_id", student.institution_id).order("created_at", { ascending: false }).limit(20),
+    trailProjectIds(student),
+    admin.rpc("vertice_student_portal_history", { p_institution: student.institution_id, p_student: student.id }),
+  ]);
+  if (history.error) console.error("student-portal: history", history.error.code);
+  const bal = balance.data ?? [];
+  const projects = trailIds.length ? (await admin.from("vertice_extension_projects").select("id, title, semester, deleted_at")
+    .in("id", trailIds).eq("institution_id", student.institution_id)).data ?? [] : [];
+  return {
+    student: { full_name: student.full_name, enrollment_code: student.enrollment_code, course_name: course.data?.name ?? null,
+      current_semester: student.current_semester ?? null, enrollment_date: reg.data?.enrollment_date ?? null },
+    modules: { ac: !!rule, estagio: (internshipRules.count ?? 0) > 0 || (placements.data ?? []).length > 0, trilha: trailIds.length > 0, conecta: true },
+    history: history.error ? { transcript: null, unavailable: true } : history.data,
+    activities: {
+      ac: { credited_minutes: bal.reduce((a, b) => a + Number(b.credited_minutes || 0), 0),
+        required_minutes: rule?.total_required_minutes ?? null,
+        pending: bal.reduce((a, b) => a + Number(b.submissions_pending || 0), 0), submissions: subs.data ?? [] },
+      internships: placements.data ?? [],
+      extension: projects.filter((p) => !p.deleted_at).map((p) => ({ title: p.title, semester: p.semester })),
+    },
+  };
+}
+
 function clientIp(req: Request) {
   return req.headers.get("cf-connecting-ip")?.trim() || req.headers.get("x-real-ip")?.trim() || "unknown";
 }
@@ -171,28 +207,28 @@ async function dashboard(student: { id: string; institution_id: string; course_i
 
 async function sendLinkEmail(to: string, name: string, link: string, mod: string, institutionId?:string, courseId?:string) {
 
-  const label = mod === "trilha" ? "Trilhas de Extensão" : mod === "conecta" ? "Conecta 360°" : mod === "estagio" ? "Estágio Obrigatório" : "Atividades Complementares";
+  const label = mod === "hub" ? "Área do Estudante" : mod === "trilha" ? "Trilhas de Extensão" : mod === "conecta" ? "Conecta 360°" : mod === "estagio" ? "Estágio Obrigatório" : "Atividades Complementares";
   const html = `<div style="font-family:Arial,sans-serif;max-width:480px;margin:0 auto;padding:24px;color:#1e293b">
   <h2 style="margin:0 0 12px">Olá, ${esc(name)}!</h2>
-  <p>Você solicitou acesso ao módulo de <strong>${esc(label)}</strong> da sua instituição.</p>
+  <p>Você solicitou acesso ${mod === "hub" ? "à" : "ao módulo de"} <strong>${esc(label)}</strong> da sua instituição.</p>
   <p>O botão abaixo abre o seu acesso pessoal. O link é de uso único e expira em ${TOKEN_TTL_MIN} minutos.</p>
   <p style="margin:24px 0"><a href="${esc(link)}" style="display:inline-block;padding:12px 24px;background:#1e3a8a;color:#fff;text-decoration:none;border-radius:8px;font-weight:600">Acessar agora</a></p>
   <p style="font-size:13px;color:#64748b">Se você não fez esta solicitação, ignore este e-mail. Ninguém acessa sua conta sem este link.</p>
   <hr style="border:none;border-top:1px solid #e2e8f0;margin:24px 0">
   <p style="font-size:11px;color:#94a3b8">Plataforma Vértice Educação Superior</p></div>`;
-  await sendPortalEmail({module:mod==='ac'?'atividades-complementares':mod==='conecta'?'conecta':mod==='trilha'?'extensao':'estagio',recipient:to,institutionId,courseId,fingerprint:link},async()=>({subject:`Seu acesso — ${label}`,html}),{env:name=>Deno.env.get(name),db:admin,fetch,log:entry=>console.log(JSON.stringify(entry))});
+  await sendPortalEmail({module:mod==='ac'||mod==='hub'?'atividades-complementares':mod==='conecta'?'conecta':mod==='trilha'?'extensao':'estagio',recipient:to,institutionId,courseId,fingerprint:link},async()=>({subject:`Seu acesso — ${label}`,html}),{env:name=>Deno.env.get(name),db:admin,fetch,log:entry=>console.log(JSON.stringify(entry))});
 }
 
 const maskEmail = (e: string) => { const [u, d] = e.split("@"); return `${u.slice(0, 2)}${"*".repeat(Math.max(1, u.length - 2))}@${d ?? ""}`; };
 async function sendDeliveryNotice(to: string, name: string, destination: string, mod: string, link: string, institutionId?: string, courseId?: string) {
-  const label = mod === "trilha" ? "Trilhas de Extensão" : mod === "estagio" ? "Estágio Obrigatório" : "Atividades Complementares";
+  const label = mod === "hub" ? "Área do Estudante" : mod === "trilha" ? "Trilhas de Extensão" : mod === "estagio" ? "Estágio Obrigatório" : "Atividades Complementares";
   const html = `<div style="font-family:Arial,sans-serif;max-width:480px;margin:0 auto;padding:24px;color:#1e293b">
   <h2 style="margin:0 0 12px">Olá, ${esc(name)}!</h2>
   <p>Um link de acesso ao módulo <strong>${esc(label)}</strong> foi solicitado com a sua matrícula e o seu CPF e enviado para <strong>${esc(maskEmail(destination))}</strong>.</p>
   <p>Se foi você, nada a fazer. Se não reconhece esta solicitação, procure a coordenação do seu curso.</p>
   <hr style="border:none;border-top:1px solid #e2e8f0;margin:24px 0">
   <p style="font-size:11px;color:#94a3b8">Plataforma Vértice Educação Superior</p></div>`;
-  await sendPortalEmail({module:mod==='ac'?'atividades-complementares':mod==='trilha'?'extensao':'estagio',recipient:to,institutionId,courseId,fingerprint:link+':aviso'},async()=>({subject:`Aviso de acesso — ${label}`,html}),{env:n=>Deno.env.get(n),db:admin,fetch,log:entry=>console.log(JSON.stringify(entry))});
+  await sendPortalEmail({module:mod==='ac'||mod==='hub'?'atividades-complementares':mod==='trilha'?'extensao':'estagio',recipient:to,institutionId,courseId,fingerprint:link+':aviso'},async()=>({subject:`Aviso de acesso — ${label}`,html}),{env:n=>Deno.env.get(n),db:admin,fetch,log:entry=>console.log(JSON.stringify(entry))});
 }
 
 async function handle(action: string, b: Record<string, unknown>, req: Request) {
@@ -384,6 +420,7 @@ async function handle(action: string, b: Record<string, unknown>, req: Request) 
     const cpf = str(b.cpf, 20).replace(/\D/g, "");
     const email = str(b.email, 254).toLowerCase();
     const mod = moduleOf(b.module);
+    const linkMod = b.module === "hub" ? "hub" : mod;
     if (!UUID.test(institutionId) || !enrollment || cpf.length !== 11 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return GENERIC_SENT;
     const ip = clientIp(req);
     await throttle("student-link-ip:" + ip, 20);
@@ -405,9 +442,9 @@ async function handle(action: string, b: Record<string, unknown>, req: Request) 
       delivery_email_digest: await sha256(email), requested_ip: ip, delivery_differs: differs,
     });
     if (error) { console.error("student-portal: token insert", error.code); return GENERIC_SENT; }
-    const link = `${BASE_URL}/acesso-estudante?ies=${encodeURIComponent(st.institution_id)}&mod=${mod}&token=${token}`;
-    await sendLinkEmail(email, st.full_name, link, mod, st.institution_id, st.course_id);
-    if (differs && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(registered)) await sendDeliveryNotice(registered, st.full_name, email, mod, link, st.institution_id, st.course_id);
+    const link = `${BASE_URL}/acesso-estudante?ies=${encodeURIComponent(st.institution_id)}&mod=${linkMod}&token=${token}`;
+    await sendLinkEmail(email, st.full_name, link, linkMod, st.institution_id, st.course_id);
+    if (differs && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(registered)) await sendDeliveryNotice(registered, st.full_name, email, linkMod, link, st.institution_id, st.course_id);
     return GENERIC_SENT;
   }
 
@@ -430,7 +467,27 @@ async function handle(action: string, b: Record<string, unknown>, req: Request) 
       institution_id: st.institution_id, student_id: st.id, token_id: t.id, session_key_hash: await sha256(key), expires_at: expires,
     });
     if (error) throw new Fail(503, "unavailable");
-    return { session: key, expires_at: expires, data: await dashboard(st, moduleOf(b.module)) };
+    return { session: key, expires_at: expires, data: b.module === "hub" ? await hubData(st) : await dashboard(st, moduleOf(b.module)) };
+  }
+
+  if (action === "code_redeem") {
+    // Código de uso único emitido pela coordenação (alternativa ao e-mail): vale só com a matrícula do aluno.
+    const institutionId = str(b.institution_id, 40), enrollment = str(b.enrollment_code, 40);
+    const code = str(b.code, 20).toUpperCase().replace(/[^A-Z0-9]/g, "");
+    if (!UUID.test(institutionId) || !enrollment || !/^[A-HJ-NP-Z2-9]{8}$/.test(code)) throw new Fail(401, "code_invalid");
+    const ip = clientIp(req);
+    await throttle("student-code-ip:" + ip, 20);
+    await throttle("student-code-enrollment:" + institutionId + ":" + enrollment.toUpperCase(), 5);
+    const key = randomHex(32);
+    const { data, error } = await admin.rpc("vertice_student_access_code_redeem", {
+      p_institution: institutionId, p_enrollment: enrollment, p_code: code, p_session_hash: await sha256(key), p_ip: ip });
+    if (error) throw new Fail(503, "unavailable");
+    if (!data?.ok) throw new Fail(401, "code_invalid");
+    const { data: st } = await admin.from("vertice_student_registry")
+      .select("id, institution_id, course_id, enrollment_code, full_name, curriculum_version, academic_status, current_semester")
+      .eq("id", data.studentId).eq("institution_id", institutionId).maybeSingle();
+    if (!st) throw new Fail(401, "code_invalid");
+    return { session: key, expires_at: data.expiresAt, data: await hubData(st) };
   }
 
   const mod=moduleOf(b.module);
@@ -448,6 +505,7 @@ async function handle(action: string, b: Record<string, unknown>, req: Request) 
   }
   if(mod==="conecta"&&!["dashboard","logout"].includes(action))throw new Fail(400,"invalid_action");
 
+  if (action === "hub") return { data: await hubData(student) };
   if (action === "dashboard") return { data: await dashboard(student, moduleOf(b.module)) };
 
   if (action === "logout") {

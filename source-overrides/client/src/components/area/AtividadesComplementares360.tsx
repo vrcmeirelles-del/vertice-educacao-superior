@@ -1,4 +1,5 @@
 // AtividadesComplementares360.tsx — AC 360
+import StudentAccessCodePanel from './StudentAccessCodePanel';
 import { useState, useEffect, useRef } from 'react';
 import { supabase } from '@/lib/supabase';
 import { fetchAcRules, fetchAcCategories, fetchAcSubmissions, fetchAcStudentBalance, fetchAcCourseSummary, fetchStudentRegistry, fetchProtocols, approveAcSubmission, AC_STATUS_LABELS, PROTOCOL_STATUS_LABELS, minutesToHours, type AcRule, type AcCategory, type AcSubmission, type AcStudentBalance, type AcCourseSummary, type StudentRegistryEntry } from '@/lib/atividades-complementares';
@@ -368,10 +369,11 @@ export default function AtividadesComplementares360({ institutionId, courses, ro
           <div className="alumni-section" style={{ marginBottom: '1rem' }}>
             <h3 className="alumni-section-title">URL de Acesso do Estudante</h3>
             <div style={{ padding: '12px 16px', background: '#f0fdf4', border: '1px solid #bbf7d0', borderRadius: 8, fontSize: '.875rem', fontFamily: 'monospace', wordBreak: 'break-all' }}>
-              {window.location.origin}/acesso-estudante?ies={institutionId}&mod=ac
+              {window.location.origin}/acesso-estudante?ies={institutionId}
             </div>
-            <p style={{ fontSize: '.75rem', color: 'var(--vx-muted)', marginTop: 6 }}>Compartilhe este link com os alunos para acesso sem senha via magic link. O aluno informa matrícula, CPF e e-mail institucional.</p>
+            <p style={{ fontSize: '.75rem', color: 'var(--vx-muted)', marginTop: 6 }}>Área do Estudante (porta única): histórico, trajetória e todos os módulos, sem senha. O aluno informa matrícula, CPF e um e-mail para receber o link, ou usa um código emitido abaixo. Link direto deste módulo: {window.location.origin}/acesso-estudante?ies={institutionId}&mod=ac</p>
           </div>
+          <StudentAccessCodePanel institutionId={institutionId} students={students} />
           <div className="alumni-section" style={{ marginBottom: '1rem' }}>
             <h3 className="alumni-section-title">Checklist de Ativação</h3>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>

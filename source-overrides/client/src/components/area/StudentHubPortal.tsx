@@ -1,0 +1,268 @@
+// StudentHubPortal.tsx — Área do Estudante (porta única).
+//
+// Duas formas de entrar, sem senha: (1) matrícula + CPF + e-mail recebe um link de uso único;
+// (2) matrícula + código de uso único entregue pela coordenação. Depois: módulos liberados,
+// histórico importado do e-ORBIT e trajetória contra a matriz. Toda leitura passa pela Edge Function
+// vertice-student-portal; o navegador não consulta tabelas de estudantes.
+import { useEffect, useMemo, useState } from 'react';
+import { supabase } from '@/lib/supabase';
+import { formatDateBR, historyBySemester, minutesLabel, normalizeAccessCode, STUDENT_SESSION_KEYS, studentSituationLabel, studentTrajectory, type HubData } from '@/lib/student-hub';
+import './egressos360.css';
+
+interface Props { institutionId: string; institutionName: string; token?: string | null }
+
+const ERROR_LABEL: Record<string, string> = {
+  link_invalid: 'Este link é inválido, já foi usado ou expirou. Peça um novo acesso abaixo.',
+  code_invalid: 'Matrícula ou código não conferem, ou o código já foi usado ou expirou. Peça um novo código à coordenação.',
+  session_invalid: 'Sua sessão expirou. Entre novamente.',
+  too_many: 'Muitas tentativas em pouco tempo. Aguarde alguns minutos e tente de novo.',
+  unavailable: 'Serviço indisponível no momento. Tente novamente em instantes.',
+};
+const AC_STATUS: Record<string, string> = { submitted: 'Enviada', under_review: 'Em análise', suggestion_ready: 'Em análise', extracting: 'Em leitura',
+  adjustments_requested: 'Ajustes solicitados', approved: 'Aprovada', partially_approved: 'Aprovada parcialmente', denied: 'Indeferida',
+  rejected: 'Indeferida', credited: 'Horas creditadas', draft: 'Rascunho' };
+const LIFECYCLE: Record<string, string> = { draft: 'Rascunho', active: 'Em andamento', in_progress: 'Em andamento', completed: 'Concluído',
+  suspended: 'Suspenso', cancelled: 'Cancelado' };
+
+const card: React.CSSProperties = { padding: '12px 16px', border: '1px solid var(--vx-border,#e2e8f0)', borderRadius: 10, background: 'var(--vx-surface,#fff)', marginBottom: 12 };
+const input: React.CSSProperties = { display: 'block', width: '100%', padding: '.5rem .75rem', border: '1px solid var(--vx-border,#e2e8f0)', borderRadius: 6, fontSize: '.9rem', marginTop: 4 };
+const primary: React.CSSProperties = { padding: '.625rem 1rem', background: 'var(--vx-accent,#1e3a8a)', color: '#fff', border: 'none', borderRadius: 8, fontWeight: 600, cursor: 'pointer' };
+const ghost: React.CSSProperties = { padding: '.5rem 1rem', background: 'transparent', border: '1px solid var(--vx-border,#e2e8f0)', borderRadius: 8, cursor: 'pointer' };
+const small: React.CSSProperties = { fontSize: '.78rem', color: 'var(--vx-muted,#64748b)' };
+const th: React.CSSProperties = { textAlign: 'left', padding: '6px 8px', borderBottom: '1px solid var(--vx-border,#e2e8f0)', fontSize: '.78rem' };
+const td: React.CSSProperties = { padding: '6px 8px', borderBottom: '1px solid var(--vx-border,#f1f5f9)', fontSize: '.85rem' };
+
+async function call<T>(body: Record<string, unknown>): Promise<T> {
+  const { data, error } = await supabase.functions.invoke('vertice-student-portal', { body });
+  if (error) {
+    let code = 'unavailable';
+    try { const ctx = (error as { context?: Response }).context; if (ctx) code = ((await ctx.json()) as { error?: string }).error || code; } catch { /* genérico */ }
+    throw new Error(code);
+  }
+  return data as T;
+}
+function readSession(ies: string): string | null {
+  try {
+    const s = JSON.parse(sessionStorage.getItem(STUDENT_SESSION_KEYS[0]) || 'null') as { key: string; ies: string; exp: string } | null;
+    if (!s || s.ies !== ies || new Date(s.exp).getTime() <= Date.now()) return null;
+    return s.key;
+  } catch { return null; }
+}
+// A mesma sessão acadêmica abre Atividades Complementares, Estágio e Trilhas sem novo login nesta aba.
+function saveSession(key: string, ies: string, exp: string) {
+  try { for (const k of STUDENT_SESSION_KEYS) sessionStorage.setItem(k, JSON.stringify({ key, ies, exp })); } catch { /* navegação privada */ }
+}
+function clearSession() { try { for (const k of STUDENT_SESSION_KEYS) sessionStorage.removeItem(k); } catch { /* noop */ } }
+
+export default function StudentHubPortal({ institutionId, institutionName, token }: Props) {
+  const [step, setStep] = useState<'loading' | 'form' | 'sent' | 'hub'>(token ? 'loading' : 'form');
+  const [method, setMethod] = useState<'email' | 'code'>('email');
+  const [session, setSession] = useState<string | null>(null);
+  const [data, setData] = useState<HubData | null>(null);
+  const [notice, setNotice] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [tab, setTab] = useState<'inicio' | 'historico' | 'trajetoria'>('inicio');
+  const base = `/acesso-estudante?ies=${encodeURIComponent(institutionId)}`;
+
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      if (token) {
+        try { window.history.replaceState(null, '', `${base}`); } catch { /* noop */ }
+        try {
+          const r = await call<{ session: string; expires_at: string; data: HubData }>({ action: 'redeem', token, module: 'hub' });
+          if (!alive) return;
+          saveSession(r.session, institutionId, r.expires_at); setSession(r.session); setData(r.data); setStep('hub');
+        } catch (e) { if (alive) { setNotice(ERROR_LABEL[(e as Error).message] || ERROR_LABEL.link_invalid); setStep('form'); } }
+        return;
+      }
+      const saved = readSession(institutionId);
+      if (!saved) return;
+      setStep('loading');
+      try {
+        const r = await call<{ data: HubData }>({ action: 'hub', session: saved, module: 'hub' });
+        if (alive) { setSession(saved); setData(r.data); setStep('hub'); }
+      } catch { clearSession(); if (alive) setStep('form'); }
+    })();
+    return () => { alive = false; };
+  }, [token, institutionId, base]);
+
+  async function requestLink(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault(); if (busy) return;
+    const f = new FormData(e.currentTarget);
+    setBusy(true); setNotice('');
+    try {
+      await call({ action: 'request', module: 'hub', institution_id: institutionId, enrollment_code: String(f.get('enrollment_code') || '').trim(),
+        cpf: String(f.get('cpf') || ''), email: String(f.get('email') || '').trim() });
+      setStep('sent');
+    } catch (err) { setNotice(ERROR_LABEL[(err as Error).message] || ERROR_LABEL.unavailable); } finally { setBusy(false); }
+  }
+  async function redeemCode(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault(); if (busy) return;
+    const f = new FormData(e.currentTarget);
+    const code = normalizeAccessCode(String(f.get('code') || ''));
+    if (!code) { setNotice('O código tem 8 letras e números, no formato XXXX-XXXX.'); return; }
+    setBusy(true); setNotice('');
+    try {
+      const r = await call<{ session: string; expires_at: string; data: HubData }>({ action: 'code_redeem', institution_id: institutionId,
+        enrollment_code: String(f.get('enrollment_code') || '').trim(), code });
+      saveSession(r.session, institutionId, r.expires_at); setSession(r.session); setData(r.data); setStep('hub');
+    } catch (err) { setNotice(ERROR_LABEL[(err as Error).message] || ERROR_LABEL.code_invalid); } finally { setBusy(false); }
+  }
+  async function logout() {
+    if (session) { try { await call({ action: 'logout', session, module: 'ac' }); } catch { /* encerra localmente */ } }
+    clearSession(); setSession(null); setData(null); setStep('form'); setNotice('Sessão encerrada.');
+  }
+
+  if (step === 'loading') return <main className="corp-container corp-section" role="status">Abrindo sua área…</main>;
+
+  if (step === 'sent') return <main className="corp-container corp-section" style={{ maxWidth: 560 }}>
+    <h1 style={{ fontSize: '1.4rem' }}>Confira seu e-mail</h1>
+    <p>Se os dados conferirem com o cadastro da {institutionName}, enviamos um link de acesso de uso único, válido por 30 minutos.</p>
+    <p style={small}>Não chegou em alguns minutos? Confira a caixa de spam ou peça um código de acesso à coordenação do seu curso.</p>
+    <button type="button" style={ghost} onClick={() => { setMethod('code'); setStep('form'); }}>Tenho um código da coordenação</button>
+  </main>;
+
+  if (step === 'form' || !data) return <main className="corp-container corp-section" style={{ maxWidth: 560 }}>
+    <p className="corp-eyebrow">{institutionName}</p>
+    <h1 style={{ fontSize: '1.5rem' }}>Área do Estudante</h1>
+    <p>Seu histórico, sua trajetória no curso e os serviços acadêmicos em um só lugar. Sem senha.</p>
+    {notice && <p role="alert" style={{ ...card, background: '#fff7ed', borderColor: '#fed7aa' }}>{notice}</p>}
+    <div role="tablist" aria-label="Forma de acesso" style={{ display: 'flex', gap: 8, margin: '12px 0' }}>
+      <button type="button" role="tab" aria-selected={method === 'email'} style={method === 'email' ? primary : ghost} onClick={() => { setMethod('email'); setNotice(''); }}>Receber link por e-mail</button>
+      <button type="button" role="tab" aria-selected={method === 'code'} style={method === 'code' ? primary : ghost} onClick={() => { setMethod('code'); setNotice(''); }}>Tenho um código da coordenação</button>
+    </div>
+    {method === 'email' ? <form onSubmit={requestLink} style={card}>
+      <label>Matrícula<input style={input} name="enrollment_code" required maxLength={40} autoComplete="off" /></label>
+      <label style={{ display: 'block', marginTop: 10 }}>CPF<input style={input} name="cpf" required inputMode="numeric" maxLength={14} autoComplete="off" /></label>
+      <label style={{ display: 'block', marginTop: 10 }}>E-mail para receber o link<input style={input} name="email" type="email" required maxLength={254} /></label>
+      <p style={small}>O e-mail serve só para entregar o link. Sua identidade é conferida pela matrícula e pelo CPF do cadastro da {institutionName}.</p>
+      <button type="submit" style={primary} disabled={busy}>{busy ? 'Enviando…' : 'Enviar link de acesso'}</button>
+    </form> : <form onSubmit={redeemCode} style={card}>
+      <label>Matrícula<input style={input} name="enrollment_code" required maxLength={40} autoComplete="off" /></label>
+      <label style={{ display: 'block', marginTop: 10 }}>Código de acesso<input style={{ ...input, letterSpacing: 2, textTransform: 'uppercase' }} name="code" required maxLength={12} placeholder="XXXX-XXXX" autoComplete="one-time-code" /></label>
+      <p style={small}>A coordenação da {institutionName} entrega o código pessoalmente. Ele vale uma vez, por 48 horas, e só com a sua matrícula.</p>
+      <button type="submit" style={primary} disabled={busy}>{busy ? 'Conferindo…' : 'Entrar'}</button>
+    </form>}
+  </main>;
+
+  return <main className="corp-container corp-section">
+    <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, flexWrap: 'wrap' }}>
+      <div>
+        <p className="corp-eyebrow">{institutionName} · Área do Estudante</p>
+        <h1 style={{ fontSize: '1.5rem', margin: '4px 0' }}>{data.student.full_name}</h1>
+        <p style={small}>Matrícula {data.student.enrollment_code}{data.student.course_name ? ` · ${data.student.course_name}` : ''}
+          {data.student.current_semester ? ` · ${data.student.current_semester}º semestre` : ''}</p>
+      </div>
+      <button type="button" style={ghost} onClick={logout}>Sair</button>
+    </header>
+    <div role="tablist" aria-label="Seções" style={{ display: 'flex', gap: 8, margin: '16px 0' }}>
+      {([['inicio', 'Início'], ['historico', 'Meu histórico'], ['trajetoria', 'Minha trajetória']] as const).map(([k, l]) =>
+        <button key={k} type="button" role="tab" aria-selected={tab === k} style={tab === k ? primary : ghost} onClick={() => setTab(k)}>{l}</button>)}
+    </div>
+    {tab === 'inicio' && <Inicio data={data} base={base} />}
+    {tab === 'historico' && <Historico data={data} />}
+    {tab === 'trajetoria' && <Trajetoria data={data} />}
+  </main>;
+}
+
+function Inicio({ data, base }: { data: HubData; base: string }) {
+  const a = data.activities;
+  const mods = [
+    data.modules.ac && { href: `${base}&mod=ac`, title: 'Atividades Complementares', text: `${minutesLabel(a.ac.credited_minutes)} creditadas${a.ac.required_minutes ? ` de ${minutesLabel(a.ac.required_minutes)}` : ''}${a.ac.pending ? ` · ${a.ac.pending} em análise` : ''}` },
+    data.modules.estagio && { href: `${base}&mod=estagio`, title: 'Estágio Obrigatório', text: a.internships.length ? `${a.internships.length} estágio(s) registrado(s)` : 'Plano, frequência e relatórios' },
+    data.modules.trilha && { href: `${base}&mod=trilha`, title: 'Trilhas de Extensão', text: `${a.extension.length} projeto(s) vinculado(s)` },
+    data.modules.conecta && { href: `${base}&mod=conecta`, title: 'Conecta 360°', text: 'Carreira, oportunidades e egressos (entrada própria)' },
+  ].filter(Boolean) as { href: string; title: string; text: string }[];
+  return <>
+    <section aria-label="Serviços" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(220px,1fr))', gap: 12 }}>
+      {mods.map((m) => <a key={m.title} href={m.href} style={{ ...card, display: 'block', textDecoration: 'none', color: 'inherit' }}>
+        <strong>{m.title}</strong><br /><span style={small}>{m.text}</span></a>)}
+    </section>
+    <section style={card} aria-label="Resumo acadêmico">
+      <h2 style={{ fontSize: '1.05rem' }}>Resumo</h2>
+      <ResumoHistorico data={data} />
+    </section>
+  </>;
+}
+
+function ResumoHistorico({ data }: { data: HubData }) {
+  const t = data.history.transcript;
+  const traj = useMemo(() => studentTrajectory(data.history), [data.history]);
+  if (data.history.unavailable) return <p style={small}>O histórico não pôde ser carregado agora. Tente novamente mais tarde.</p>;
+  if (!t) return <p style={small}>A coordenação ainda não importou o seu histórico para a Vértice. O histórico oficial é emitido pela secretaria.</p>;
+  return <ul style={{ margin: 0, paddingLeft: 18 }}>
+    <li>Ingresso: {t.entrySemester || '—'}{t.entryMode ? ` (${t.entryMode})` : ''}</li>
+    {t.overallAverage != null && <li>Média geral: {Number(t.overallAverage).toFixed(2).replace('.', ',')}</li>}
+    {traj && <li>Integralização da matriz: {String(traj.percent).replace('.', ',')}% ({traj.completedHours}h de {traj.matrixTotalHours}h)</li>}
+    <li style={small}>Espelho do histórico importado em {formatDateBR(t.importedAt)}.</li>
+  </ul>;
+}
+
+function Historico({ data }: { data: HubData }) {
+  const t = data.history.transcript;
+  if (!t) return <section style={card}><ResumoHistorico data={data} /></section>;
+  const groups = historyBySemester(data.history.entries ?? []);
+  return <section aria-label="Meu histórico">
+    <p style={{ ...card, background: '#f8fafc' }}>Espelho do histórico do e-ORBIT importado em {formatDateBR(t.importedAt)}{t.matrixLabel ? `, lido contra a matriz ${t.matrixLabel}` : ''}.
+      Não substitui o histórico oficial emitido pela secretaria. Encontrou divergência? Procure a secretaria ou a coordenação.</p>
+    {groups.map((g) => <div key={g.semester} style={card}>
+      <h2 style={{ fontSize: '1rem' }}>{g.semester}</h2>
+      <div style={{ overflowX: 'auto' }}><table style={{ width: '100%', borderCollapse: 'collapse' }}>
+        <thead><tr><th style={th}>Período</th><th style={th}>Disciplina</th><th style={th}>CH</th><th style={th}>Nota</th><th style={th}>Faltas</th><th style={th}>Situação</th></tr></thead>
+        <tbody>{g.entries.map((e, i) => <tr key={`${e.code}-${i}`}>
+          <td style={td}>{e.period}º</td>
+          <td style={td}>{e.name}<br /><span style={small}>{e.code}{e.matchStatus === 'pendencia' ? ' · em conferência pela coordenação' : ''}</span></td>
+          <td style={td}>{e.hours}h</td>
+          <td style={td}>{e.grade == null ? '—' : Number(e.grade).toFixed(1).replace('.', ',')}</td>
+          <td style={td}>{e.absences == null ? '—' : e.absences}</td>
+          <td style={td}>{studentSituationLabel(e.situation)}</td>
+        </tr>)}</tbody>
+      </table></div>
+    </div>)}
+  </section>;
+}
+
+function Trajetoria({ data }: { data: HubData }) {
+  const traj = useMemo(() => studentTrajectory(data.history), [data.history]);
+  const a = data.activities;
+  const timeline = useMemo(() => [
+    ...a.ac.submissions.map((s) => ({ date: s.created_at, text: `Atividade complementar: ${s.title} — ${AC_STATUS[s.status] ?? s.status}` })),
+    ...a.internships.flatMap((p) => [p.starts_at && { date: p.starts_at, text: `Início de estágio${p.advisor_name ? ` (orientação: ${p.advisor_name})` : ''} — ${LIFECYCLE[p.lifecycle] ?? p.lifecycle}` },
+      p.ends_at && { date: p.ends_at, text: 'Término previsto de estágio' }].filter(Boolean) as { date: string; text: string }[]),
+  ].sort((x, y) => y.date.localeCompare(x.date)), [a]);
+  return <section aria-label="Minha trajetória">
+    {!traj ? <div style={card}><ResumoHistorico data={data} /></div> : <>
+      <div style={card}>
+        <h2 style={{ fontSize: '1.05rem' }}>Integralização do curso</h2>
+        <div role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={traj.percent} aria-label="Carga horária cumprida"
+          style={{ height: 12, background: '#e2e8f0', borderRadius: 6, overflow: 'hidden', margin: '8px 0' }}>
+          <div style={{ width: `${Math.min(100, traj.percent)}%`, height: '100%', background: 'var(--vx-accent,#1e3a8a)' }} />
+        </div>
+        <p>{String(traj.percent).replace('.', ',')}% da matriz: {traj.completedHours}h cumpridas, {traj.remainingHours}h restantes de {traj.matrixTotalHours}h.</p>
+        {traj.inReview > 0 && <p style={small}>{traj.inReview} disciplina(s) em conferência pela coordenação ainda não contam aqui.</p>}
+        <p style={small}>Cálculo pelas disciplinas aprovadas, aproveitadas ou equivalentes do histórico importado, contra a matriz do seu curso. Não é o parecer oficial de integralização.</p>
+      </div>
+      {traj.bySemester.length > 0 && <div style={card}>
+        <h2 style={{ fontSize: '1.05rem' }}>Semestre a semestre</h2>
+        <ul style={{ margin: 0, paddingLeft: 18 }}>{traj.bySemester.map((s) => <li key={s.semester}>{s.semester}: {s.count} disciplina(s), {s.hours}h</li>)}</ul>
+      </div>}
+      <div style={card}>
+        <h2 style={{ fontSize: '1.05rem' }}>O que falta cursar</h2>
+        {traj.missing.length === 0 ? <p>Nenhuma disciplina da matriz pendente no histórico importado.</p> :
+          <div style={{ overflowX: 'auto' }}><table style={{ width: '100%', borderCollapse: 'collapse' }}>
+            <thead><tr><th style={th}>Período</th><th style={th}>Disciplina</th><th style={th}>CH</th><th style={th}>Pré-requisito pendente</th></tr></thead>
+            <tbody>{traj.missing.map((m) => <tr key={m.code}><td style={td}>{m.period}º</td><td style={td}>{m.name}<br /><span style={small}>{m.code}</span></td>
+              <td style={td}>{m.hours}h</td><td style={td}>{m.prerequisites.length ? m.prerequisites.join('; ') : '—'}</td></tr>)}</tbody>
+          </table></div>}
+      </div>
+    </>}
+    <div style={card}>
+      <h2 style={{ fontSize: '1.05rem' }}>Atividades na Vértice</h2>
+      {timeline.length === 0 && a.extension.length === 0 ? <p style={small}>Nenhuma atividade complementar, estágio ou projeto de extensão registrado ainda.</p> : <ul style={{ margin: 0, paddingLeft: 18 }}>
+        {timeline.map((e, i) => <li key={i}>{formatDateBR(e.date)} — {e.text}</li>)}
+        {a.extension.map((p) => <li key={p.title}>Extensão: {p.title}{p.semester ? ` (${p.semester})` : ''}</li>)}
+      </ul>}
+    </div>
+  </section>;
+}
