@@ -1,6 +1,6 @@
 import {evaluate} from './engine.mjs';
 import {createHash} from 'node:crypto';
-export const STRATEGIC_VERSION='2026.11-strategic.1';
+export const STRATEGIC_VERSION='2027.01-strategic.2';
 const id=x=>typeof x==='string'&&/^[a-zA-Z0-9:._-]{1,150}$/.test(x);
 const same=(a,b)=>a.institutionId===b.institutionId&&a.courseId===b.courseId;
 const count=x=>Number.isSafeInteger(x)&&x>=0;
@@ -22,11 +22,14 @@ export function strategicRun({scope,config,source,asOf}){
  const records=[],issues=[],seen=new Set();
  for(const e of source.entries){
   if(!e||!same(scope,e)||!id(e.id)||!id(e.revision)||!Object.hasOwn(modules,e.module))throw Error('invalid_entry');
+  // Opcional: a entrada pode apontar a regra exata do módulo (ex.: finance.overdue e finance.arrears têm estados diferentes).
+  if(e.ruleId!==undefined&&!modules[e.module].includes(e.ruleId))throw Error('invalid_entry');
   const key=JSON.stringify([e.module,e.id]);if(seen.has(key))throw Error('duplicate_entry');seen.add(key);
   const issue=(ruleId,reason)=>issues.push({entityId:e.id,ruleId,reason});
   if(!clock(e.observedAt)||Date.parse(e.observedAt)>Date.parse(source.observedAt)||Date.parse(asOf)-Date.parse(e.observedAt)>config.maxAgeHours*3600000||!clock(e.windowStart)||!clock(e.windowEnd)||Date.parse(e.windowStart)>=Date.parse(e.windowEnd)||Date.parse(e.windowEnd)>Date.parse(e.observedAt)||!id(e.definitionVersion)||e.complete!==true){issue(null,'invalid_or_stale_evidence');continue;}
   if(e.status==='closed'||e.status==='cancelled')continue;
   for(const ruleId of modules[e.module]){
+   if(e.ruleId!==undefined&&e.ruleId!==ruleId)continue;
    if(!config.ruleIds.includes(ruleId))continue;
    const m=e.metrics||{};let metrics,state;
    if(Object.hasOwn(specs,ruleId)){

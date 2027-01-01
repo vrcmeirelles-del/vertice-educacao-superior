@@ -57,6 +57,9 @@ async function setup(t) {
     CREATE TABLE public.vertice_avalia_item_scores(application_id uuid NOT NULL, question_id text NOT NULL, outcome text NOT NULL);`);
   { const m = await read('../../../supabase/migrations/20261121194400_avalia360_curriculum_import.sql'); const s = m.indexOf('create or replace function vertice_private.avalia_competency_key'); await db.exec(m.slice(s, m.indexOf('$$;', s) + 3)); }
   { const m = await readMigration('20270101120000_automacao360_enade_matriz.sql'); await db.exec(m.slice(m.indexOf('\nbegin;') + 7)); }
+  // 20270101200000: finance.overdue e finance.arrears passam a ler o Financeiro do aluno (testado em financeiro-sapiens.test.mjs);
+  // aqui só o estado da fonte no catálogo, para seguir igual a source-map.mjs.
+  { const m = await readMigration('20270101200000_gestao_financeiro_sapiens.sql'); const s = m.indexOf("update vertice_automation.rules set source_status = 'identificada' where id in ('finance.overdue'"); await db.exec(m.slice(s, m.indexOf(';', s) + 1)); }
   await db.exec(`
     INSERT INTO public.vertice_institutions VALUES ('${UNITOP}','UNITOP sintética','superior'),('${UNICALDAS}','UNICALDAS sintética','superior');
     INSERT INTO public.vertice_courses VALUES ('${DIR_TOP}','${UNITOP}','Direito','DIR'),('${DIR_CAL}','${UNICALDAS}','Direito','DIR');
@@ -639,7 +642,7 @@ test('homologação da fonte: só Master com MFA, com justificativa; fonte pende
   await assert.rejects(v(GESTOR_TOP, 'repo.overdue', true), /acesso negado/);
   await assert.rejects(v(MASTER, 'repo.overdue', true, undefined, { aal: 'aal1' }), /acesso negado/);
   await assert.rejects(v(MASTER, 'repo.overdue', true, 'ok'), /justificativa/);
-  await assert.rejects(v(MASTER, 'finance.overdue', true), /somente fonte identificada/);
+  await assert.rejects(v(MASTER, 'finance.cashgap', true), /somente fonte identificada/);
   await assert.rejects(v(MASTER, 'regra.inexistente', true), /desconhecida/);
   assert.equal((await v(MASTER, 'repo.overdue', true)).rows[0].s, 'validada');
   const row = (await db.query("select source_status, source_validated_by, source_validation_note from vertice_automation.rules where id='repo.overdue'")).rows[0];

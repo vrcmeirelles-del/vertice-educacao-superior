@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { currentPeriod, dueAt, emptyPlan, finMessage, installmentDates, money, parseOverview, parseSetup, pct, validatePlan } from './gestao-financeiro';
+import { currentPeriod, dueAt, emptyPlan, finMessage, installmentDates, money, parseOverview, parseSetup, pct, riskBand, validatePlan } from './gestao-financeiro';
 
 describe('Financeiro do aluno: regras puras', () => {
   it('valor devido espelha o banco: pontualidade até o vencimento; multa e juros simples pro rata depois', () => {
@@ -33,4 +33,11 @@ describe('Financeiro do aluno: regras puras', () => {
     expect(currentPeriod('2027-08-01')).toBe('2027.2');
     expect(finMessage({ message: 'new row violates check constraint' })).toContain('até 2%');
   });
+});
+
+describe('riskBand', () => {
+  it('sem valor com vencimento não vira zero', () => expect(riskBand({ arrearsPct: null, withAcademicRisk: 3 })).toBe('sem_dado'));
+  it('acima de 10% com risco acadêmico é crítico', () => expect(riskBand({ arrearsPct: 10.1, withAcademicRisk: 1 })).toBe('critico'));
+  it('só um dos dois é atenção', () => { expect(riskBand({ arrearsPct: 12, withAcademicRisk: 0 })).toBe('atencao'); expect(riskBand({ arrearsPct: 4, withAcademicRisk: 2 })).toBe('atencao'); });
+  it('10% exatos sem risco é estável', () => expect(riskBand({ arrearsPct: 10, withAcademicRisk: 0 })).toBe('estavel'));
 });
