@@ -1,1 +1,138 @@
-aW1wb3J0IHtiZWZvcmVFYWNoLGFmdGVyRWFjaCxpdCxleHBlY3Qsdml9IGZyb20gJ3ZpdGVzdCc7CmltcG9ydCB7YWN0fSBmcm9tICdyZWFjdCc7CmltcG9ydCB7Y3JlYXRlUm9vdCx0eXBlIFJvb3R9IGZyb20gJ3JlYWN0LWRvbS9jbGllbnQnOwoKLy8gQ1BGcyBzaW50w6l0aWNvcyBkZSBleGVtcGxvIChkw61naXRvcyB2ZXJpZmljYWRvcmVzIHbDoWxpZG9zKSwgc2VtIHRpdHVsYXIgcmVhbC4KY29uc3QgQ1BGMT0nMTExLjQ0NC43NzctMzUnLENQRjI9JzUyOS45ODIuMjQ3LTI1JzsKY29uc3QgSU5TVD0nMTExMTExMTEtMTExMS00MTExLTgxMTEtMTExMTExMTExMTExJzsKY29uc3QgQ09VUlNFPScyMjIyMjIyMi0yMjIyLTQyMjItODIyMi0yMjIyMjIyMjIyMjInOwpjb25zdCBJTVBPUlQ9JzMzMzMzMzMzLTMzMzMtNDMzMy04MzMzLTMzMzMzMzMzMzMzMyc7Cgpjb25zdCBtb2Nrcz12aS5ob2lzdGVkKCgpPT4oe2ludm9rZTp2aS5mbigpLGNhbGxzOltdIGFzIHtmbjpzdHJpbmc7Ym9keTpSZWNvcmQ8c3RyaW5nLGFueT59W119KSk7CmNvbnN0IGNoYWluPShzaW5nbGVEYXRhPzp1bmtub3duKT0+ewogIGNvbnN0IHNlbGY6YW55PXsKICAgIHNlbGVjdDooKT0+c2VsZixlcTooKT0+c2VsZixvcmRlcjooKT0+c2VsZixsaW1pdDooKT0+c2VsZiwKICAgIGluc2VydDooKT0+c2VsZix1cGRhdGU6KCk9PnNlbGYsZGVsZXRlOigpPT5zZWxmLAogICAgc2luZ2xlOigpPT5Qcm9taXNlLnJlc29sdmUoe2RhdGE6c2luZ2xlRGF0YT8/bnVsbCxlcnJvcjpudWxsfSksCiAgICB0aGVuOihvbkY6YW55LG9uUjphbnkpPT5Qcm9taXNlLnJlc29sdmUoe2RhdGE6W10sZXJyb3I6bnVsbH0pLnRoZW4ob25GLG9uUiksCiAgfTsKICByZXR1cm4gc2VsZjsKfTsKdmkubW9jaygnQC9saWIvc3VwYWJhc2UnLCgpPT4oe3N1cGFiYXNlOnsKICBhdXRoOntnZXRVc2VyOigpPT5Qcm9taXNlLnJlc29sdmUoe2RhdGE6e3VzZXI6e2lkOid1c2VyLTEnfX19KX0sCiAgZnJvbToodGFibGU6c3RyaW5nKT0+Y2hhaW4odGFibGU9PT0ndmVydGljZV9yb3N0ZXJfaW1wb3J0cyc/e2lkOklNUE9SVH06dW5kZWZpbmVkKSwKICBmdW5jdGlvbnM6e2ludm9rZTooZm46c3RyaW5nLG9wdHM6e2JvZHk6UmVjb3JkPHN0cmluZyxhbnk+fSk9PnsKICAgIG1vY2tzLmNhbGxzLnB1c2goe2ZuLGJvZHk6b3B0cy5ib2R5fSk7CiAgICByZXR1cm4gbW9ja3MuaW52b2tlKGZuLG9wdHMpOwogIH19LAp9fSkpOwp2aS5tb2NrKCdAL2NvbXBvbmVudHMvQ29udGV4dEhlbHAnLCgpPT4oewogIENvbnRleHRIZWxwOigpPT5udWxsLAogIEhlbHBMYWJlbDooe2NoaWxkcmVufTp7Y2hpbGRyZW46dW5rbm93bn0pPT48bGFiZWw+e2NoaWxkcmVuIGFzIG5ldmVyfTwvbGFiZWw+LAp9KSk7CmltcG9ydCBSb3N0ZXJVcGxvYWQgZnJvbSAnLi9Sb3N0ZXJVcGxvYWQnOwoKbGV0IGhvc3Q6SFRNTERpdkVsZW1lbnQscm9vdDpSb290Owpjb25zdCBjb3Vyc2VzPVt7aWQ6Q09VUlNFLG5hbWU6J0RpcmVpdG8nfV0gYXMgbmV2ZXJbXTsKY29uc3QgZmx1c2g9YXN5bmMobXM9NjApPT57YXdhaXQgYWN0KGFzeW5jKCk9Pnthd2FpdCBuZXcgUHJvbWlzZShyPT5zZXRUaW1lb3V0KHIsbXMpKTt9KTt9Owpjb25zdCB1bnRpbD1hc3luYyhjb25kOigpPT5ib29sZWFuLHRyaWVzPTQwKT0+e2ZvcihsZXQgaT0wO2k8dHJpZXMmJiFjb25kKCk7aSsrKWF3YWl0IGZsdXNoKCk7ZXhwZWN0KGNvbmQoKSkudG9CZSh0cnVlKTt9OwoKY29uc3QgSEVBREVSPSdNYXRyw61jdWxhKixOb21lIGNvbXBsZXRvKixDdXJzbyosR3JhZGUgZG8gYWx1bm8sUGVyw61vZG8gYXR1YWwsU3RhdHVzIChNYXRyaWN1bGFkby9UcmFuY2Fkby9DYW5jZWxhZG8vRm9ybWFkbykqLEFuby9zZW1lc3RyZSBkZSBpbmdyZXNzbyxGb3JtYSBkZSBpbmdyZXNzbyxDUEYsRS1tYWlsLFRlbGVmb25lJzsKY29uc3QgY3N2PShyb3dzOnN0cmluZ1tdKT0+W0hFQURFUiwuLi5yb3dzXS5qb2luKCdcbicpOwpjb25zdCByb3c9KG1hdDpzdHJpbmcsbm9tZTpzdHJpbmcsY3BmOnN0cmluZyk9PmAke21hdH0sJHtub21lfSxESVJFSVRPLDAxLDMsTWF0cmljdWxhZG8sMjAyNS8xLFZlc3RpYnVsYXIsJHtjcGZ9LGFsdW5vQGV4YW1wbGUuY29tLDYzOTk5OTkwMDAxYDsKY29uc3QgQ1NWMj1jc3YoW3JvdygnMjAyNjAwMScsJ0FMVU5BIFNJTlRFVElDQSBVTScsQ1BGMSkscm93KCcyMDI2MDAyJywnQUxVTk8gU0lOVEVUSUNPIERPSVMnLENQRjIpXSk7Cgpjb25zdCByZW5kZXI9YXN5bmMocm9sZT0nZ2VzdG9yJyk9PmFjdChhc3luYygpPT5yb290LnJlbmRlcigKICA8Um9zdGVyVXBsb2FkIGluc3RpdHV0aW9uSWQ9e0lOU1R9IGNvdXJzZXM9e2NvdXJzZXN9IHJvbGU9e3JvbGUgYXMgbmV2ZXJ9Lz4pKTsKY29uc3QgbG9hZEZpbGU9YXN5bmModGV4dDpzdHJpbmcsbmFtZT0nYWx1bm9zLmNzdicpPT57CiAgY29uc3QgaW5wdXQ9aG9zdC5xdWVyeVNlbGVjdG9yKCdpbnB1dFt0eXBlPWZpbGVdJykgYXMgSFRNTElucHV0RWxlbWVudDsKICBjb25zdCBmaWxlPW5ldyBGaWxlKFt0ZXh0XSxuYW1lLHt0eXBlOid0ZXh0L2Nzdid9KTsKICBPYmplY3QuZGVmaW5lUHJvcGVydHkoaW5wdXQsJ2ZpbGVzJyx7Y29uZmlndXJhYmxlOnRydWUsdmFsdWU6W2ZpbGVdfSk7CiAgYXdhaXQgYWN0KGFzeW5jKCk9PntpbnB1dC5kaXNwYXRjaEV2ZW50KG5ldyBFdmVudCgnY2hhbmdlJyx7YnViYmxlczp0cnVlfSkpO30pOwogIGF3YWl0IHVudGlsKCgpPT5ob3N0LnRleHRDb250ZW50Py5pbmNsdWRlcygncmVnaXN0cm9zJyk/P2ZhbHNlKTsKfTsKY29uc3QgaW1wb3J0QnV0dG9uPSgpPT5bLi4uaG9zdC5xdWVyeVNlbGVjdG9yQWxsKCdidXR0b24nKV0uZmluZChiPT5iLnRleHRDb250ZW50Py5zdGFydHNXaXRoKCdJbXBvcnRhcicpKTsKY29uc3QgY2xpY2tJbXBvcnQ9YXN5bmMoKT0+ewogIGNvbnN0IGJ0bj1pbXBvcnRCdXR0b24oKTtleHBlY3QoYnRuKS50b0JlVHJ1dGh5KCk7CiAgYXdhaXQgYWN0KGFzeW5jKCk9PnsoYnRuIGFzIEhUTUxCdXR0b25FbGVtZW50KS5jbGljaygpO30pOwogIGF3YWl0IHVudGlsKCgpPT5ob3N0LnRleHRDb250ZW50Py5pbmNsdWRlcygnSW1wb3J0YcOnw6NvIGNvbmNsdcOtZGEnKT8/ZmFsc2UpOwp9OwoKYmVmb3JlRWFjaCgoKT0+ewogIChnbG9iYWxUaGlzIGFzIGFueSkuSVNfUkVBQ1RfQUNUX0VOVklST05NRU5UPXRydWU7CiAgbW9ja3MuY2FsbHMubGVuZ3RoPTA7CiAgbW9ja3MuaW52b2tlLm1vY2tSZXNldCgpLm1vY2tJbXBsZW1lbnRhdGlvbihhc3luYyhfZm46c3RyaW5nLG9wdHM6e2JvZHk6UmVjb3JkPHN0cmluZyxhbnk+fSk9PnsKICAgIGNvbnN0IGJvZHk9b3B0cy5ib2R5OwogICAgaWYoYm9keS5vcGVyYXRpb249PT0nYmF0Y2hfbGluaycpcmV0dXJue2RhdGE6e3RvdGFsOmJvZHkuc3R1ZGVudHMubGVuZ3RoLG1hdGNoZWQ6Ym9keS5zdHVkZW50cy5sZW5ndGgsbGlua2VkOmJvZHkuc3R1ZGVudHMubGVuZ3RoLHNraXBwZWQ6MH0sZXJyb3I6bnVsbH07CiAgICBpZihib2R5Lm9wZXJhdGlvbj09PSdpbXBvcnRfcm9zdGVyJylyZXR1cm57ZGF0YTp7b2s6dHJ1ZSxhY2NlcHRlZDpib2R5LnJvd3MubGVuZ3RoLHJhd0NwZlN0b3JlZDpmYWxzZX0sZXJyb3I6bnVsbH07CiAgICByZXR1cm57ZGF0YTp7fSxlcnJvcjpudWxsfTsKICB9KTsKICBob3N0PWRvY3VtZW50LmNyZWF0ZUVsZW1lbnQoJ2RpdicpO2RvY3VtZW50LmJvZHkuYXBwZW5kKGhvc3QpO3Jvb3Q9Y3JlYXRlUm9vdChob3N0KTsKfSk7CmFmdGVyRWFjaChhc3luYygpPT57YXdhaXQgYWN0KGFzeW5jKCk9PnJvb3QudW5tb3VudCgpKTtob3N0LnJlbW92ZSgpO30pOwoKaXQoJ2zDqiBhIHBsYW5pbGhhIG5vIG1vZGVsbyBJRVMgKGNhYmXDp2FsaG9zIGNvbSAqKSwgbW9zdHJhIG1hdHLDrWN1bGEgZSBDUEYgbWFzY2FyYWRvJyxhc3luYygpPT57CiAgYXdhaXQgcmVuZGVyKCk7YXdhaXQgbG9hZEZpbGUoQ1NWMik7CiAgZXhwZWN0KGhvc3QudGV4dENvbnRlbnQpLnRvQ29udGFpbignMiByZWdpc3Ryb3MnKTsKICBleHBlY3QoaG9zdC50ZXh0Q29udGVudCkudG9Db250YWluKCcyIGNvbSBtYXRyw61jdWxhJyk7CiAgZXhwZWN0KGhvc3QudGV4dENvbnRlbnQpLnRvQ29udGFpbignMjAyNjAwMScpOwogIGV4cGVjdChob3N0LnRleHRDb250ZW50KS50b0NvbnRhaW4oJzExMS4qKiouKio3Ny0zNScpOwogIGV4cGVjdChob3N0LnRleHRDb250ZW50KS5ub3QudG9Db250YWluKCcxMTE0NDQ3NzczNScpOwogIGV4cGVjdChob3N0LnRleHRDb250ZW50KS5ub3QudG9Db250YWluKENQRjEpOwogIGV4cGVjdChpbXBvcnRCdXR0b24oKT8uZGlzYWJsZWQpLnRvQmUoZmFsc2UpOwp9KTsKCml0KCdjb20gYSBjb25mZXLDqm5jaWEgbWFyY2FkYSwgaW1wb3J0YSB2w61uY3Vsb3MgZSByZWdpc3RyYSBhcyBtYXRyw61jdWxhcyBkZSBhcHJlbmRpemFnZW0gZW0gbG90ZXMgZGUgMTAwJyxhc3luYygpPT57CiAgYXdhaXQgcmVuZGVyKCk7YXdhaXQgbG9hZEZpbGUoQ1NWMik7CiAgY29uc3QgYm94PWhvc3QucXVlcnlTZWxlY3RvcignLnJvc3Rlci1hdHRlc3QgaW5wdXRbdHlwZT1jaGVja2JveF0nKSBhcyBIVE1MSW5wdXRFbGVtZW50OwogIGF3YWl0IGFjdChhc3luYygpPT57Ym94LmNsaWNrKCk7fSk7CiAgYXdhaXQgY2xpY2tJbXBvcnQoKTsKICBjb25zdCBvcHM9bW9ja3MuY2FsbHMubWFwKGM9PmMuYm9keS5vcGVyYXRpb24pOwogIGV4cGVjdChvcHMpLnRvRXF1YWwoWydiYXRjaF9saW5rJywnaW1wb3J0X3Jvc3RlciddKTsKICBjb25zdCByb3N0ZXI9bW9ja3MuY2FsbHNbMV0uYm9keTsKICBleHBlY3Qocm9zdGVyLnNvdXJjZUF0dGVzdGVkKS50b0JlKHRydWUpOwogIGV4cGVjdChyb3N0ZXIuaW5zdGl0dXRpb25JZCkudG9CZShJTlNUKTsKICBleHBlY3Qocm9zdGVyLnJvd3MpLnRvSGF2ZUxlbmd0aCgyKTsKICBleHBlY3Qocm9zdGVyLnJvd3NbMF0pLnRvRXF1YWwoe2NwZjpDUEYxLGNvdXJzZUlkOkNPVVJTRSxlbnJvbGxtZW50UmVmOicyMDI2MDAxJyxzb3VyY2VMYWJlbDonUGxhbmlsaGEgYWx1bm9zLmNzdid9KTsKICBleHBlY3Qocm9zdGVyLnJvd3NbMV0uZW5yb2xsbWVudFJlZikudG9CZSgnMjAyNjAwMicpOwogIGV4cGVjdChob3N0LnRleHRDb250ZW50KS50b0NvbnRhaW4oJ01hdHLDrWN1bGFzIGRlIGFwcmVuZGl6YWdlbSByZWdpc3RyYWRhcyBwYXJhIG8gU2FwaWVuczogMicpOwp9KTsKCml0KCdzZW0gYSBjb25mZXLDqm5jaWEsIHZpbmN1bGEgbWFzIE7Dg08gcmVnaXN0cmEgYXMgbWF0csOtY3VsYXMgZGUgYXByZW5kaXphZ2VtIGUgYXZpc2EgYSBjb25zZXF1w6puY2lhJyxhc3luYygpPT57CiAgYXdhaXQgcmVuZGVyKCk7YXdhaXQgbG9hZEZpbGUoQ1NWMik7CiAgYXdhaXQgY2xpY2tJbXBvcnQoKTsKICBleHBlY3QobW9ja3MuY2FsbHMubWFwKGM9PmMuYm9keS5vcGVyYXRpb24pKS50b0VxdWFsKFsnYmF0Y2hfbGluayddKTsKICBleHBlY3QoaG9zdC50ZXh0Q29udGVudCkudG9Db250YWluKCdOw4NPIGZvcmFtIHJlZ2lzdHJhZGFzJyk7CiAgZXhwZWN0KGhvc3QudGV4dENvbnRlbnQpLnRvQ29udGFpbignU2luYWlzIGRvcyBhbHVub3Mgc2VndWlyw6Egc2VtIGEgbGlzdGEgbm9taW5hbCcpOwp9KTsKCml0KCdyZXBhcnRlIDIwNSBhbHVub3MgZW0gbG90ZXMgZGUgMjAwICh2w61uY3VsbykgZSBkZSAxMDAgKGFwcmVuZGl6YWdlbSknLGFzeW5jKCk9PnsKICBjb25zdCByb3dzPUFycmF5LmZyb20oe2xlbmd0aDoyMDV9LChfLGkpPT5yb3coU3RyaW5nKDIwMjYwMDEraSksJ0FMVU5PIFNJTlRFVElDTyAnKyhpKzEpLFN0cmluZygxMDAwMDAwMDAwMCtpKSkpOwogIGF3YWl0IHJlbmRlcigpO2F3YWl0IGxvYWRGaWxlKGNzdihyb3dzKSwnbG90ZS5jc3YnKTsKICBjb25zdCBib3g9aG9zdC5xdWVyeVNlbGVjdG9yKCcucm9zdGVyLWF0dGVzdCBpbnB1dFt0eXBlPWNoZWNrYm94XScpIGFzIEhUTUxJbnB1dEVsZW1lbnQ7CiAgYXdhaXQgYWN0KGFzeW5jKCk9Pntib3guY2xpY2soKTt9KTsKICBhd2FpdCBjbGlja0ltcG9ydCgpOwogIGNvbnN0IGxpbmtzPW1vY2tzLmNhbGxzLmZpbHRlcihjPT5jLmJvZHkub3BlcmF0aW9uPT09J2JhdGNoX2xpbmsnKTsKICBjb25zdCByb3N0ZXJzPW1vY2tzLmNhbGxzLmZpbHRlcihjPT5jLmJvZHkub3BlcmF0aW9uPT09J2ltcG9ydF9yb3N0ZXInKTsKICBleHBlY3QobGlua3MubWFwKGM9PmMuYm9keS5zdHVkZW50cy5sZW5ndGgpKS50b0VxdWFsKFsyMDAsNV0pOwogIGV4cGVjdChyb3N0ZXJzLm1hcChjPT5jLmJvZHkucm93cy5sZW5ndGgpKS50b0VxdWFsKFsxMDAsMTAwLDVdKTsKICBleHBlY3QoaG9zdC50ZXh0Q29udGVudCkudG9Db250YWluKCdNYXRyw61jdWxhcyBkZSBhcHJlbmRpemFnZW0gcmVnaXN0cmFkYXMgcGFyYSBvIFNhcGllbnM6IDIwNScpOwp9KTsKCml0KCdhbHVubyBzZW0gbWF0csOtY3VsYSBlbnRyYSBubyB2w61uY3VsbywgZmljYSBmb3JhIGRvIHJlZ2lzdHJvIGRlIGFwcmVuZGl6YWdlbSBlIMOpIGNvbnRhZG8nLGFzeW5jKCk9PnsKICBjb25zdCBzZW1NYXRyaWN1bGE9JyxBTFVOTyBTSU5URVRJQ08gVFJFUyxESVJFSVRPLDAxLDMsTWF0cmljdWxhZG8sMjAyNS8xLFZlc3RpYnVsYXIsJytDUEYyKycsdHJlc0BleGFtcGxlLmNvbSw2Mzk5OTk5MDAwMyc7CiAgYXdhaXQgcmVuZGVyKCk7YXdhaXQgbG9hZEZpbGUoY3N2KFtyb3coJzIwMjYwMDEnLCdBTFVOQSBTSU5URVRJQ0EgVU0nLENQRjEpLHNlbU1hdHJpY3VsYV0pKTsKICBleHBlY3QoaG9zdC50ZXh0Q29udGVudCkudG9Db250YWluKCcxIGNvbSBtYXRyw61jdWxhJyk7CiAgY29uc3QgYm94PWhvc3QucXVlcnlTZWxlY3RvcignLnJvc3Rlci1hdHRlc3QgaW5wdXRbdHlwZT1jaGVja2JveF0nKSBhcyBIVE1MSW5wdXRFbGVtZW50OwogIGF3YWl0IGFjdChhc3luYygpPT57Ym94LmNsaWNrKCk7fSk7CiAgYXdhaXQgY2xpY2tJbXBvcnQoKTsKICBjb25zdCByb3N0ZXI9bW9ja3MuY2FsbHMuZmluZChjPT5jLmJvZHkub3BlcmF0aW9uPT09J2ltcG9ydF9yb3N0ZXInKTsKICBleHBlY3Qocm9zdGVyPy5ib2R5LnJvd3MpLnRvSGF2ZUxlbmd0aCgxKTsKICBleHBlY3QoaG9zdC50ZXh0Q29udGVudCkudG9Db250YWluKCcxIGFsdW5vKHMpIHNlbSBtYXRyw61jdWxhIG5hIHBsYW5pbGhhIGZpY2FyYW0gZm9yYSBkZXNzZSByZWdpc3RybycpOwp9KTsKCml0KCdwYXBlbCBmb3JhIGRhIGdlc3TDo28gbsOjbyB2w6ogYSBpbXBvcnRhw6fDo28nLGFzeW5jKCk9PnsKICBhd2FpdCByZW5kZXIoJ2Nvb3JkZW5hZG9yJyk7CiAgZXhwZWN0KGhvc3QudGV4dENvbnRlbnQpLnRvQmUoJycpOwogIGV4cGVjdChtb2Nrcy5jYWxscykudG9IYXZlTGVuZ3RoKDApOwp9KTsK
+import {beforeEach,afterEach,it,expect,vi} from 'vitest';
+import {act} from 'react';
+import {createRoot,type Root} from 'react-dom/client';
+
+// CPFs sintéticos de exemplo (dígitos verificadores válidos), sem titular real.
+const CPF1='111.444.777-35',CPF2='529.982.247-25';
+const INST='11111111-1111-4111-8111-111111111111';
+const COURSE='22222222-2222-4222-8222-222222222222';
+const IMPORT='33333333-3333-4333-8333-333333333333';
+
+const mocks=vi.hoisted(()=>({invoke:vi.fn(),calls:[] as {fn:string;body:Record<string,any>}[]}));
+const chain=(singleData?:unknown)=>{
+  const self:any={
+    select:()=>self,eq:()=>self,order:()=>self,limit:()=>self,
+    insert:()=>self,update:()=>self,delete:()=>self,
+    single:()=>Promise.resolve({data:singleData??null,error:null}),
+    then:(onF:any,onR:any)=>Promise.resolve({data:[],error:null}).then(onF,onR),
+  };
+  return self;
+};
+vi.mock('@/lib/supabase',()=>({supabase:{
+  auth:{getUser:()=>Promise.resolve({data:{user:{id:'user-1'}}})},
+  from:(table:string)=>chain(table==='vertice_roster_imports'?{id:IMPORT}:undefined),
+  functions:{invoke:(fn:string,opts:{body:Record<string,any>})=>{
+    mocks.calls.push({fn,body:opts.body});
+    return mocks.invoke(fn,opts);
+  }},
+}}));
+vi.mock('@/components/ContextHelp',()=>({
+  ContextHelp:()=>null,
+  HelpLabel:({children}:{children:unknown})=><label>{children as never}</label>,
+}));
+import RosterUpload from './RosterUpload';
+
+let host:HTMLDivElement,root:Root;
+const courses=[{id:COURSE,name:'Direito'}] as never[];
+const flush=async(ms=60)=>{await act(async()=>{await new Promise(r=>setTimeout(r,ms));});};
+const until=async(cond:()=>boolean,tries=40)=>{for(let i=0;i<tries&&!cond();i++)await flush();expect(cond()).toBe(true);};
+
+const HEADER='Matrícula*,Nome completo*,Curso*,Grade do aluno,Período atual,Status (Matriculado/Trancado/Cancelado/Formado)*,Ano/semestre de ingresso,Forma de ingresso,CPF,E-mail,Telefone';
+const csv=(rows:string[])=>[HEADER,...rows].join('\n');
+const row=(mat:string,nome:string,cpf:string)=>`${mat},${nome},DIREITO,01,3,Matriculado,2025/1,Vestibular,${cpf},aluno@example.com,63999990001`;
+const CSV2=csv([row('2026001','ALUNA SINTETICA UM',CPF1),row('2026002','ALUNO SINTETICO DOIS',CPF2)]);
+
+const render=async(role='gestor')=>act(async()=>root.render(
+  <RosterUpload institutionId={INST} courses={courses} role={role as never}/>));
+const loadFile=async(text:string,name='alunos.csv')=>{
+  const input=host.querySelector('input[type=file]') as HTMLInputElement;
+  const file=new File([text],name,{type:'text/csv'});
+  Object.defineProperty(input,'files',{configurable:true,value:[file]});
+  await act(async()=>{input.dispatchEvent(new Event('change',{bubbles:true}));});
+  await until(()=>host.textContent?.includes('registros')??false);
+};
+const importButton=()=>[...host.querySelectorAll('button')].find(b=>b.textContent?.startsWith('Importar'));
+const clickImport=async()=>{
+  const btn=importButton();expect(btn).toBeTruthy();
+  await act(async()=>{(btn as HTMLButtonElement).click();});
+  await until(()=>host.textContent?.includes('Importação concluída')??false);
+};
+
+beforeEach(()=>{
+  (globalThis as any).IS_REACT_ACT_ENVIRONMENT=true;
+  mocks.calls.length=0;
+  mocks.invoke.mockReset().mockImplementation(async(_fn:string,opts:{body:Record<string,any>})=>{
+    const body=opts.body;
+    if(body.operation==='batch_link')return{data:{total:body.students.length,matched:body.students.length,linked:body.students.length,skipped:0},error:null};
+    if(body.operation==='import_roster')return{data:{ok:true,accepted:body.rows.length,rawCpfStored:false},error:null};
+    return{data:{},error:null};
+  });
+  host=document.createElement('div');document.body.append(host);root=createRoot(host);
+});
+afterEach(async()=>{await act(async()=>root.unmount());host.remove();});
+
+it('lê a planilha no modelo IES (cabeçalhos com *), mostra matrícula e CPF mascarado',async()=>{
+  await render();await loadFile(CSV2);
+  expect(host.textContent).toContain('2 registros');
+  expect(host.textContent).toContain('2 com matrícula');
+  expect(host.textContent).toContain('2026001');
+  expect(host.textContent).toContain('111.***.**77-35');
+  expect(host.textContent).not.toContain('11144477735');
+  expect(host.textContent).not.toContain(CPF1);
+  expect(importButton()?.disabled).toBe(false);
+});
+
+it('com a conferência marcada, importa vínculos e registra as matrículas de aprendizagem em lotes de 100',async()=>{
+  await render();await loadFile(CSV2);
+  const box=host.querySelector('.roster-attest input[type=checkbox]') as HTMLInputElement;
+  await act(async()=>{box.click();});
+  await clickImport();
+  const ops=mocks.calls.map(c=>c.body.operation);
+  expect(ops).toEqual(['batch_link','import_roster']);
+  const roster=mocks.calls[1].body;
+  expect(roster.sourceAttested).toBe(true);
+  expect(roster.institutionId).toBe(INST);
+  expect(roster.rows).toHaveLength(2);
+  expect(roster.rows[0]).toEqual({cpf:CPF1,courseId:COURSE,enrollmentRef:'2026001',sourceLabel:'Planilha alunos.csv'});
+  expect(roster.rows[1].enrollmentRef).toBe('2026002');
+  expect(host.textContent).toContain('Matrículas de aprendizagem registradas para o Sapiens: 2');
+});
+
+it('sem a conferência, vincula mas NÃO registra as matrículas de aprendizagem e avisa a consequência',async()=>{
+  await render();await loadFile(CSV2);
+  await clickImport();
+  expect(mocks.calls.map(c=>c.body.operation)).toEqual(['batch_link']);
+  expect(host.textContent).toContain('NÃO foram registradas');
+  expect(host.textContent).toContain('Sinais dos alunos seguirá sem a lista nominal');
+});
+
+it('reparte 205 alunos em lotes de 200 (vínculo) e de 100 (aprendizagem)',async()=>{
+  const rows=Array.from({length:205},(_,i)=>row(String(2026001+i),'ALUNO SINTETICO '+(i+1),String(10000000000+i)));
+  await render();await loadFile(csv(rows),'lote.csv');
+  const box=host.querySelector('.roster-attest input[type=checkbox]') as HTMLInputElement;
+  await act(async()=>{box.click();});
+  await clickImport();
+  const links=mocks.calls.filter(c=>c.body.operation==='batch_link');
+  const rosters=mocks.calls.filter(c=>c.body.operation==='import_roster');
+  expect(links.map(c=>c.body.students.length)).toEqual([200,5]);
+  expect(rosters.map(c=>c.body.rows.length)).toEqual([100,100,5]);
+  expect(host.textContent).toContain('Matrículas de aprendizagem registradas para o Sapiens: 205');
+});
+
+it('aluno sem matrícula entra no vínculo, fica fora do registro de aprendizagem e é contado',async()=>{
+  const semMatricula=',ALUNO SINTETICO TRES,DIREITO,01,3,Matriculado,2025/1,Vestibular,'+CPF2+',tres@example.com,63999990003';
+  await render();await loadFile(csv([row('2026001','ALUNA SINTETICA UM',CPF1),semMatricula]));
+  expect(host.textContent).toContain('1 com matrícula');
+  const box=host.querySelector('.roster-attest input[type=checkbox]') as HTMLInputElement;
+  await act(async()=>{box.click();});
+  await clickImport();
+  const roster=mocks.calls.find(c=>c.body.operation==='import_roster');
+  expect(roster?.body.rows).toHaveLength(1);
+  expect(host.textContent).toContain('1 aluno(s) sem matrícula na planilha ficaram fora desse registro');
+});
+
+it('papel fora da gestão não vê a importação',async()=>{
+  await render('coordenador');
+  expect(host.textContent).toBe('');
+  expect(mocks.calls).toHaveLength(0);
+});
