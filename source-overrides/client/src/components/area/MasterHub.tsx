@@ -1,10 +1,11 @@
 import { HelpLabel } from '@/components/ContextHelp';
 import MasterOverview, { type MasterDestination } from './MasterOverview';
+import InstitutionOperatingModePanel from './InstitutionOperatingModePanel';
 /**
  * MasterHub.tsx — Painel master de primeiro nível
  * Hub que separa Universidades, Escolas, Financeiro e BI Vértice
  */
-import { useState, useEffect, useCallback, type FormEvent } from 'react';
+import { useState, useEffect, useCallback, useMemo, type FormEvent } from 'react';
 import { supabase } from '@/lib/supabase';
 import { experienceApi, type ExperienceInvite, type ExperienceRole } from '@/lib/experience-access';
 import { countContracts, mrrByTier } from '@/lib/platform-kpis';
@@ -44,6 +45,7 @@ export default function MasterHub({ onNavigate }: Props) {
   const [recentEscolas, setRecentEscolas] = useState<Institution[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
+  const operatingInstitutions = useMemo(() => [...recentIes, ...recentEscolas], [recentIes, recentEscolas]);
 
   // Convites demonstrativos
   const [showInvite, setShowInvite] = useState(false);
@@ -301,6 +303,7 @@ export default function MasterHub({ onNavigate }: Props) {
           </div>
         )}
       </section>
+      <InstitutionOperatingModePanel institutions={operatingInstitutions} />
     </MasterOverview>
     </>
   );
