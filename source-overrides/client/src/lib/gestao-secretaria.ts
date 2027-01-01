@@ -72,3 +72,14 @@ export function parseReqList(v: unknown): ReqRow[] {
   if (!Array.isArray(v)) throw new Error('lista inválida');
   return v as ReqRow[];
 }
+
+export type AttendancePreview = { state: 'ok' | 'incompleto' | 'sem_dados'; semester: string; disciplines?: number; missing?: number;
+  absences?: number; lessons?: number; pct?: number };
+/** Texto da prévia: diz antes de emitir se haverá percentual (resumo completo) ou atestação. Nunca mostra percentual parcial. */
+export function attendanceText(a: AttendancePreview | null): string {
+  if (!a) return 'Informe o período letivo para consultar o resumo de frequência.';
+  if (a.state === 'ok') return `Resumo de frequência de ${a.semester}: ${a.disciplines} disciplina(s), ${a.absences} falta(s) em ${a.lessons} aula(s) dadas. `
+    + `A declaração sairá com frequência de ${(a.pct ?? 0).toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%.`;
+  if (a.state === 'incompleto') return `O resumo de ${a.semester} está incompleto: ${a.missing} de ${a.disciplines} disciplina(s) sem faltas ou aulas dadas. Sem percentual parcial: a emissão depende da atestação da secretaria.`;
+  return `Não há resumo de frequência importado para ${a.semester}. A emissão depende da atestação da secretaria.`;
+}

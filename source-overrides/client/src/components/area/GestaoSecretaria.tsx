@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { supabase } from '@/lib/supabase';
 import {
-  ACTION_LABEL, CHANNEL_LABEL, REQ_STATUS_LABEL, SEC_LEVEL_LABEL, deadlineLabel, needsStudentNote, nextStatuses, parseReqList, parseSecOverview, parseSecSetup, secMessage,
-  type ReqDetail, type ReqRow, type ReqStatus, type SecOverview, type SecSetup,
+  ACTION_LABEL, CHANNEL_LABEL, REQ_STATUS_LABEL, SEC_LEVEL_LABEL, attendanceText, deadlineLabel, needsStudentNote, nextStatuses, parseReqList, parseSecOverview, parseSecSetup, secMessage,
+  type AttendancePreview, type ReqDetail, type ReqRow, type ReqStatus, type SecOverview, type SecSetup,
 } from '@/lib/gestao-secretaria';
-import { downloadDeclaration, type DeclarationData } from '@/lib/declaracao-pdf';
+import { DECLARATION_TITLE, downloadDeclaration, type DeclarationData } from '@/lib/declaracao-pdf';
 import { currentPeriod } from '@/lib/gestao-financeiro';
 import './gestao-financeiro.css';
 import './gestao-secretaria.css';
@@ -13,6 +13,8 @@ type Student = { id: string; full_name: string | null; enrollment_code: string |
 type Member = { userId: string; email: string; role: string };
 type View = 'fila' | 'visao' | 'balcao' | 'tipos' | 'equipe';
 type SecDoc = DeclarationData & { id: string; revokedAt: string | null; revokedReason: string | null };
+type DocType = keyof typeof DECLARATION_TITLE;
+const isDocType = (t: string): t is DocType => t in DECLARATION_TITLE;
 const SIGNER_KEY = 'vx-sec-signer';
 const today = () => new Date().toISOString().slice(0, 10);
 const dt = (iso: string | null) => (iso ? new Date(iso).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : '—');
@@ -32,7 +34,8 @@ export default function GestaoSecretaria({ institutionId }: { institutionId: str
   const [desk, setDesk] = useState<{ query: string; studentId: string; type: string; description: string }>({ query: '', studentId: '', type: '', description: '' });
   const [members, setMembers] = useState<Member[] | null>(null);
   const [docs, setDocs] = useState<SecDoc[]>([]);
-  const [emit, setEmit] = useState<{ period: string; purpose: string; signer: string; role: string; checked: boolean } | null>(null);
+  const [emit, setEmit] = useState<{ period: string; purpose: string; signer: string; role: string; checked: boolean; attest: boolean } | null>(null);
+  const [att, setAtt] = useState<AttendancePreview | null>(null);
 
   const level = setup?.level;
   const canOperate = level === 'gestao' || level === 'operador';
@@ -86,11 +89,11 @@ export default function GestaoSecretaria({ institutionId }: { institutionId: str
   }
 
   async function openDetail(id: string) {
-    setMove(null); setComment(''); setEmit(null); setDocs([]);
+    setMove(null); setComment(''); setEmit(null); setDocs([]); setAtt(null);
     const { data, error: e } = await supabase.rpc('vertice_gestao_sec_request', { p_institution: institutionId, p_request: id });
     if (e || !data) { setError(secMessage(e)); return; }
     setDetail(data as ReqDetail);
-    if ((data as ReqDetail).type === 'declaracao_matricula') {
+    if (isDocType((data as ReqDetail).type)) {
       const dl = await supabase.rpc('vertice_gestao_sec_declarations', { p_institution: institutionId, p_request: id });
       setDocs(Array.isArray(dl.data) ? (dl.data as SecDoc[]) : []);
     }
@@ -99,7 +102,17 @@ export default function GestaoSecretaria({ institutionId }: { institutionId: str
   function startEmit() {
     let saved = { signer: '', role: '' };
     try { saved = { ...saved, ...JSON.parse(localStorage.getItem(SIGNER_KEY) || '{}') }; } catch { /* sem preferência */ }
-    setMove(null); setEmit({ period: currentPeriod(today()), purpose: '', signer: saved.signer, role: saved.role, checked: false });
+    const period = currentPeriod(today());
+    setMove(null); setEmit({ period, purpose: '', signer: saved.signer, role: saved.role, checked: false, attest: false });
+    if (detail?.type === 'declaracao_frequencia') void loadPreview(period);
+  }
+
+  async function loadPreview(period: string) {
+    setAtt(null);
+    if (!detail || !/^\d{4}[./][12]$/.test(period.trim())) return;
+    const { data, error: e } = await supabase.rpc('vertice_gestao_sec_attendance_preview', { p_institution: institutionId, p_request: detail.id, p_academic_period: period.trim() });
+    if (e) { setError(secMessage(e)); return; }
+    setAtt(data as AttendancePreview);
   }
 
   async function issueDeclaration(ev: FormEvent) {
@@ -107,9 +120,13 @@ export default function GestaoSecretaria({ institutionId }: { institutionId: str
     if (!detail || !emit) return;
     if (!/^\d{4}[./][12]$/.test(emit.period.trim())) { setError('Período letivo no formato 2027.1 ou 2027/1.'); return; }
     if (emit.signer.trim().length < 3 || emit.role.trim().length < 3) { setError('Informe o signatário e o cargo.'); return; }
-    const r = await run(() => supabase.rpc('vertice_gestao_sec_declaration_issue', { p_institution: institutionId, p_request: detail.id,
-      p_academic_period: emit.period.trim(), p_purpose: emit.purpose.trim() || null, p_signer_name: emit.signer.trim(), p_signer_role: emit.role.trim(),
-      p_official_checked: emit.checked }), 'Declaração emitida.');
+    const freq = detail.type === 'declaracao_frequencia';
+    if (freq && att?.state !== 'ok' && !emit.attest) { setError('Sem resumo de frequência completo: marque a atestação da secretaria para emitir.'); return; }
+    const args = { p_institution: institutionId, p_request: detail.id, p_academic_period: emit.period.trim(), p_purpose: emit.purpose.trim() || null,
+      p_signer_name: emit.signer.trim(), p_signer_role: emit.role.trim(), p_official_checked: emit.checked };
+    const r = await run(() => freq
+      ? supabase.rpc('vertice_gestao_sec_attendance_declaration_issue', { ...args, p_attest: att?.state === 'ok' ? false : emit.attest })
+      : supabase.rpc('vertice_gestao_sec_declaration_issue', args), 'Declaração emitida.');
     if (r && typeof r === 'object' && 'code' in r) {
       try { localStorage.setItem(SIGNER_KEY, JSON.stringify({ signer: emit.signer.trim(), role: emit.role.trim() })); } catch { /* opcional */ }
       setNotice(`Declaração emitida. Código ${(r as unknown as { code: string }).code}. O protocolo foi marcado como atendido e o aluno pode baixar o PDF.`);
@@ -189,16 +206,20 @@ export default function GestaoSecretaria({ institutionId }: { institutionId: str
           <div><dt>Responsável</dt><dd>{detail.assignedEmail ?? 'Sem responsável'}</dd></div>
         </dl>
         <blockquote className="gs-pedido">{detail.description}</blockquote>
-        {detail.type === 'declaracao_matricula' && <div className="gs-docs">
+        {isDocType(detail.type) && <div className="gs-docs">
           {docs.map((doc) => <p key={doc.id}><strong>Declaração {doc.code}</strong> · {doc.status === 'emitido' ? `emitida em ${d(doc.issuedAt)}` : `revogada em ${d(doc.revokedAt)}: ${doc.revokedReason ?? ''}`}
             {doc.status === 'emitido' && <> <button type="button" onClick={() => void downloadDeclaration(doc)}>Baixar PDF</button>
               {isGestao && <button type="button" className="gf-perigo" onClick={() => void revokeDoc(doc)}>Revogar</button>}</>}</p>)}
           {canOperate && (detail.status === 'aberto' || detail.status === 'em_analise') && !emit &&
-            <button type="button" className="corp-button small" onClick={startEmit}>Emitir declaração de matrícula</button>}
+            <button type="button" className="corp-button small" onClick={startEmit}>Emitir {DECLARATION_TITLE[detail.type].toLowerCase()}</button>}
         </div>}
-        {emit && detail && <form className="gf-form" onSubmit={issueDeclaration}><h4>Emitir declaração de matrícula</h4>
+        {emit && detail && isDocType(detail.type) && <form className="gf-form" onSubmit={issueDeclaration}><h4>Emitir {DECLARATION_TITLE[detail.type].toLowerCase()}</h4>
           <p className="gf-nota">O texto usa o cadastro: {detail.student.name}, matrícula {detail.student.enrollmentCode ?? '—'}, {detail.student.course ?? 'sem curso'}. Só é emitida com situação ativa (atual: {detail.student.academicStatus ?? '—'}).</p>
-          <label>Período letivo<input value={emit.period} maxLength={6} onChange={(e) => setEmit({ ...emit, period: e.target.value })} placeholder="2027.1"/></label>
+          <label>Período letivo<input value={emit.period} maxLength={6} onChange={(e) => setEmit({ ...emit, period: e.target.value })}
+            onBlur={() => { if (detail.type === 'declaracao_frequencia') void loadPreview(emit.period); }} placeholder="2027.1"/></label>
+          {detail.type === 'declaracao_frequencia' && <div className="gf-nota" aria-live="polite">{attendanceText(att)}
+            {att && att.state !== 'ok' && <label className="gs-check"><input type="checkbox" checked={emit.attest} onChange={(e) => setEmit({ ...emit, attest: e.target.checked })}/>
+              Atesto, pela secretaria, a frequência regular do(a) estudante no período (a declaração sai sem percentual e a atestação fica registrada)</label>}</div>}
           <label>Finalidade (opcional)<input value={emit.purpose} maxLength={200} onChange={(e) => setEmit({ ...emit, purpose: e.target.value })} placeholder="Ex.: estágio, transporte, banco"/></label>
           <label>Signatário<input value={emit.signer} maxLength={200} onChange={(e) => setEmit({ ...emit, signer: e.target.value })}/></label>
           <label>Cargo<input value={emit.role} maxLength={200} onChange={(e) => setEmit({ ...emit, role: e.target.value })} placeholder="Secretária acadêmica"/></label>

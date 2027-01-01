@@ -31,3 +31,15 @@ describe('Secretaria acadêmica: regras puras', () => {
     expect(secMessage(null)).toBe('Não foi possível concluir. Nada foi alterado.');
   });
 });
+
+describe('prévia da declaração de frequência', () => {
+  it('diz antes de emitir se haverá percentual ou atestação; nunca percentual parcial', async () => {
+    const { attendanceText } = await import('./gestao-secretaria');
+    expect(attendanceText({ state: 'ok', semester: '2027/1', disciplines: 2, absences: 9, lessons: 120, pct: 92.5 }))
+      .toBe('Resumo de frequência de 2027/1: 2 disciplina(s), 9 falta(s) em 120 aula(s) dadas. A declaração sairá com frequência de 92,5%.');
+    const inc = attendanceText({ state: 'incompleto', semester: '2027/1', disciplines: 3, missing: 1 });
+    expect(inc).toContain('1 de 3 disciplina(s)'); expect(inc).not.toMatch(/%/);
+    expect(attendanceText({ state: 'sem_dados', semester: '2027/1' })).toContain('Não há resumo de frequência importado para 2027/1');
+    expect(attendanceText(null)).toContain('Informe o período letivo');
+  });
+});

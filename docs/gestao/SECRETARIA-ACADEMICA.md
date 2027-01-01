@@ -107,3 +107,45 @@ A secretaria emite a declaração **a partir de um protocolo "Declaração de ma
   - verificação pública com e sem matrícula, e certificados inalterados;
   - imutabilidade e revogação.
 - `declaracao-pdf.test.ts`, `GestaoSecretaria.ui.test.tsx`, `StudentHubPortal.ui.test.tsx` e `VerificarCertificado.ui.test.tsx`.
+
+## Bloco 3 — Declaração de frequência (migração `20270101240000_secretaria_declaracao_frequencia.sql`, aplicada em 01/01/2027)
+
+Modelo **híbrido**, decidido pelo responsável. A secretaria emite a partir de um protocolo "Declaração de frequência ou vínculo" aberto ou em análise. O documento fica na mesma tabela da declaração de matrícula e tem as mesmas garantias: conteúdo imutável com sha256, código verificável, revogação pela gestão e um documento vigente por protocolo.
+
+### Regra `sec-frequencia-v1`
+- **Base "importada".** Vale quando há resumo de frequência importado para o período. O resumo vem de `vertice_student_attendance_imports/entries`, do Resumo final do diário, e é casado pela matrícula. Além disso, todas as disciplinas do aluno no período precisam trazer faltas e aulas dadas.
+  - Frequência = 100 − (Σ faltas ÷ Σ aulas dadas × 100), com uma casa decimal e nunca abaixo de 0.
+  - Só as aulas dadas da fonte entram no denominador. A carga horária do componente não é usada, porque pode estar em outra unidade.
+- **Base "atestada".** Vale quando não há resumo, ou quando ele está incompleto. Nesse caso, quem emite atesta a frequência regular sob a responsabilidade da secretaria. A declaração sai sem percentual, e a atestação fica registrada no documento e na trilha do protocolo.
+  - Dado parcial nunca vira percentual.
+  - O banco impõe a forma do documento: "atestada" não aceita percentual, e "importada" exige percentual e o detalhe das disciplinas.
+- **Prévia.** `vertice_gestao_sec_attendance_preview` informa à equipe, antes de emitir, se haverá percentual ou atestação. A prévia está disponível a partir do nível consulta.
+- **Regras herdadas da declaração de matrícula:**
+  - só matrícula ativa;
+  - conferência no sistema oficial no modo de apoio;
+  - período no formato 2027.1 ou 2027/1;
+  - signatário e cargo obrigatórios.
+- **Verificação pública.** Acrescenta a base e o percentual, sem matrícula. Certificados e declarações de matrícula respondem como antes.
+
+### Frases do PDF
+- **Importada:** "Declaramos[, para fins de FINALIDADE,] que NOME[, matrícula M,] está regularmente matriculado(a)[ no curso de CURSO][, Nº semestre,] e registra frequência de X,X% no período letivo P, apurada em N disciplinas do resumo de frequência desta instituição disponível na data de emissão."
+- **Atestada:** "[…] e frequenta regularmente as atividades acadêmicas do período letivo P, conforme atestado pela secretaria acadêmica desta instituição na data de emissão."
+
+### Verificação
+- `scripts/tests/automacao360-sql/secretaria-frequencia.test.mjs`, com 2 testes que cobrem:
+  - cálculo a partir de duas disciplinas, com outro período excluído;
+  - prévia;
+  - permissões;
+  - entrega ao aluno;
+  - verificação pública sem matrícula;
+  - certificado e declaração de matrícula inalterados;
+  - resumo incompleto, que exige atestação e não gera percentual;
+  - recusas herdadas;
+  - forma do documento imposta pelo banco;
+  - bloqueio do acesso anônimo.
+- `declaracao-pdf.test.ts`, `gestao-secretaria.spec.ts`, `GestaoSecretaria.ui.test.tsx` e `VerificarCertificado.ui.test.tsx`.
+
+### Reversão
+1. Apagar as funções `public.vertice_gestao_sec_attendance_*` e `vertice_private.sec_attendance`.
+2. Recriar `vertice_private.sec_document_json`, `vertice_private.sec_document_guard` e `public.vertice_certificate_verify` com o texto da migração `20270101230000`.
+3. Se nenhuma declaração de frequência tiver sido entregue, apagar os documentos `declaracao_frequencia`, remover as colunas `attendance_*` e restaurar o check de `kind`.
