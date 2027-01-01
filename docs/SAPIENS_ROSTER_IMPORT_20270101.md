@@ -83,3 +83,24 @@ por aluno, sem CPF.
 Nenhum passo acima foi executado em produção por esta entrega: ela entrega a
 tela, os testes e este roteiro. A importação real é operação do Master, com a
 conferência da fonte feita por ele na tela.
+
+## Adendo 2027-01-01 — resiliência do registro (primeira operação real)
+
+A primeira importação real (UNITOP, 3.361 alunos) registrou 2.933 matrículas:
+3 alunos de Administração tinham CPF com dígito verificador inválido na fonte
+(matrículas 10801903, 11100901, 11100910). A ponte recusa o lote inteiro por
+um único CPF inválido (correto), mas a tela interrompia o registro de TODOS os
+cursos seguintes à primeira falha — 428 alunos ficaram de fora.
+
+Correção nesta tela (sem tocar na ponte nem no contrato):
+- a tela valida o CPF localmente com o mesmo algoritmo da ponte e separa os
+  inválidos ANTES do envio, como **pendência da fonte**: a mensagem final conta
+  e a lista por matrícula (curso × matrícula) fica visível na tela para a
+  secretaria corrigir na fonte oficial e reimportar;
+- uma falha de lote num curso é registrada para aquele curso e o registro
+  **continua nos cursos seguintes**; a mensagem final nomeia os cursos com
+  falha.
+
+Com a correção, a mesma relação registra 3.358 matrículas e deixa só as 3
+pendências nomeadas. Testes de interface: 8/8 (incl. CPF inválido separado sem
+bloquear os demais e falha num curso sem interromper os seguintes); tsc limpo.

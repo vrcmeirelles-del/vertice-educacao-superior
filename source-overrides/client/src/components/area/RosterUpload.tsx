@@ -16,6 +16,18 @@ const date=(v:string)=>{try{return new Intl.DateTimeFormat("pt-BR",{dateStyle:"s
 const maskCpf=(c:string)=>{const d=c.replace(/\D/gu,"");return d.length===11?d.slice(0,3)+".***.**"+d.slice(7,9)+"-"+d.slice(9):c;};
 const maskEmail=(e:string)=>{if(!e)return"—";const p=e.split("@");return p[0].slice(0,3)+"***@"+(p[1]||"");};
 const maskPhone=(p:string)=>{if(!p)return"—";const d=p.replace(/\D/gu,"");return d.length>=10?"("+d.slice(0,2)+") *****-"+d.slice(-4):p;};
+// Mesma validação de CPF aplicada pela ponte (dígitos verificadores): um CPF
+// inválido recusa o lote inteiro no servidor, então ele é separado ANTES do
+// envio e vira pendência da fonte — nunca correção silenciosa nesta tela.
+const validCpf=(input:string)=>{
+  const cpf=input.replace(/\D/gu,"");
+  if(!/^\d{11}$/u.test(cpf)||/^(\d)\1{10}$/u.test(cpf))return false;
+  const check=(size:number)=>{
+    let sum=0;for(let i=0;i<size;i++)sum+=Number(cpf[i])*(size+1-i);
+    const r=(sum*10)%11;return r===10?0:r;
+  };
+  return check(9)===Number(cpf[9])&&check(10)===Number(cpf[10]);
+};
 
 function parseCsv(text:string):StudentRow[]{
   const lines=text.split(/\r?\n/).filter(l=>l.trim());
@@ -65,6 +77,7 @@ export default function RosterUpload({institutionId,courses,role}:{
   const [message,setMessage]=useState("");
   const [preview,setPreview]=useState<StudentRow[]>([]);
   const [rosterAttested,setRosterAttested]=useState(false);
+  const [rosterPendencias,setRosterPendencias]=useState<{curso:string;matricula:string}[]>([]);
   const [fileName,setFileName]=useState("");
   const [courseOverrides,setCourseOverrides]=useState<Record<string,string>>({});
   const fileRef=useRef<HTMLInputElement>(null);
@@ -109,7 +122,7 @@ export default function RosterUpload({institutionId,courses,role}:{
   };
 
   const onFile=(event:React.ChangeEvent<HTMLInputElement>)=>{
-    setMessage("");setPreview([]);setCourseOverrides({});setRosterAttested(false);
+    setMessage("");setPreview([]);setCourseOverrides({});setRosterAttested(false);setRosterPendencias([]);
     const file=event.target.files?.[0];
     if(!file)return;
     setFileName(file.name);
@@ -135,7 +148,9 @@ export default function RosterUpload({institutionId,courses,role}:{
     setBusy(true);setMessage("Enviando roster para vinculação...");
     try{
       let totalLinked=0,totalMatched=0,totalSkipped=0;
-      let totalRoster=0,totalRosterSkipped=0,rosterError="";
+      let totalRoster=0,totalRosterSkipped=0;
+      const pendenciasFonte:{curso:string;matricula:string}[]=[];
+      const falhasRegistro:string[]=[];
       for(const group of courseGroups){
         if(!group.matchedId)continue;
         const {data:imp,error:impErr}=await supabase.from("vertice_roster_imports").insert({
@@ -165,23 +180,30 @@ export default function RosterUpload({institutionId,courses,role}:{
         // alunos não identifica ninguém por matrícula e a sincronização não
         // confirma vínculos. O CPF só trafega até a ponte, que o converte em
         // token; nada de CPF é gravado. Lotes de 100 (limite da operação).
-        if(rosterAttested&&!rosterError){
+        // CPFs inválidos são separados antes do envio como pendência da fonte
+        // (a ponte recusa o lote inteiro por um único CPF inválido) e uma falha
+        // neste curso NÃO interrompe o registro dos cursos seguintes.
+        if(rosterAttested){
           const eligible=group.students.filter(r=>r.enrollmentRef.trim());
           totalRosterSkipped+=group.students.length-eligible.length;
+          const validos=eligible.filter(r=>validCpf(r.cpf));
+          for(const r of eligible.filter(r=>!validCpf(r.cpf))){
+            pendenciasFonte.push({curso:group.cursoLabel,matricula:r.enrollmentRef.trim()});
+          }
           const sourceLabel=("Planilha "+fileName).slice(0,200);
-          for(let i=0;i<eligible.length;i+=100){
-            const chunk=eligible.slice(i,i+100).map(r=>({
+          for(let i=0;i<validos.length;i+=100){
+            const chunk=validos.slice(i,i+100).map(r=>({
               cpf:r.cpf,courseId:group.matchedId as string,
               enrollmentRef:r.enrollmentRef.trim(),sourceLabel
             }));
-            setMessage(`${group.cursoLabel}: matrículas de aprendizagem ${number(Math.min(i+100,eligible.length))}/${number(eligible.length)}...`);
+            setMessage(`${group.cursoLabel}: matrículas de aprendizagem ${number(Math.min(i+100,validos.length))}/${number(validos.length)}...`);
             try{
               const {data:result,error:fnErr}=await supabase.functions.invoke("vertice-learning-bridge",{
                 body:{operation:"import_roster",institutionId,sourceAttested:true,rows:chunk}
               });
-              if(fnErr){rosterError=fnErr.message||"Edge Function error";break;}
+              if(fnErr){falhasRegistro.push(`${group.cursoLabel}: ${fnErr.message||"Edge Function error"}`);break;}
               totalRoster+=Number(result?.accepted??0);
-            }catch(err){rosterError=(err as Error).message;break;}
+            }catch(err){falhasRegistro.push(`${group.cursoLabel}: ${(err as Error).message}`);break;}
           }
         }
 
@@ -198,7 +220,9 @@ export default function RosterUpload({institutionId,courses,role}:{
       if(rosterAttested){
         finalMessage+=` Matrículas de aprendizagem registradas para o Sapiens: ${number(totalRoster)}.`;
         if(totalRosterSkipped)finalMessage+=` ${number(totalRosterSkipped)} aluno(s) sem matrícula na planilha ficaram fora desse registro.`;
-        if(rosterError)finalMessage+=` Falha no registro de aprendizagem: ${rosterError}`;
+        if(pendenciasFonte.length)finalMessage+=` ${number(pendenciasFonte.length)} aluno(s) com CPF inválido ficaram fora do registro como pendência da fonte (lista abaixo, por matrícula, para correção na fonte oficial).`;
+        if(falhasRegistro.length)finalMessage+=` Falha no registro de aprendizagem em ${number(falhasRegistro.length)} curso(s): ${falhasRegistro.join(" · ")}`;
+        setRosterPendencias(pendenciasFonte);
       }else{
         finalMessage+=" As matrículas de aprendizagem do Sapiens NÃO foram registradas (a conferência da fonte não foi marcada): a aba Sinais dos alunos seguirá sem a lista nominal por matrícula e a sincronização não confirmará vínculos.";
       }
@@ -259,6 +283,15 @@ export default function RosterUpload({institutionId,courses,role}:{
     </div>}
 
     {message&&<p role="status" className="roster-message">{message}</p>}
+
+    {rosterPendencias.length>0&&<div className="roster-details">
+      <h5>Pendências da fonte — CPF inválido (corrigir na fonte oficial e reimportar)</h5>
+      <table><thead><tr><th>Curso (planilha)</th><th>Matrícula</th></tr></thead>
+        <tbody>{rosterPendencias.map((p,i)=><tr key={i}>
+          <td>{p.curso}</td><td>{p.matricula}</td>
+        </tr>)}</tbody>
+      </table>
+    </div>}
 
     {imports.length>0&&<div className="roster-history">
       <h5>Histórico de importações</h5>
