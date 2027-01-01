@@ -96,7 +96,7 @@ async function trailDashboard(student: RegistryStudent) {
 // Área do Estudante (porta única): cabeçalho, módulos liberados, histórico importado e atividades na Vértice.
 // Só dados do próprio aluno; sinais de risco e avaliações internas não entram.
 async function hubData(student: { id: string; institution_id: string; course_id: string; full_name: string; enrollment_code: string; curriculum_version: string | null; current_semester?: number | null }) {
-  const [course, reg, rule, internshipRules, placements, balance, subs, trailIds, history] = await Promise.all([
+  const [course, reg, rule, internshipRules, placements, balance, subs, trailIds, history, finance] = await Promise.all([
     admin.from("vertice_courses").select("name").eq("id", student.course_id).maybeSingle(),
     admin.from("vertice_student_registry").select("enrollment_date").eq("id", student.id).maybeSingle(),
     activeRule(student),
@@ -109,8 +109,11 @@ async function hubData(student: { id: string; institution_id: string; course_id:
       .eq("student_id", student.id).eq("institution_id", student.institution_id).order("created_at", { ascending: false }).limit(20),
     trailProjectIds(student),
     admin.rpc("vertice_student_portal_history", { p_institution: student.institution_id, p_student: student.id }),
+    // Extrato financeiro do próprio aluno (Vértice Gestão · Financeiro do aluno). Sem títulos: "sem_lancamentos".
+    admin.rpc("vertice_student_portal_finance", { p_institution: student.institution_id, p_student: student.id }),
   ]);
   if (history.error) console.error("student-portal: history", history.error.code);
+  if (finance.error) console.error("student-portal: finance", finance.error.code);
   const bal = balance.data ?? [];
   const projects = trailIds.length ? (await admin.from("vertice_extension_projects").select("id, title, semester, deleted_at")
     .in("id", trailIds).eq("institution_id", student.institution_id)).data ?? [] : [];
@@ -119,6 +122,7 @@ async function hubData(student: { id: string; institution_id: string; course_id:
       current_semester: student.current_semester ?? null, enrollment_date: reg.data?.enrollment_date ?? null },
     modules: { ac: !!rule, estagio: (internshipRules.count ?? 0) > 0 || (placements.data ?? []).length > 0, trilha: trailIds.length > 0, conecta: true },
     history: history.error ? { transcript: null, unavailable: true } : history.data,
+    finance: finance.error ? { state: "indisponivel" } : finance.data,
     activities: {
       ac: { credited_minutes: bal.reduce((a, b) => a + Number(b.credited_minutes || 0), 0),
         required_minutes: rule?.total_required_minutes ?? null,

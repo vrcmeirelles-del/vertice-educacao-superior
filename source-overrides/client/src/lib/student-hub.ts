@@ -21,10 +21,22 @@ export interface HubHistory {
     importedAt: string };
   entries?: HubHistoryEntry[]; components?: HubComponent[]; unavailable?: boolean;
 }
+/** Extrato do próprio aluno (vertice_student_portal_finance, regra fin-aluno-extrato-v1). Valores em reais. */
+export type HubFinance =
+  | { state: 'sem_lancamentos' | 'indisponivel'; asOf?: string }
+  | { state: 'ok'; asOf: string; rulesVersion: string;
+      summary: { openToday: number; overdueToday: number; overdueCount: number; paidTotal: number;
+        next: { dueDate: string; description: string; amountUntilDue: number } | null };
+      plans: { name: string; referencePeriod: string; lateFeePct: number; interestMonthPct: number; punctualityPct: number }[];
+      charges: { description: string; dueDate: string; gross: number; discount: number; net: number; punctuality: number;
+        status: 'aberto' | 'pago'; settledOn: string | null; paid: number; dueToday: number | null; daysLate: number;
+        payments: { paidOn: string; amount: number; method: string }[] }[] };
 export interface HubData {
   student: { full_name: string; enrollment_code: string; course_name: string | null; current_semester: number | null; enrollment_date: string | null };
   modules: { ac: boolean; estagio: boolean; trilha: boolean; conecta: boolean };
   history: HubHistory;
+  /** Ausente em respostas de versões anteriores da função de borda. */
+  finance?: HubFinance;
   activities: {
     ac: { credited_minutes: number; required_minutes: number | null; pending: number; submissions: { title: string; status: string; created_at: string; documentary_minutes: number | null }[] };
     internships: { id: string; lifecycle: string; starts_at: string | null; ends_at: string | null; advisor_name: string | null }[];
@@ -80,3 +92,12 @@ export function formatDateBR(value: string | null | undefined): string {
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(value);
   return m ? `${m[3]}/${m[2]}/${m[1]}` : '—';
 }
+
+/** Situação de um título para o aluno. Sem estimativa: usa só o que o servidor calculou. */
+export function chargeStatusLabel(c: { status: 'aberto' | 'pago'; daysLate: number; dueToday: number | null }): string {
+  if (c.status === 'pago') return 'Pago';
+  if (c.dueToday !== null && Number(c.dueToday) <= 0) return 'Sem saldo a pagar';
+  return c.daysLate > 0 ? `Vencido há ${c.daysLate} dia${c.daysLate === 1 ? '' : 's'}` : 'A vencer';
+}
+/** A aba financeira só aparece quando a IES lança mensalidades na Vértice. */
+export const hasFinance = (data: HubData): boolean => data.finance?.state === 'ok';

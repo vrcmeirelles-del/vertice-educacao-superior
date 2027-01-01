@@ -99,6 +99,38 @@ it('sem histórico importado, a área avisa e não mostra percentual', async () 
   } finally { (hub as any).history = saved; }
 });
 
+it('sem mensalidades lançadas, não há aba nem resumo financeiro', async () => {
+  (hub as any).finance = { state: 'sem_lancamentos', asOf: '2027-01-01' };
+  try {
+    await act(async () => root.render(<StudentHubPortal institutionId="ies-a" institutionName="IES sintética" token={'d'.repeat(64)} />));
+    expect(el.textContent).not.toContain('Meu financeiro');
+    expect(el.querySelector('[aria-label="Resumo financeiro"]')).toBeNull();
+  } finally { delete (hub as any).finance; }
+});
+
+it('extrato financeiro: resumo no início, títulos, pagamentos e regras do plano', async () => {
+  (hub as any).finance = { state: 'ok', asOf: '2026-12-10', rulesVersion: 'fin-aluno-extrato-v1',
+    summary: { openToday: 1030, overdueToday: 1030, overdueCount: 1, paidTotal: 950, next: { dueDate: '2027-01-10', description: 'Parcela 4/6', amountUntilDue: 950 } },
+    plans: [{ name: 'Direito 2027.1', referencePeriod: '2027.1', lateFeePct: 2, interestMonthPct: 1, punctualityPct: 5 }],
+    charges: [
+      { description: 'Mensalidade 2027.1 · parcela 1/6', dueDate: '2026-10-10', gross: 1000, discount: 0, net: 1000, punctuality: 50, status: 'pago', settledOn: '2026-10-10', paid: 950, dueToday: null, daysLate: 0, payments: [{ paidOn: '2026-10-10', amount: 950, method: 'pix' }] },
+      { description: 'Mensalidade 2027.1 · parcela 2/6', dueDate: '2026-11-10', gross: 1000, discount: 0, net: 1000, punctuality: 50, status: 'aberto', settledOn: null, paid: 0, dueToday: 1030, daysLate: 30, payments: [] }] };
+  try {
+    await act(async () => root.render(<StudentHubPortal institutionId="ies-a" institutionName="IES sintética" token={'d'.repeat(64)} />));
+    const resumo = el.querySelector('[aria-label="Resumo financeiro"]')!;
+    expect(resumo.textContent).toContain('1 mensalidade(s) vencida(s)');
+    expect(resumo.textContent).toContain('10/01/2027');
+    await click('Meu financeiro');
+    const f = el.querySelector('[aria-label="Meu financeiro"]')!;
+    expect(f.textContent).toContain('Vencido há 30 dias');
+    expect(f.textContent).toContain('Pago');
+    expect(f.textContent).toContain('Pix');
+    expect(f.textContent).toContain('multa de 2%');
+    expect(f.textContent).toContain('juros de 1% ao mês');
+    expect(f.textContent).toContain('Procure o financeiro da instituição');
+  } finally { delete (hub as any).finance; }
+});
+
 it('coordenação: busca o aluno, emite o código pela RPC e mostra uma única vez', async () => {
   await act(async () => root.render(<StudentAccessCodePanel institutionId="ies-a" students={[
     { id: 's1', enrollment_code: 'M1', full_name: 'Aluna Sintética', academic_status: 'active' },
