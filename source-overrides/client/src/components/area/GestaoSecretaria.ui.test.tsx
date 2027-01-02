@@ -179,4 +179,6 @@ it('histórico parcial: prévia do histórico importado, sem período; emite pel
   expect(state.rpc.find(([n]) => n === 'vertice_gestao_sec_transcript_issue')![1]).toEqual({ p_institution: 'ies', p_request: 'r1', p_purpose: 'transferência',
     p_signer_name: 'Maria', p_signer_role: 'Secretária acadêmica', p_official_checked: true });
   expect(el.textContent).toContain('Histórico escolar parcial ABCD-EFGH-JKLM');
+  expect(el.textContent).toContain('Histórico parcial emitido. Código ABCD-EFGH-JKLM');
+  expect(el.textContent).not.toContain('Declaração emitida');
 });
