@@ -1,4 +1,4 @@
--- Governança e Resultado por Curso. NÃO APLICADA: depende de autorização do responsável.
+-- Governança e Resultado por Curso. Aplicada em produção em 02/01/2027, com autorização do responsável.
 --
 -- 1. Exclusão nos registros da Governança: hoje qualquer pessoa vinculada à instituição pode apagar órgãos, membros,
 --    reuniões, atas e deliberações. Passa a exigir gestor da instituição ou Master. Leitura, inclusão e edição não mudam.
