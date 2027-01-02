@@ -51,3 +51,6 @@ contêm o SQL original, e várias migrações antigas foram aplicadas em partes 
 
 ## CPA — 02/01/2027
 - `20270102160000_cpa_integridade.sql`: baixada pelo banco do commit 7a0bbb1 com sha256 conferido (27b7be82051e545a06cb09f2ca103a8c7664979e58d8d5814526b01270f19696), aplicada e registrada pela versão do arquivo após ensaio desfeito. Respostas e itens respondidos imutáveis pela API; questões de instrumento respondido travadas; instrumentos, questões e campanhas gravados por gestor e equipe.
+
+## Armazenamento — 02/01/2027
+- `migrations_nao_aplicadas/20270102170000_documentos_armazenamento.sql`: candidata, **não aplicada**. Aplicar só com autorização expressa, após ensaio desfeito em produção; ao aplicar, mover para `migrations/` e registrar pela versão do arquivo.
