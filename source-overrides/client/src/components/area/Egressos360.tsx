@@ -1,3 +1,4 @@
+import { fmtDate } from '@/lib/area';
 import { ContextHelp } from '@/components/ContextHelp';
 // Egressos360.tsx — Módulo Egressos 360° (Fases 1-6)
 // Visão geral, base, importação, pesquisas, indicadores, CPA
@@ -458,9 +459,9 @@ function SurveysSection({ institutionId, courses, role }: {
                     </span>
                   </td>
                   <td>
-                    {s.opens_at ? new Date(s.opens_at).toLocaleDateString('pt-BR') : '—'}
+                    {s.opens_at ? fmtDate(s.opens_at) : '—'}
                     {' → '}
-                    {s.closes_at ? new Date(s.closes_at).toLocaleDateString('pt-BR') : '—'}
+                    {s.closes_at ? fmtDate(s.closes_at) : '—'}
                   </td>
                 </tr>
               ))}
@@ -832,7 +833,7 @@ function CpaSection({ institutionId, role }: { institutionId: string; role: stri
                         <span className={`alumni-action-status ${a.status}`}>{a.status.replace('_', ' ')}</span>
                         <span className="alumni-action-title">{a.title}</span>
                         {a.responsible && <span className="alumni-action-resp">→ {a.responsible}</span>}
-                        {a.due_date && <span className="alumni-action-date">até {new Date(a.due_date).toLocaleDateString('pt-BR')}</span>}
+                        {a.due_date && <span className="alumni-action-date">até {fmtDate(a.due_date)}</span>}
                         {a.evidence_url && <span className="alumni-action-evidence">📎</span>}
                         {(role === 'master' || role === 'gestor') && (
                           <select

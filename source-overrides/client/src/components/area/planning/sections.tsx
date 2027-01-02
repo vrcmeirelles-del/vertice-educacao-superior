@@ -552,7 +552,7 @@ export function OperacionalTab({ plan, setPlan }: { plan: PlanDraft; setPlan: (p
                 onChange={(e) => { const n = [...plan.operational_objectives]; n[i] = { ...o, deadline: e.target.value || null }; setPlan({ ...plan, operational_objectives: n }); }} />
               <select className="select" value={o.status}
                 onChange={(e) => { const n = [...plan.operational_objectives]; n[i] = { ...o, status: e.target.value as OperationalObjective["status"] }; setPlan({ ...plan, operational_objectives: n }); }}>
-                {statuses.map((s) => <option key={s} value={s}>{s}</option>)}
+                {statuses.map((s) => <option key={s} value={s}>{STATUS_LABELS[s]}</option>)}
               </select>
             </div>
             <textarea className="textarea" rows={2} placeholder="Recursos necessários" style={{ marginTop: 8 }} value={o.resources ?? ""}

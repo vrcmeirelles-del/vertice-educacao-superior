@@ -16,6 +16,10 @@ interface Props { institutionId:string; role:string; }
 // Valores aceitos pelas restrições do banco (governance_deliberations) e seus rótulos.
 const DECISAO:Record<string,string> = { deliberacao_aprovada:'Deliberação aprovada', deliberacao_rejeitada:'Deliberação rejeitada', recomendacao:'Recomendação', encaminhamento:'Encaminhamento', proposta:'Proposta', discussao:'Discussão', informacao:'Informação' };
 const SITUACAO:Record<string,string> = { rascunho:'Rascunho', aguardando_validacao:'Aguardando validação', registrada:'Registrada', encaminhada:'Encaminhada', em_execucao:'Em execução', aguardando_evidencia:'Aguardando evidência', aguardando_verificacao:'Aguardando verificação', devolvida:'Devolvida', aguardando_apreciacao:'Aguardando apreciação', concluida:'Concluída', cancelada:'Cancelada', agendada:'Agendada', convocada:'Convocada', realizada:'Realizada', adiada:'Adiada' };
+const SEGMENTO:Record<string,string> = { docente:'Docente', discente:'Discente', tecnico_administrativo:'Técnico-administrativo', coordenacao:'Coordenação', direcao:'Direção', comunidade_externa:'Comunidade externa', egresso:'Egresso', outro:'Outro' };
+const FUNCAO:Record<string,string> = { presidente:'Presidente', vice_presidente:'Vice-presidente', secretario:'Secretário(a)', membro:'Membro', suplente:'Suplente' };
+const MODULO:Record<string,string> = { tcc:'📝 TCC', ac:'📜 Atividades Complementares', estagio:'🏢 Estágio', extensao:'🤝 Extensão', cpa:'📊 CPA', alumni:'🎓 Egressos', ppc:'📘 PPC', diagnostico:'Diagnóstico', meta:'Meta', acao:'Ação' };
+const VINCULO:Record<string,string> = { approval:'Aprovação', regulation:'Regulamentação', review:'Revisão', recommendation:'Recomendação', other:'Outro' };
 // Colunas do tipo date não têm fuso; o meio-dia evita exibir o dia anterior.
 const dia = (v:string) => new Date(v.length===10 ? `${v}T12:00:00` : v).toLocaleDateString('pt-BR');
 
@@ -28,12 +32,15 @@ export default function Governanca360({institutionId, role}:Props) {
   const [govLinks, setGovLinks] = useState<GovLink[]>([]);
   const [loading, setLoading] = useState(true);
   const [selectedBody, setSelectedBody] = useState<string|null>(null);
-  const [showForm, setShowForm] = useState<'body'|'meeting'|'deliberation'|null>(null);
+  const [showForm, setShowForm] = useState<'body'|'member'|'meeting'|'deliberation'|'link'|null>(null);
 
   // ─── Form state ───
   const [formBody, setFormBody] = useState({name:'',body_type:'nde',acronym:'',creation_instrument:'',regiment_summary:'',course_id:''});
   const [formMeeting, setFormMeeting] = useState({body_id:'',meeting_type:'ordinaria',scheduled_date:'',location:'',notes:''});
   const [formDelib, setFormDelib] = useState({meeting_id:'',protocol:'',subject:'',decision_type:'deliberacao_aprovada',full_text:'',due_date:'',responsible_name:'',priority:'normal',target_sector:''});
+
+  const [formMember, setFormMember] = useState({body_id:'',member_name:'',segment:'docente',role_in_body:'membro',mandate_start:'',mandate_end:'',designation_act:''});
+  const [formLink, setFormLink] = useState({deliberation_id:'',target_module:'tcc',link_type:'approval',target_label:'',notes:''});
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -74,7 +81,27 @@ export default function Governanca360({institutionId, role}:Props) {
       course_id:formBody.course_id||null,
       status:'ativo',
     });
-    if(!error){setShowForm(null);setFormBody({name:'',body_type:'nde',acronym:'',creation_instrument:'',regiment_summary:'',course_id:''});load();}
+    if(error){alert('Não foi possível salvar o órgão: '+(error.code==='23505'?'já existe um órgão com este nome.':error.message));return;}
+    {setShowForm(null);setFormBody({name:'',body_type:'nde',acronym:'',creation_instrument:'',regiment_summary:'',course_id:''});load();}
+  };
+
+  const saveMember = async () => {
+    const {error} = await supabase.from('governance_members').insert({
+      institution_id:institutionId, body_id:formMember.body_id, member_name:formMember.member_name.trim(),
+      segment:formMember.segment, role_in_body:formMember.role_in_body, mandate_start:formMember.mandate_start,
+      mandate_end:formMember.mandate_end||null, designation_act:formMember.designation_act||null, is_active:true,
+    });
+    if(error){alert('Não foi possível salvar o membro: '+error.message);return;}
+    setShowForm(null);setFormMember({body_id:'',member_name:'',segment:'docente',role_in_body:'membro',mandate_start:'',mandate_end:'',designation_act:''});load();
+  };
+
+  const saveLink = async () => {
+    const {error} = await supabase.from('vertice_governance_links').insert({
+      institution_id:institutionId, deliberation_id:formLink.deliberation_id, target_module:formLink.target_module,
+      link_type:formLink.link_type, target_label:formLink.target_label||null, notes:formLink.notes||null,
+    });
+    if(error){alert('Não foi possível salvar o vínculo: '+error.message);return;}
+    setShowForm(null);setFormLink({deliberation_id:'',target_module:'tcc',link_type:'approval',target_label:'',notes:''});load();
   };
 
   const saveMeeting = async () => {
@@ -82,12 +109,14 @@ export default function Governanca360({institutionId, role}:Props) {
       institution_id:institutionId,
       body_id:formMeeting.body_id,
       meeting_type:formMeeting.meeting_type,
-      scheduled_date:formMeeting.scheduled_date,
+      scheduled_date:formMeeting.scheduled_date.slice(0,10),
+      scheduled_time:formMeeting.scheduled_date.slice(11,16)||null,
       location:formMeeting.location||null,
       notes:formMeeting.notes||null,
       status:'agendada',
     });
-    if(!error){setShowForm(null);setFormMeeting({body_id:'',meeting_type:'ordinaria',scheduled_date:'',location:'',notes:''});load();}
+    if(error){alert('Não foi possível salvar a reunião: '+error.message);return;}
+    {setShowForm(null);setFormMeeting({body_id:'',meeting_type:'ordinaria',scheduled_date:'',location:'',notes:''});load();}
   };
 
   const saveDeliberation = async () => {
@@ -106,7 +135,7 @@ export default function Governanca360({institutionId, role}:Props) {
       status:'registrada',
     });
     if(error){alert('Não foi possível registrar a deliberação: '+error.message);return;}
-    setShowForm(null);load();
+    setShowForm(null);setFormDelib({meeting_id:'',protocol:'',subject:'',decision_type:'deliberacao_aprovada',full_text:'',due_date:'',responsible_name:'',priority:'normal',target_sector:''});load();
   };
 
   const createActionFrom = async (d:Deliberation) => {
@@ -175,7 +204,10 @@ export default function Governanca360({institutionId, role}:Props) {
         <div className="gov-section">
           <div className="gov-header">
             <h3>Órgãos Colegiados</h3>
-            <button className="gov-btn-primary" onClick={()=>setShowForm('body')}>+ Novo órgão</button>
+            <div className="gov-form-actions">
+              {bodies.length>0 && <button className="gov-btn-secondary" onClick={()=>setShowForm('member')}>+ Novo membro</button>}
+              <button className="gov-btn-primary" onClick={()=>setShowForm('body')}>+ Novo órgão</button>
+            </div>
           </div>
           {showForm==='body' && (
             <div className="gov-form">
@@ -196,6 +228,34 @@ export default function Governanca360({institutionId, role}:Props) {
               </div>
             </div>
           )}
+          {showForm==='member' && (
+            <div className="gov-form">
+              <div className="gov-form-row">
+                <select aria-label="Órgão" value={formMember.body_id} onChange={e=>setFormMember({...formMember,body_id:e.target.value})}>
+                  <option value="">Selecione o órgão</option>
+                  {bodies.map(b=><option key={b.id} value={b.id}>{b.name}</option>)}
+                </select>
+                <input placeholder="Nome do membro" maxLength={250} value={formMember.member_name} onChange={e=>setFormMember({...formMember,member_name:e.target.value})} />
+              </div>
+              <div className="gov-form-row">
+                <select aria-label="Segmento" value={formMember.segment} onChange={e=>setFormMember({...formMember,segment:e.target.value})}>
+                  {Object.entries(SEGMENTO).map(([k,l])=><option key={k} value={k}>{l}</option>)}
+                </select>
+                <select aria-label="Função no órgão" value={formMember.role_in_body} onChange={e=>setFormMember({...formMember,role_in_body:e.target.value})}>
+                  {Object.entries(FUNCAO).map(([k,l])=><option key={k} value={k}>{l}</option>)}
+                </select>
+              </div>
+              <div className="gov-form-row">
+                <label>Início do mandato<input type="date" value={formMember.mandate_start} onChange={e=>setFormMember({...formMember,mandate_start:e.target.value})} /></label>
+                <label>Fim do mandato<input type="date" value={formMember.mandate_end} onChange={e=>setFormMember({...formMember,mandate_end:e.target.value})} /></label>
+              </div>
+              <input placeholder="Ato de designação (opcional)" value={formMember.designation_act} onChange={e=>setFormMember({...formMember,designation_act:e.target.value})} />
+              <div className="gov-form-actions">
+                <button className="gov-btn-primary" onClick={saveMember} disabled={!formMember.body_id||!formMember.member_name.trim()||!formMember.mandate_start}>Salvar</button>
+                <button className="gov-btn-secondary" onClick={()=>setShowForm(null)}>Cancelar</button>
+              </div>
+            </div>
+          )}
           <div className="gov-cards">
             {bodies.map(b=>{
               const bMembers = members.filter(m=>m.body_id===b.id && m.is_active);
@@ -211,6 +271,7 @@ export default function Governanca360({institutionId, role}:Props) {
                     <span>{bMeetings.length} reuniões</span>
                     <span>{bDelibs.length} deliberações</span>
                   </div>
+                  {bMembers.length>0 && <div className="gov-card-basis" style={{margin:'8px 0 0'}}>{bMembers.slice(0,6).map(m=>`${m.member_name} (${FUNCAO[m.role_in_body]||m.role_in_body})`).join(' · ')}{bMembers.length>6?` · +${bMembers.length-6}`:''}</div>}
                 </div>
               );
             })}
@@ -299,7 +360,7 @@ export default function Governanca360({institutionId, role}:Props) {
               </div>
               <input placeholder="Setor de destino (opcional)" value={formDelib.target_sector} onChange={e=>setFormDelib({...formDelib,target_sector:e.target.value})} />
               <div className="gov-form-actions">
-                <button className="gov-btn-primary" onClick={saveDeliberation} disabled={!formDelib.meeting_id||!formDelib.subject}>Salvar</button>
+                <button className="gov-btn-primary" onClick={saveDeliberation} disabled={!formDelib.meeting_id||!formDelib.subject||!formDelib.full_text}>Salvar</button>
                 <button className="gov-btn-secondary" onClick={()=>setShowForm(null)}>Cancelar</button>
               </div>
             </div>
@@ -360,7 +421,32 @@ export default function Governanca360({institutionId, role}:Props) {
 
       {view==='vinculos' && (
         <div className="gov-section">
-          <h3>Vínculos com Módulos Acadêmicos</h3>
+          <div className="gov-header">
+            <h3>Vínculos com Módulos Acadêmicos</h3>
+            {deliberations.length>0 && <button className="gov-btn-primary" onClick={()=>setShowForm('link')}>+ Novo vínculo</button>}
+          </div>
+          {showForm==='link' && (
+            <div className="gov-form">
+              <div className="gov-form-row">
+                <select aria-label="Deliberação" value={formLink.deliberation_id} onChange={e=>setFormLink({...formLink,deliberation_id:e.target.value})}>
+                  <option value="">Selecione a deliberação</option>
+                  {deliberations.map(d=><option key={d.id} value={d.id}>{d.protocol} — {d.subject}</option>)}
+                </select>
+                <select aria-label="Módulo" value={formLink.target_module} onChange={e=>setFormLink({...formLink,target_module:e.target.value})}>
+                  {Object.entries(MODULO).map(([k,l])=><option key={k} value={k}>{l}</option>)}
+                </select>
+                <select aria-label="Tipo de vínculo" value={formLink.link_type} onChange={e=>setFormLink({...formLink,link_type:e.target.value})}>
+                  {Object.entries(VINCULO).map(([k,l])=><option key={k} value={k}>{l}</option>)}
+                </select>
+              </div>
+              <input placeholder="Objeto vinculado (ex: Regulamento de TCC)" value={formLink.target_label} onChange={e=>setFormLink({...formLink,target_label:e.target.value})} />
+              <input placeholder="Notas (opcional)" value={formLink.notes} onChange={e=>setFormLink({...formLink,notes:e.target.value})} />
+              <div className="gov-form-actions">
+                <button className="gov-btn-primary" onClick={saveLink} disabled={!formLink.deliberation_id||!formLink.target_label}>Salvar</button>
+                <button className="gov-btn-secondary" onClick={()=>setShowForm(null)}>Cancelar</button>
+              </div>
+            </div>
+          )}
           <p style={{fontSize:'.8125rem',color:'var(--vx-muted)',marginBottom:12}}>Deliberações vinculadas a objetos dos módulos TCC, AC, Estágio, Extensão, CPA e outros. Cada vínculo demonstra que a decisão acadêmica tem amparo colegiado.</p>
           {govLinks.length === 0 ? (
             <div className="gov-empty">Nenhum vínculo registrado. Vincule deliberações a módulos para demonstrar gestão participativa.</div>
@@ -375,13 +461,11 @@ export default function Governanca360({institutionId, role}:Props) {
               </tr></thead>
               <tbody>{govLinks.map(gl => {
                 const delib = deliberations.find(d => d.id === gl.deliberation_id);
-                const modLabels: Record<string,string> = { tcc:'📝 TCC', ac:'📜 AC', estagio:'🏢 Estágio', extensao:'🤝 Extensão', cpa:'📊 CPA', alumni:'🎓 Egressos', ppc:'📘 PPC' };
-                const typeLabels: Record<string,string> = { approval:'Aprovação', regulation:'Regulamentação', review:'Revisão', recommendation:'Recomendação', other:'Outro' };
                 return (
                   <tr key={gl.id} style={{borderBottom:'1px solid var(--vx-border,#e2e8f0)'}}>
                     <td style={{padding:'6px 8px'}}><strong>{delib?.protocol || '—'}</strong><div style={{fontSize:'.75rem',color:'var(--vx-muted)'}}>{delib?.subject || '—'}</div></td>
-                    <td style={{padding:'6px 8px'}}>{modLabels[gl.target_module] || gl.target_module}</td>
-                    <td style={{padding:'6px 8px'}}><span className="gov-tag">{typeLabels[gl.link_type] || gl.link_type}</span></td>
+                    <td style={{padding:'6px 8px'}}>{MODULO[gl.target_module] || gl.target_module}</td>
+                    <td style={{padding:'6px 8px'}}><span className="gov-tag">{VINCULO[gl.link_type] || gl.link_type}</span></td>
                     <td style={{padding:'6px 8px'}}>{gl.target_label || '—'}</td>
                     <td style={{padding:'6px 8px',fontSize:'.75rem',color:'var(--vx-muted)'}}>{gl.notes || '—'}</td>
                   </tr>
