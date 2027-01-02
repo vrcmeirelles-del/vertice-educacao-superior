@@ -175,3 +175,46 @@ test('histórico: último histórico da matrícula, com matriz; sem linha bruta,
   assert.deepEqual((await history(db, BIA)).rows[0].r, { transcript: null }, 'sem histórico importado');
   assert.deepEqual((await history(db, ANA, IES_B)).rows[0].r, { transcript: null }, 'aluno de outra IES');
 });
+
+// Migração 20270102120000: reproduz as permissões e políticas de produção (vínculo basta, sem papel nem MFA),
+// mostra a personificação e confere que, depois da migração, só o servidor acessa sessões e códigos.
+const PROD_ACL = `
+CREATE OR REPLACE FUNCTION vertice_private.can_read_institution(target uuid) RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER AS $f$
+  SELECT vertice_private.is_master() OR exists(SELECT 1 FROM public.vertice_memberships WHERE user_id = (SELECT auth.uid()) AND institution_id = target);
+$f$;
+GRANT EXECUTE ON FUNCTION vertice_private.can_read_institution(uuid) TO authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE, TRUNCATE ON public.vertice_student_sessions, public.vertice_student_access_tokens TO authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.vertice_student_sessions, public.vertice_student_access_tokens TO service_role;
+ALTER TABLE public.vertice_student_sessions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.vertice_student_access_tokens ENABLE ROW LEVEL SECURITY;
+CREATE POLICY student_sessions_service ON public.vertice_student_sessions FOR ALL USING (vertice_private.can_read_institution(institution_id));
+CREATE POLICY student_tokens_service ON public.vertice_student_access_tokens FOR ALL USING (vertice_private.can_read_institution(institution_id));`;
+const forge = (db, user, opts) => as(db, user, `insert into public.vertice_student_sessions(institution_id, student_id, session_key_hash, expires_at, access_scope)
+  values ($1, $2, $3, now() + interval '1 hour', 'academic')`, [IES, ANA, 'f'.repeat(64)], opts);
+
+test('sessões: antes da migração a equipe sem MFA forja sessão de aluno; depois, só o servidor acessa', async (t) => {
+  const db = await setup(t);
+  await db.exec(PROD_ACL);
+  await forge(db, EQUIPE, { aal: 'aal1' });
+  assert.equal((await db.query('select count(*)::int n from public.vertice_student_sessions')).rows[0].n, 1, 'falha reproduzida');
+  await db.exec('delete from public.vertice_student_sessions');
+
+  const m = await readMigration('20270102120000_estudante_sessoes_somente_servico.sql');
+  await db.exec(m.slice(m.indexOf('\nbegin;') + 7, m.lastIndexOf('commit;')));
+
+  for (const [user, aal] of [[EQUIPE, 'aal1'], [GESTOR, 'aal2'], [MASTER, 'aal2']]) {
+    await assert.rejects(forge(db, user, { aal }), /permission denied/, `insere sessão: ${user}`);
+    await assert.rejects(as(db, user, 'select 1 from public.vertice_student_sessions', [], { aal }), /permission denied/);
+    await assert.rejects(as(db, user, 'select token_hash from public.vertice_student_access_tokens', [], { aal }), /permission denied/);
+    await assert.rejects(as(db, user, 'update public.vertice_student_access_tokens set revoked_at = null', [], { aal }), /permission denied/);
+    await assert.rejects(as(db, user, 'delete from public.vertice_student_sessions', [], { aal }), /permission denied/);
+  }
+  await assert.rejects(as(db, null, 'select 1 from public.vertice_student_sessions', [], { role: 'anon', aal: null }), /permission denied/);
+  assert.equal((await db.query("select count(*)::int n from pg_policies where tablename in ('vertice_student_sessions','vertice_student_access_tokens')")).rows[0].n, 0);
+
+  const { code } = (await issue(db, GESTOR, ANA)).rows[0].r;
+  assert.equal((await redeem(db, '20240001', code)).rows[0].r.ok, true, 'emissão e resgate seguem pelas funções do servidor');
+  const viaServidor = await as(db, null, 'select student_id from public.vertice_student_sessions', [], { role: 'service_role', aal: null });
+  assert.deepEqual(viaServidor.rows, [{ student_id: ANA }], 'a função do portal lê a sessão com service_role');
+  await as(db, null, 'update public.vertice_student_sessions set revoked_at = now()', [], { role: 'service_role', aal: null });
+});
