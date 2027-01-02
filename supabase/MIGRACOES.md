@@ -45,3 +45,6 @@ contêm o SQL original, e várias migrações antigas foram aplicadas em partes 
 
 ## Atividades Complementares — 02/01/2027
 - `20270102140000_ac_decisao_servidor.sql`: baixada pelo banco do commit 286230d com sha256 conferido (f2a74c0f787dd3dfce63c4e199c99f38629dada7fd56e869a1742b136ba7f766), aplicada e registrada pela versão do arquivo após ensaio desfeito. Decisão e lançamento de Atividades Complementares só pela função `vertice_ac_decide`; corrige a auditoria do livro de lançamentos.
+
+## CPA — 02/01/2027
+- `migrations_nao_aplicadas/20270102160000_cpa_integridade.sql`: candidata, **não aplicada**. Aplicar só com autorização expressa, após ensaio desfeito em produção; ao aplicar, mover para `migrations/` e registrar pela versão do arquivo.
