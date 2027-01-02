@@ -58,6 +58,17 @@ CREATE TABLE public.vertice_ac_calculations(id uuid PRIMARY KEY DEFAULT gen_rand
   documentary_minutes int NOT NULL, converted_minutes int NOT NULL, max_per_item_applied boolean NOT NULL, category_remaining_minutes int NOT NULL,
   total_remaining_minutes int NOT NULL, awarded_minutes int NOT NULL, capped boolean NOT NULL, applied_limits text[], rule_version text NOT NULL,
   calculation_memo jsonb, created_at timestamptz NOT NULL DEFAULT now());
+CREATE TABLE public.vertice_ac_audit(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), institution_id uuid, event_type text, aggregate_type text, aggregate_id uuid, actor_name text, actor_role text, payload jsonb);
+CREATE OR REPLACE FUNCTION vertice_private.audit_ac_ledger() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public', 'pg_temp' AS $f$
+declare c jsonb := nullif(current_setting('request.jwt.claims', true), '')::jsonb;
+begin
+  insert into vertice_ac_audit (institution_id, event_type, aggregate_type, aggregate_id, actor_name, actor_role, payload)
+  values (new.institution_id, 'LEDGER_ENTRY', 'ledger', new.id, coalesce(c->>'email', 'servico:' || coalesce(c->>'role', current_user)),
+    case when c->>'email' is null then 'service' else 'system' end,
+    jsonb_build_object('delta_minutes', new.delta_minutes, 'entry_type', new.entry_type, 'student_id', new.student_id, 'submission_id', new.submission_id));
+  return new;
+end; $f$;
+CREATE TRIGGER trg_audit_ac_ledger AFTER INSERT ON public.vertice_ac_ledger_entries FOR EACH ROW EXECUTE FUNCTION vertice_private.audit_ac_ledger();
 DO $d$ DECLARE t text; BEGIN
   FOREACH t IN ARRAY ARRAY['vertice_ac_rules','vertice_ac_categories','vertice_ac_submissions','vertice_ac_decisions','vertice_ac_ledger_entries','vertice_ac_calculations'] LOOP
     EXECUTE format('ALTER TABLE public.%I ENABLE ROW LEVEL SECURITY', t);
@@ -113,9 +124,12 @@ test('linha de base: com as políticas anteriores, a escrita direta no livro é 
   const db = await setup(t, { migrate: false });
   const s = await sub(db, 60);
   const d = (await as(db, EQUIPE, `insert into public.vertice_ac_decisions(institution_id,submission_id,decision,reviewer_name) values ($1,$2,'approved','qualquer um') returning id`, [IES, s])).rows[0].id;
-  await as(db, EQUIPE, `insert into public.vertice_ac_ledger_entries(institution_id,student_id,submission_id,decision_id,category_id,entry_type,signed_minutes,validator_name,idempotency_key)
-    values ($1,$2,$3,$4,$5,'credit',99999,'qualquer um','x')`, [IES, ANA, s, d, CAT]);
-  assert.equal((await db.query('select sum(signed_minutes)::int n from public.vertice_ac_ledger_entries')).rows[0].n, 99999, 'falha reproduzida');
+  const lanc = `insert into public.vertice_ac_ledger_entries(institution_id,student_id,submission_id,decision_id,category_id,entry_type,signed_minutes,validator_name,idempotency_key)
+    values ($1,$2,$3,$4,$5,'credit',99999,'qualquer um','x')`;
+  await assert.rejects(as(db, EQUIPE, lanc, [IES, ANA, s, d, CAT]), /delta_minutes/, 'gatilho de auditoria anterior impede qualquer lançamento');
+  await db.exec('ALTER TABLE public.vertice_ac_ledger_entries DISABLE TRIGGER trg_audit_ac_ledger');
+  await as(db, EQUIPE, lanc, [IES, ANA, s, d, CAT]);
+  assert.equal((await db.query('select sum(signed_minutes)::int n from public.vertice_ac_ledger_entries')).rows[0].n, 99999, 'sem o gatilho, a escrita direta é aceita');
 });
 
 test('deferimento: cálculo no servidor com conversão e tetos; decisão, cálculo e lançamento com quem decidiu', async (t) => {
@@ -137,6 +151,8 @@ test('deferimento: cálculo no servidor com conversão e tetos; decisão, cálcu
   const dec = (await db.query('select decided_by, reviewer_role from public.vertice_ac_decisions where submission_id = $1', [s2])).rows[0];
   assert.deepEqual(dec, { decided_by: COORD, reviewer_role: 'coordenador' });
   assert.equal((await db.query('select count(*)::int n from public.vertice_ac_calculations')).rows[0].n, 4);
+  const aud = (await db.query(`select count(*)::int n, min((payload->>'signed_minutes')::int) m from public.vertice_ac_audit where event_type = 'LEDGER_ENTRY'`)).rows[0];
+  assert.deepEqual(aud, { n: 3, m: 60 }, 'auditoria do livro registra os lançamentos');
   await assert.rejects(decide(db, GESTOR, s1), /submissao_nao_pendente/, 'não decide duas vezes');
 });
 

@@ -1,7 +1,8 @@
 -- Atividades Complementares: decisão e lançamento de horas pelo servidor.
 --
 -- Antes: o portal calculava o crédito no navegador e o avaliador era texto livre; o fluxo de deferimento
--- também não gravava (colunas inexistentes no lançamento): produção tem 0 decisões e 0 lançamentos.
+-- também não gravava (colunas inexistentes no lançamento e no gatilho de auditoria do livro, que lia
+-- new.delta_minutes): produção tem 0 decisões e 0 lançamentos.
 --
 -- Agora (decisão do responsável, 02/01/2027):
 --   * decide quem é gestor da instituição (ou Master) ou tem a função de coordenador do curso da regra;
@@ -15,10 +16,26 @@
 -- Reversão: drop da função pública, do gatilho e do auxiliar; recriar as políticas ac_decisions_write,
 -- ac_calculations_write, ac_rules_write, ac_categories_write (FOR ALL) e ac_ledger_insert (INSERT) com
 -- vertice_private.can_read_institution(institution_id) e devolver insert/update/delete a authenticated.
+-- A correção de vertice_private.audit_ac_ledger() não precisa ser revertida (a anterior não funcionava).
 
 begin;
 
 alter table public.vertice_ac_decisions add column if not exists decided_by uuid;
+
+-- Auditoria do livro: a versão anterior lia new.delta_minutes (coluna inexistente) e impedia qualquer lançamento.
+create or replace function vertice_private.audit_ac_ledger()
+returns trigger language plpgsql security definer set search_path = '' as $$
+declare c jsonb := nullif(current_setting('request.jwt.claims', true), '')::jsonb;
+begin
+  insert into public.vertice_ac_audit (institution_id, event_type, aggregate_type, aggregate_id, actor_name, actor_role, payload)
+  values (new.institution_id, 'LEDGER_ENTRY', 'ledger', new.id,
+    coalesce(c->>'email', 'servico:' || coalesce(c->>'role', current_user)),
+    case when c->>'email' is null then 'service' else 'system' end,
+    jsonb_build_object('signed_minutes', new.signed_minutes, 'entry_type', new.entry_type, 'student_id', new.student_id,
+      'submission_id', new.submission_id, 'decision_id', new.decision_id));
+  return new;
+end $$;
+revoke all on function vertice_private.audit_ac_ledger() from public, anon, authenticated;
 
 create or replace function vertice_private.ac_can_decide(inst uuid, course uuid)
 returns boolean language sql stable security definer set search_path = '' as $$
