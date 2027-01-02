@@ -186,7 +186,7 @@ export default function AtividadesComplementares360({ institutionId, courses, ro
                       <button style={{ fontSize: '.6875rem', padding: '2px 8px', borderRadius: 4, border: '1px solid #059669', background: '#f0fdf4', color: '#059669', cursor: 'pointer' }}
                         onClick={async () => { try { const r = await approveAcSubmission(s, 'Coordenação'); setSubmissions(prev => prev.map(x => x.id === s.id ? { ...x, status: r.awarded > 0 ? 'credited' : 'approved' } : x)); alert(`Deferido: ${minutesToHours(r.awarded)} creditadas${r.capped ? ` (teto: ${r.limits.join(', ')})` : ''}`); } catch (e) { alert('Erro: ' + (e as Error).message); } }}>✓ Deferir</button>
                       <button style={{ fontSize: '.6875rem', padding: '2px 8px', borderRadius: 4, border: '1px solid #ef4444', background: '#fef2f2', color: '#ef4444', cursor: 'pointer' }}
-                        onClick={async () => { await supabase.from('vertice_ac_submissions').update({ status: 'rejected' }).eq('id', s.id); setSubmissions(prev => prev.map(x => x.id === s.id ? { ...x, status: 'rejected' } : x)); }}>✕ Indeferir</button>
+                        onClick={async () => { const { data, error } = await supabase.from('vertice_ac_submissions').update({ status: 'denied' }).eq('id', s.id).select('id'); if (error || !data?.length) { alert('Não foi possível indeferir: ' + (error?.message || 'registro não atualizado')); return; } setSubmissions(prev => prev.map(x => x.id === s.id ? { ...x, status: 'denied' } : x)); }}>✕ Indeferir</button>
                     </div>
                   )}</td>
                 </tr>
