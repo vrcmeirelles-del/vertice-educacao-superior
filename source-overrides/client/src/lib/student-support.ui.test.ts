@@ -1,8 +1,8 @@
 import {beforeEach,afterEach,describe,it,expect,vi} from 'vitest';
 import {createElement,act} from 'react';
 import {createRoot,Root} from 'react-dom/client';
-const api=vi.hoisted(()=>({from:vi.fn(),insert:vi.fn(),order:vi.fn()}));
-vi.mock('./supabase',()=>({supabase:{from:api.from}}));
+const api=vi.hoisted(()=>({from:vi.fn(),insert:vi.fn(),order:vi.fn(),rpc:vi.fn()}));
+vi.mock('./supabase',()=>({supabase:{from:api.from,rpc:api.rpc}}));
 import Inclusao360 from '../components/area/Inclusao360';
 import AcompanhamentoEspecial360 from '../components/area/AcompanhamentoEspecial360';
 let container:HTMLDivElement,root:Root;
@@ -18,4 +18,8 @@ describe.each([['Inclusão',Inclusao360],['Especial',AcompanhamentoEspecial360]]
  it('retains draft on DB rejection and prevents duplicate in-flight writes',async()=>{let resolve!:(v:any)=>void;api.insert.mockReturnValue(new Promise(r=>resolve=r));await render(Component);await click('+ Novo caso');await fill('Nome do estudante','FICTÍCIO NOVO');await act(async()=>{button('Abrir caso').click();button('Abrir caso').click();});expect(api.insert).toHaveBeenCalledTimes(1);await act(async()=>resolve({error:{code:'42501'}}));expect(container.querySelector('[role=alert]')?.textContent).toContain('Não foi possível salvar');expect(container.querySelector<HTMLInputElement>('input[placeholder="Nome do estudante"]')?.value).toBe('FICTÍCIO NOVO');});
  it('closes form only after successful write and reloads',async()=>{await render(Component);await click('+ Novo caso');await fill('Nome do estudante','FICTÍCIO NOVO');await click('Abrir caso');expect(api.insert).toHaveBeenCalledTimes(1);expect(api.insert.mock.calls[0][0]).toMatchObject({institution_id:'ies-a',student_name:'FICTÍCIO NOVO',status:'solicitacao_recebida'});expect(container.querySelector('input[placeholder="Nome do estudante"]')).toBeNull();});
  it('clears tenant-specific state and forms on institution change',async()=>{await render(Component);expect(container.textContent).toContain('TESTE FICTÍCIO');await click('+ Novo caso');await fill('Nome do estudante','NÃO TRANSFERIR');await render(Component,'ies-b');expect(container.textContent).not.toContain('TESTE FICTÍCIO');expect(container.querySelector('input[placeholder="Nome do estudante"]')).toBeNull();expect(api.insert).not.toHaveBeenCalled();});
+});
+describe('Acompanhamento especial: situação e decisão pelas funções do banco',()=>{
+ const pick=async(sel:string,v:string)=>{await act(async()=>{const f=container.querySelector<HTMLSelectElement>(sel)!;Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value')!.set!.call(f,v);f.dispatchEvent(new Event('change',{bubbles:true}));});};
+ it('muda a situação pela função e mostra a recusa do banco',async()=>{api.rpc.mockResolvedValue({data:{success:false,error:'Transição inválida'},error:null});await render(AcompanhamentoEspecial360);expect(container.querySelector('.ae-badge')!.textContent).toBe('Solicitação recebida');await pick('select.ae-next','em_analise');expect(api.rpc).toHaveBeenCalledWith('especial_transition_status',{p_case_id:'case-a',p_new_status:'em_analise',p_note:null,p_closed_reason:null});expect(container.querySelector('[role=alert]')!.textContent).toContain('Transição inválida');});
 });

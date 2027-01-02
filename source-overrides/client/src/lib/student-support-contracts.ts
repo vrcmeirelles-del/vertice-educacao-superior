@@ -1,5 +1,34 @@
 // Contracts checked against the live public schema on 2026-11-12. No schema changes.
 export const supportOrigins = ['estudante', 'secretaria', 'coordenacao', 'professor', 'fato_e_ordem'];
+/** Sequência de situações do caso: espelha public.especial_transition_status; o banco é a fonte.
+ *  Deferido e indeferido ficam de fora: só saem do registro de decisão, com justificativa. */
+const SPECIAL_NEXT: Record<string, string[]> = {
+  solicitacao_recebida: ['documentacao_pendente', 'em_analise', 'encerrado'],
+  documentacao_pendente: ['em_analise', 'encerrado'],
+  em_analise: ['aguardando_decisao', 'documentacao_pendente', 'encerrado'],
+  aguardando_decisao: ['em_analise'],
+  deferido: ['plano_em_elaboracao', 'em_execucao', 'encerrado'],
+  indeferido: ['em_analise', 'encerrado'],
+  plano_em_elaboracao: ['em_execucao', 'em_revisao'],
+  em_execucao: ['aguardando_prorrogacao', 'em_revisao', 'retorno_programado', 'encerrado'],
+  aguardando_prorrogacao: ['em_execucao', 'retorno_programado', 'encerrado'],
+  em_revisao: ['em_execucao', 'retorno_programado', 'encerrado'],
+  retorno_programado: ['em_execucao', 'encerrado'],
+};
+export const nextSpecialStatuses = (status: string): string[] => SPECIAL_NEXT[status] ?? [];
+
+const SPECIAL_LABELS: Record<string, string> = {
+  solicitacao_recebida: 'Solicitação recebida', documentacao_pendente: 'Documentação pendente', em_analise: 'Em análise',
+  aguardando_decisao: 'Aguardando decisão', deferido: 'Deferido', indeferido: 'Indeferido', plano_em_elaboracao: 'Plano em elaboração',
+  em_execucao: 'Em execução', aguardando_prorrogacao: 'Aguardando prorrogação', em_revisao: 'Em revisão', retorno_programado: 'Retorno programado',
+  encerrado: 'Encerrado', pendente: 'Pendente', vinculada: 'Vinculada', recusada: 'Recusada', vigente: 'Vigente', revogada: 'Revogada', substituida: 'Substituída',
+  deferimento: 'Deferimento', deferimento_parcial: 'Deferimento parcial', indeferimento: 'Indeferimento', prorrogacao: 'Prorrogação', revisao: 'Revisão', encerramento: 'Encerramento',
+  rascunho: 'Rascunho', em_elaboracao: 'Em elaboração', aguardando_validacao: 'Aguardando validação', validado: 'Validado', ativo: 'Ativo', suspenso: 'Suspenso', concluido: 'Concluído',
+  estudante: 'Estudante', secretaria: 'Secretaria', coordenacao: 'Coordenação', nucleo_apoio: 'Núcleo de apoio', professor: 'Professor', representante: 'Representante',
+};
+/** Rótulo em português; código desconhecido aparece sem sublinhados. */
+export const specialLabel = (code: string): string => SPECIAL_LABELS[code] ?? code.replaceAll('_', ' ');
+
 export const specialOrigins = ['estudante', 'secretaria', 'coordenacao', 'nucleo_apoio', 'professor', 'representante'];
 export const assessmentStatuses = ['rascunho', 'concluida', 'revisada'];
 export const referralStatuses = ['pendente', 'aceito', 'concluido', 'recusado'];

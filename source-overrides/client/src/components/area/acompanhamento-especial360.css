@@ -62,3 +62,9 @@
 .ae-ind-label { font-size:.72rem; color:var(--text-secondary,#6b7280); text-transform:uppercase; letter-spacing:.04em; margin-bottom:4px; }
 .ae-ind-n { font-size:2rem; font-weight:700; }
 .ae-ind-note { font-size:.78rem; color:var(--text-secondary,#6b7280); padding:12px; background:var(--bg-card,#fff); border-left:3px solid var(--accent,#1d4ed8); border-radius:4px; margin-top:8px; }
+
+.ae-badge-em_execucao,.ae-badge-validado,.ae-badge-vinculada { background:#f0fdf4; color:#15803d; }
+.ae-badge-solicitacao_recebida,.ae-badge-rascunho,.ae-badge-retorno_programado { background:#eff6ff; color:#1d4ed8; }
+.ae-badge-documentacao_pendente,.ae-badge-aguardando_decisao,.ae-badge-plano_em_elaboracao,.ae-badge-aguardando_prorrogacao,.ae-badge-em_revisao { background:#fffbeb; color:#b45309; }
+.ae-badge-recusada { background:#fef2f2; color:#b91c1c; }
+.ae-next { display:block; margin-top:6px; max-width:11rem; padding:4px 6px; border:1px solid #cbd5e1; border-radius:6px; background:#fff; font:inherit; font-size:.72rem; }
