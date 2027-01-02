@@ -42,3 +42,6 @@ contêm o SQL original, e várias migrações antigas foram aplicadas em partes 
 
 ## Estudante — 02/01/2027
 - `20270102120000_estudante_sessoes_somente_servico.sql`: baixada pelo banco do commit 11c13f5 com sha256 conferido, aplicada e registrada pela versão do arquivo após ensaio desfeito. Sessões e códigos de acesso do estudante passam a ser acessados só por `service_role` e pelas funções `SECURITY DEFINER`.
+
+## Governança e Resultado por Curso — 02/01/2027
+- `20270102150000_governanca_exclusao_vinculos_resultado_curso.sql`: aplicada com autorização expressa após ensaio desfeito em produção e registrada pela versão do arquivo (`autorizado-20270102`). O sha256 do registro (99dd74e8…3dca) é o do arquivo antes da mudança da linha de situação no cabeçalho, feita depois da aplicação; o SQL é o mesmo. Conferência: exclusão nas cinco tabelas da Governança só por gestor ou Master; vínculos apontando para `governance_deliberations`; `vertice_course_results` com RLS, sem acesso de `anon` e sem exclusão por `authenticated`.
