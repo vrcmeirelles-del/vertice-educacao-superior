@@ -772,7 +772,7 @@ export default function Workspace({
       ) : tab === "aprendizagem" ? (
         <LearningConnected key={id} institutionId={id} courses={data.courses} role={role}/>
       ) : tab === "enade" ? (
-        <><Enade360 key={id} institutionId={id} courses={data.courses} actions={data.actions} goals={data.goals} role={role} onPlan={()=>choose("plano")}/>
+        <><Enade360 key={id} institutionId={id} courses={data.courses} actions={data.actions} goals={data.goals} role={role} onPlan={()=>choose("plano")} onChanged={reload}/>
         <EnadeEligibility institutionId={id} courses={data.courses} role={role}/></>
       ) : tab === "novo_instrumento" ? (
         <NovoInstrumento institutionId={id} role={role} courses={data.courses} onUploadDocument={openInstrumentUpload} />

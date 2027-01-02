@@ -64,8 +64,8 @@ function courseStatus(row:CourseSummary) {
   return {label:"Diagnóstico documentado",color:"success"};
 }
 
-export default function Enade360({institutionId,courses,actions,goals,role,onPlan}:{
-  institutionId:string;courses:Row[];actions:Row[];goals:Row[];role:Role|null;onPlan:()=>void;
+export default function Enade360({institutionId,courses,actions,goals,role,onPlan,onChanged}: {
+  institutionId:string;courses:Row[];actions:Row[];goals:Row[];role:Role|null;onPlan:()=>void;onChanged?:()=>Promise<unknown>;
 }) {
   const [records,setRecords]=useState<EnadeRecord[]>([]);
   const [mirror,setMirror]=useState<MirrorEnade[]>([]);
@@ -202,6 +202,7 @@ export default function Enade360({institutionId,courses,actions,goals,role,onPla
       });
       if(error)throw error;
       setMessage("Ação criada no plano 5W2H do curso.");
+      await onChanged?.();
       onPlan();
     }catch(error){setMessage(error instanceof Error?error.message:"Falha ao abrir ação 5W2H.");}
     finally{setBusy(false);}

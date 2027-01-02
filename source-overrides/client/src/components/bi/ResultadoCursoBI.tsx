@@ -401,9 +401,10 @@ const SIM_INITIAL: SimValues = {
   depreciacao: 0,
 };
 
-function Simulador() {
+type Cenario = SimValues & { resultado: number; margem: number };
+
+function Simulador({ historico, setHistorico }: { historico: Cenario[]; setHistorico: (update: (prev: Cenario[]) => Cenario[]) => void }) {
   const [values, setValues] = useState<SimValues>(SIM_INITIAL);
-  const [historico, setHistorico] = useState<Array<SimValues & { resultado: number; margem: number }>>([]);
 
   const set = (key: keyof SimValues, raw: string) => {
     setValues(prev => ({ ...prev, [key]: key === 'nome_curso' ? raw : (raw === '' ? 0 : Number(raw)) }));
@@ -491,7 +492,7 @@ function Simulador() {
               <strong>{fmtMoney.format(receita_liquida)}</strong>
             </div>
             <div className="rbi-sim-kpi">
-              <span>Custos totais</span>
+              <span>Custos operacionais</span>
               <strong className="rbi-neg">– {fmtMoney.format(custos_totais)}</strong>
             </div>
             <div className="rbi-sim-kpi">
@@ -517,7 +518,7 @@ function Simulador() {
             </div>
           </div>
           <button className="rbi-btn-primary" onClick={salvar} disabled={!values.nome_curso}>
-            Salvar cenário na tabela comparativa
+            Incluir cenário na comparação
           </button>
         </div>
       </div>
@@ -532,29 +533,35 @@ function Simulador() {
                   <th>Curso<ContextHelp title="Curso" /></th>
                   <th>Alunos</th>
                   <th>Ticket médio<ContextHelp title="Ticket médio" /></th>
+                  <th>Bolsas</th>
                   <th>Receita líquida</th>
-                  <th>Custos totais</th>
+                  <th>Custos operacionais</th>
+                  <th>Depreciação</th>
                   <th>Resultado</th>
                   <th>Margem</th>
+                  <th></th>
                 </tr>
               </thead>
               <tbody>
                 {historico.map((h, i) => {
                   const rl = h.alunos * h.ticket_medio * h.meses * (1 - h.bolsa_pct / 100) * (1 - h.tributo_pct / 100);
-                  const ct = h.folha_docente + h.folha_admin + h.custos_diretos + h.rateio + h.depreciacao;
+                  const ct = h.folha_docente + h.folha_admin + h.custos_diretos + h.rateio;
                   return (
                     <tr key={i}>
                       <td>{h.nome_curso}</td>
                       <td>{fmt.format(h.alunos)}</td>
                       <td>{fmtMoney.format(h.ticket_medio)}</td>
+                      <td>{fmtPct(h.bolsa_pct)}</td>
                       <td>{fmtMoney.format(rl)}</td>
                       <td>{fmtMoney.format(ct)}</td>
+                      <td>{fmtMoney.format(h.depreciacao)}</td>
                       <td style={{ color: h.resultado >= 0 ? '#1baf7a' : '#e2574c', fontWeight: 700 }}>
                         {fmtMoney.format(h.resultado)}
                       </td>
                       <td style={{ color: h.margem >= 0 ? '#1baf7a' : '#e2574c' }}>
                         {fmtPct(h.margem)}
                       </td>
+                      <td><button className="rbi-del" title="Remover cenário" onClick={() => setHistorico(prev => prev.filter((_, k) => k !== i))}>×</button></td>
                     </tr>
                   );
                 })}
@@ -577,9 +584,61 @@ export default function ResultadoCursoBI({ institutionId, institutionName }: { i
     return initial as Record<TabKey, DataRow[]>;
   });
 
+  const [cenarios, setCenariosState] = useState<Cenario[]>([]);
+  const [revision, setRevision] = useState(0);
+  const [dirty, setDirty] = useState(false);
+  const latest = useRef({ data, cenarios });
+  latest.current = { data, cenarios };
+  const [saving, setSaving] = useState(false);
+  const [loaded, setLoaded] = useState(false);
+  const [status, setStatus] = useState<{ kind: 'ok' | 'erro' | 'aviso'; text: string } | null>(null);
+
+  const setCenarios = useCallback((update: (prev: Cenario[]) => Cenario[]) => { setCenariosState(update); setDirty(true); setStatus(null); }, []);
+
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      const { data: row, error } = await supabase.from('vertice_course_results').select('data,scenarios,revision').eq('institution_id', institutionId).maybeSingle();
+      if (!active) return;
+      if (error) { setStatus(['PGRST205', '42P01'].includes(error.code)
+        ? { kind: 'aviso', text: 'O salvamento na instituição ainda não foi ativado. Use Exportar JSON para guardar os dados.' }
+        : { kind: 'erro', text: 'Salvamento indisponível: ' + error.message }); return; }
+      if (row) {
+        setData(prev => ({ ...prev, ...(row.data as Record<TabKey, DataRow[]>) }));
+        setCenariosState((row.scenarios ?? []) as Cenario[]);
+        setRevision(Number(row.revision));
+      }
+      setLoaded(true);
+    })();
+    return () => { active = false; };
+  }, [institutionId]);
+
+  useEffect(() => {
+    if (!dirty) return;
+    const warn = (e: BeforeUnloadEvent) => { e.preventDefault(); };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [dirty]);
+
+  /* Grava na instituição; a revisão impede sobrescrever a alteração de outra pessoa. */
+  const saveData = async () => {
+    setSaving(true); setStatus(null);
+    const body = { data, scenarios: cenarios, revision: revision + 1 };
+    const query = revision === 0
+      ? supabase.from('vertice_course_results').insert({ ...body, institution_id: institutionId })
+      : supabase.from('vertice_course_results').update(body).eq('institution_id', institutionId).eq('revision', revision);
+    const { data: rows, error } = await query.select('revision');
+    setSaving(false);
+    if (error?.code === '23505' || (!error && !rows?.length)) { setStatus({ kind: 'erro', text: 'Outra pessoa alterou estes dados. Exporte o JSON, recarregue a página e confira antes de salvar.' }); return; }
+    if (error) { setStatus({ kind: 'erro', text: 'Não foi possível salvar: ' + error.message }); return; }
+    // Edições feitas enquanto a gravação corria continuam pendentes.
+    setRevision(revision + 1); setDirty(latest.current.data !== data || latest.current.cenarios !== cenarios); setStatus({ kind: 'ok', text: 'Dados e cenários salvos na instituição.' });
+  };
+
   const currentTab = TABS.find(t => t.key === activeTab);
 
   const handleChange = useCallback((rowIndex: number, key: string, value: string | number | null) => {
+    setDirty(true);
     setData(prev => {
       const rows = [...prev[activeTab]];
       rows[rowIndex] = { ...rows[rowIndex], [key]: value };
@@ -588,6 +647,7 @@ export default function ResultadoCursoBI({ institutionId, institutionName }: { i
   }, [activeTab]);
 
   const handleAddRow = useCallback(() => {
+    setDirty(true);
     setData(prev => {
       const rows = [...prev[activeTab], {}];
       return { ...prev, [activeTab]: rows };
@@ -595,6 +655,7 @@ export default function ResultadoCursoBI({ institutionId, institutionName }: { i
   }, [activeTab]);
 
   const handleDeleteRow = useCallback((index: number) => {
+    setDirty(true);
     setData(prev => {
       const rows = prev[activeTab].filter((_, i) => i !== index);
       return { ...prev, [activeTab]: rows };
@@ -603,7 +664,7 @@ export default function ResultadoCursoBI({ institutionId, institutionName }: { i
 
   /* Exportar dados como JSON */
   const exportData = () => {
-    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+    const blob = new Blob([JSON.stringify({ ...data, cenarios }, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
@@ -623,7 +684,10 @@ export default function ResultadoCursoBI({ institutionId, institutionName }: { i
       try {
         const text = await file.text();
         const parsed = JSON.parse(text);
-        setData(prev => ({ ...prev, ...parsed }));
+        const { cenarios: importados, ...abas } = parsed;
+        setData(prev => ({ ...prev, ...abas }));
+        if (Array.isArray(importados)) setCenariosState(importados);
+        setDirty(true);
       } catch { alert('Arquivo inválido. Use um JSON exportado por este módulo.'); }
     };
     input.click();
@@ -649,10 +713,14 @@ export default function ResultadoCursoBI({ institutionId, institutionName }: { i
         </div>
         <div className="rbi-header-actions">
           <span className="rbi-badge">{summary.tabsWithData} abas · {fmt.format(summary.totalRows)} registros</span>
+          <button className="rbi-btn-primary" style={{ marginTop: 0 }} onClick={saveData} disabled={saving || !loaded || !dirty}>{saving ? 'Salvando…' : 'Salvar na instituição'}</button>
           <button className="rbi-btn-secondary" onClick={importData}>↑ Importar JSON</button>
-          <button className="rbi-btn-primary" onClick={exportData}>↓ Exportar JSON</button>
+          <button className="rbi-btn-secondary" onClick={exportData}>↓ Exportar JSON</button>
         </div>
       </div>
+
+      {status && <p className={`rbi-status ${status.kind}`} role={status.kind === 'erro' ? 'alert' : 'status'}>{status.text}</p>}
+      {dirty && !status && <p className="rbi-status">Há alterações não salvas.</p>}
 
       <nav className="rbi-tabs" aria-label="Abas de dados">
         <button
@@ -675,7 +743,7 @@ export default function ResultadoCursoBI({ institutionId, institutionName }: { i
 
       <div className="rbi-content">
         {activeTab === 'simulacao' ? (
-          <Simulador />
+          <Simulador historico={cenarios} setHistorico={setCenarios} />
         ) : currentTab ? (
           <DataTable
             tab={currentTab}

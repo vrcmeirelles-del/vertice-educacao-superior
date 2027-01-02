@@ -136,7 +136,21 @@ function formatBytes(bytes: number): string {
 
 function formatDate(d: string | null): string {
   if (!d) return '—';
-  return new Date(d).toLocaleDateString('pt-BR');
+  // Datas sem hora não têm fuso; o meio-dia evita exibir o dia anterior.
+  return new Date(d.length === 10 ? `${d}T12:00:00` : d).toLocaleDateString('pt-BR');
+}
+
+/** Dias até o vencimento (negativo = vencido); null quando não há data. */
+export function daysToExpiry(expiry: string | null, today = new Date()): number | null {
+  if (!expiry) return null;
+  const [y, m, d] = expiry.slice(0, 10).split('-').map(Number);
+  return Math.round((Date.UTC(y, m - 1, d) - Date.UTC(today.getFullYear(), today.getMonth(), today.getDate())) / 86400000);
+}
+
+/** Situação exibida: documento ativo com data vencida aparece como vencido. */
+export function effectiveStatus(doc: { status: string; expiry_date: string | null }, today = new Date()): string {
+  const days = daysToExpiry(doc.expiry_date, today);
+  return doc.status === 'active' && days !== null && days < 0 ? 'expired' : doc.status;
 }
 
 // ── Component ──────────────────────────────────────────────
@@ -359,6 +373,12 @@ export default function DocumentManager({ institutionId, isMaster }: Props) {
     );
   };
 
+  // Situação calculada na leitura: o banco não marca o vencimento automaticamente.
+  const activeDocs = documents.filter((d) => effectiveStatus(d) === 'active');
+  const expiredDocs = documents.filter((d) => effectiveStatus(d) === 'expired');
+  const expiringDocs = activeDocs.filter((d) => { const n = daysToExpiry(d.expiry_date); return n !== null && n <= 30; });
+  const expiryNotices = [...expiredDocs, ...expiringDocs].sort((a, b) => String(a.expiry_date).localeCompare(String(b.expiry_date)));
+
   // ── Dashboard ──────────────────────────────────────────
 
   const renderDashboard = () => (
@@ -366,11 +386,11 @@ export default function DocumentManager({ institutionId, isMaster }: Props) {
       {/* KPIs */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 12, marginBottom: 24 }}>
         {[
-          { label: 'Documentos', value: health?.total_docs || 0, color: '#2563eb' },
-          { label: 'Ativos', value: health?.active_docs || 0, color: '#16a34a' },
-          { label: 'Vencidos', value: health?.expired_docs || 0, color: '#dc2626' },
-          { label: 'Vence em 30d', value: health?.expiring_soon || 0, color: '#ea580c' },
-          { label: 'Score Médio IA', value: health?.avg_compliance_score?.toFixed(0) || '—', color: '#7c3aed' },
+          { label: 'Documentos', value: documents.length, color: '#2563eb' },
+          { label: 'Ativos', value: activeDocs.length, color: '#16a34a' },
+          { label: 'Vencidos', value: expiredDocs.length, color: '#dc2626' },
+          { label: 'Vence em 30d', value: expiringDocs.length, color: '#ea580c' },
+          { label: 'Conformidade média', value: health?.avg_compliance_score?.toFixed(0) || '—', color: '#7c3aed' },
           { label: 'Achados abertos', value: health?.open_findings || 0, color: '#ca8a04' },
           { label: 'Críticos', value: health?.critical_findings || 0, color: '#dc2626' },
           { label: 'Docs faltantes', value: missingDocs.length, color: '#dc2626' },
@@ -385,6 +405,28 @@ export default function DocumentManager({ institutionId, isMaster }: Props) {
           </div>
         ))}
       </div>
+
+      {/* Vencimentos */}
+      {expiryNotices.length > 0 && (
+        <div style={{ marginBottom: 24 }} className="doc-expiry-notices">
+          <h3 style={{ margin: '0 0 8px', fontSize: 14, textTransform: 'uppercase', letterSpacing: '.5px', color: '#666' }}>
+            Vencimentos ({expiryNotices.length})
+          </h3>
+          {expiryNotices.slice(0, 5).map((d) => {
+            const n = daysToExpiry(d.expiry_date)!;
+            return (
+              <div key={d.id} onClick={() => openDetail(d)} style={{
+                display: 'flex', justifyContent: 'space-between', gap: 12, padding: '10px 12px', cursor: 'pointer',
+                background: 'var(--bg-card, #fff)', borderRadius: 6, marginBottom: 6, fontSize: 13,
+                borderLeft: `4px solid ${n < 0 ? '#dc2626' : '#ea580c'}`,
+              }}>
+                <strong>{d.title}</strong>
+                <span>{n < 0 ? `Vencido em ${formatDate(d.expiry_date)}` : n === 0 ? 'Vence hoje' : `Vence em ${n} dia${n === 1 ? '' : 's'}`}</span>
+              </div>
+            );
+          })}
+        </div>
+      )}
 
       {/* Alertas pendentes */}
       {alerts.length > 0 && (
@@ -543,7 +585,7 @@ export default function DocumentManager({ institutionId, isMaster }: Props) {
             <th style={thStyle}>Categoria</th>
             <th style={thStyle}>Status</th>
             <th style={thStyle}>Vencimento</th>
-            <th style={thStyle}>Score IA</th>
+            <th style={thStyle}>Conformidade</th>
             <th style={thStyle}>Análise</th>
           </tr>
         </thead>
@@ -559,9 +601,9 @@ export default function DocumentManager({ institutionId, isMaster }: Props) {
               <td style={tdStyle}>
                 <span style={{
                   padding: '2px 8px', borderRadius: 10, fontSize: 11, fontWeight: 600,
-                  background: d.status === 'active' ? '#dcfce7' : d.status === 'expired' ? '#fee2e2' : '#f3f4f6',
-                  color: d.status === 'active' ? '#16a34a' : d.status === 'expired' ? '#dc2626' : '#666',
-                }}>{STATUS_LABELS[d.status]}</span>
+                  background: effectiveStatus(d) === 'active' ? '#dcfce7' : effectiveStatus(d) === 'expired' ? '#fee2e2' : '#f3f4f6',
+                  color: effectiveStatus(d) === 'active' ? '#16a34a' : effectiveStatus(d) === 'expired' ? '#dc2626' : '#666',
+                }}>{STATUS_LABELS[effectiveStatus(d)]}</span>
               </td>
               <td style={tdStyle}>{formatDate(d.expiry_date)}</td>
               <td style={tdStyle}><ScoreGauge score={d.ai_compliance_score} /></td>
@@ -606,7 +648,7 @@ export default function DocumentManager({ institutionId, isMaster }: Props) {
 
         {/* Metadados */}
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 12, marginBottom: 16 }}>
-          <div style={metaCard}><strong>Status:</strong> {STATUS_LABELS[d.status]}</div>
+          <div style={metaCard}><strong>Status:</strong> {STATUS_LABELS[effectiveStatus(d)]}</div>
           <div style={metaCard}><strong>Vigência:</strong> {formatDate(d.effective_date)}</div>
           <div style={metaCard}><strong>Vencimento:</strong> {formatDate(d.expiry_date)}</div>
           <div style={metaCard}><strong>Arquivo:</strong> {d.file_name} ({d.file_size ? formatBytes(d.file_size) : ''})</div>

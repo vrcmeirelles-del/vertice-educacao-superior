@@ -1,4 +1,4 @@
-.enade360{--e-bg:#f7f9fc;--e-ink:#182c43;--e-muted:#637187;--e-border:#dce5f0;--e-blue:#145e91;--e-teal:#147b77;--e-amber:#96620e;color:var(--e-ink);display:grid;gap:20px}
+.enade360{--e-bg:#f7f9fc;--e-ink:#182c43;--e-muted:#637187;--e-border:#dce5f0;--e-blue:#145e91;--e-teal:#147b77;--e-amber:#96620e;color:var(--e-ink);display:grid;grid-template-columns:minmax(0,1fr);gap:20px}
 .enade360-hero{background:linear-gradient(115deg,#102e52,#184d79 58%,#167c83);border-radius:18px;color:white;padding:26px;display:flex;align-items:flex-start;justify-content:space-between;gap:20px;flex-wrap:wrap}
 .enade360-hero h3{font-size:clamp(24px,3vw,32px);margin:6px 0 10px;letter-spacing:-.02em;color:white}
 .enade360-hero h3 small{font-size:.52em;font-weight:500;opacity:.85}
