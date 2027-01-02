@@ -13,6 +13,12 @@ interface GovLink { id:string; deliberation_id:string; target_module:string; tar
 
 interface Props { institutionId:string; role:string; }
 
+// Valores aceitos pelas restrições do banco (governance_deliberations) e seus rótulos.
+const DECISAO:Record<string,string> = { deliberacao_aprovada:'Deliberação aprovada', deliberacao_rejeitada:'Deliberação rejeitada', recomendacao:'Recomendação', encaminhamento:'Encaminhamento', proposta:'Proposta', discussao:'Discussão', informacao:'Informação' };
+const SITUACAO:Record<string,string> = { rascunho:'Rascunho', aguardando_validacao:'Aguardando validação', registrada:'Registrada', encaminhada:'Encaminhada', em_execucao:'Em execução', aguardando_evidencia:'Aguardando evidência', aguardando_verificacao:'Aguardando verificação', devolvida:'Devolvida', aguardando_apreciacao:'Aguardando apreciação', concluida:'Concluída', cancelada:'Cancelada', agendada:'Agendada', convocada:'Convocada', realizada:'Realizada', adiada:'Adiada' };
+// Colunas do tipo date não têm fuso; o meio-dia evita exibir o dia anterior.
+const dia = (v:string) => new Date(v.length===10 ? `${v}T12:00:00` : v).toLocaleDateString('pt-BR');
+
 export default function Governanca360({institutionId, role}:Props) {
   const [view, setView] = useState<View>('orgaos');
   const [bodies, setBodies] = useState<Body[]>([]);
@@ -27,13 +33,13 @@ export default function Governanca360({institutionId, role}:Props) {
   // ─── Form state ───
   const [formBody, setFormBody] = useState({name:'',body_type:'nde',acronym:'',creation_instrument:'',regiment_summary:'',course_id:''});
   const [formMeeting, setFormMeeting] = useState({body_id:'',meeting_type:'ordinaria',scheduled_date:'',location:'',notes:''});
-  const [formDelib, setFormDelib] = useState({meeting_id:'',protocol:'',subject:'',decision_type:'resolucao',full_text:'',due_date:'',responsible_name:'',priority:'media',target_sector:''});
+  const [formDelib, setFormDelib] = useState({meeting_id:'',protocol:'',subject:'',decision_type:'deliberacao_aprovada',full_text:'',due_date:'',responsible_name:'',priority:'normal',target_sector:''});
 
   const load = useCallback(async () => {
     setLoading(true);
     const [b,m,mt,d] = await Promise.all([
       supabase.from('governance_bodies').select('*').eq('institution_id',institutionId).order('name'),
-      supabase.from('governance_members').select('*').eq('institution_id',institutionId).order('name'),
+      supabase.from('governance_members').select('*').eq('institution_id',institutionId).order('member_name'),
       supabase.from('governance_meetings').select('*').eq('institution_id',institutionId).order('scheduled_date',{ascending:false}),
       supabase.from('governance_deliberations').select('*').eq('institution_id',institutionId).order('created_at',{ascending:false}),
     ]);
@@ -53,7 +59,6 @@ export default function Governanca360({institutionId, role}:Props) {
     {value:'colegiado',label:'Colegiado de Curso'},
     {value:'conselho_superior',label:'Conselho Superior'},
     {value:'cpa',label:'CPA'},
-    {value:'nucleo_docente',label:'Núcleo Docente'},
     {value:'comissao',label:'Comissão'},
     {value:'outro',label:'Outro'},
   ];
@@ -98,34 +103,36 @@ export default function Governanca360({institutionId, role}:Props) {
       responsible_name:formDelib.responsible_name||null,
       priority:formDelib.priority,
       target_sector:formDelib.target_sector||null,
-      status:'aprovada',
+      status:'registrada',
     });
-    if(!error){setShowForm(null);load();}
+    if(error){alert('Não foi possível registrar a deliberação: '+error.message);return;}
+    setShowForm(null);load();
   };
 
   const createActionFrom = async (d:Deliberation) => {
-    await supabase.from('vertice_actions').insert({
+    const {data:acao,error} = await supabase.from('vertice_actions').insert({
       institution_id:institutionId,
       goal_id:null,
       what:d.subject,
       why:`Deliberação ${d.protocol}: ${d.full_text.slice(0,200)}`,
       who:d.responsible_name||'A definir',
       due_date:d.due_date||null,
-      status:'pendente',
+      status:'nao_iniciada',
       progress:0,
-      origin_type: d.decision_type==='resolucao'?'colegiado':'nde',
+      origin_type: bodies.find(b=>b.id===d.body_id)?.body_type==='nde'?'nde':bodies.find(b=>b.id===d.body_id)?.body_type==='cpa'?'cpa':'colegiado',
       origin_ref:d.id,
       origin_label:`Deliberação ${d.protocol}`,
       deliberation_id:d.id,
-    });
-    // Update deliberation with action link
-    // (action_id will be set after the action is created — for now just reload)
+    }).select('id').single();
+    if(error||!acao){alert('Não foi possível criar a ação: '+(error?.message||'registro não criado'));return;}
+    const {data:vinc,error:e2} = await supabase.from('governance_deliberations').update({action_id:acao.id}).eq('id',d.id).select('id');
+    if(e2||!vinc?.length) alert('Ação criada, mas o vínculo com a deliberação não foi gravado: '+(e2?.message||'registro não atualizado'));
     load();
   };
 
   const filteredMeetings = selectedBody ? meetings.filter(m=>m.body_id===selectedBody) : meetings;
   const filteredDelibs = selectedBody ? deliberations.filter(d=>d.body_id===selectedBody) : deliberations;
-  const pendingActions = deliberations.filter(d=>!d.action_id && d.status==='aprovada');
+  const pendingActions = deliberations.filter(d=>!d.action_id && !['rascunho','concluida','cancelada'].includes(d.status));
 
   const stats = useMemo(()=>({
     orgaos: bodies.filter(b=>b.status==='ativo').length,
@@ -250,10 +257,10 @@ export default function Governanca360({institutionId, role}:Props) {
                   const md = deliberations.filter(d=>d.meeting_id===m.id);
                   return (
                     <tr key={m.id}>
-                      <td>{new Date(m.scheduled_date).toLocaleDateString('pt-BR')}</td>
+                      <td>{dia(m.scheduled_date)}</td>
                       <td>{bodies.find(b=>b.id===m.body_id)?.name||'—'}</td>
                       <td className="gov-capitalize">{m.meeting_type}</td>
-                      <td><span className={`gov-badge gov-badge-${m.status}`}>{m.status}</span></td>
+                      <td><span className={`gov-badge gov-badge-${m.status}`}>{SITUACAO[m.status]||m.status}</span></td>
                       <td>{md.length}</td>
                     </tr>
                   );
@@ -277,7 +284,7 @@ export default function Governanca360({institutionId, role}:Props) {
               <div className="gov-form-row">
                 <select value={formDelib.meeting_id} onChange={e=>setFormDelib({...formDelib,meeting_id:e.target.value})}>
                   <option value="">Selecione a reunião</option>
-                  {meetings.map(m=><option key={m.id} value={m.id}>{new Date(m.scheduled_date).toLocaleDateString('pt-BR')} — {bodies.find(b=>b.id===m.body_id)?.name}</option>)}
+                  {meetings.map(m=><option key={m.id} value={m.id}>{dia(m.scheduled_date)} — {bodies.find(b=>b.id===m.body_id)?.name}</option>)}
                 </select>
                 <input placeholder="Protocolo da deliberação" value={formDelib.protocol} onChange={e=>setFormDelib({...formDelib,protocol:e.target.value})} />
               </div>
@@ -285,11 +292,7 @@ export default function Governanca360({institutionId, role}:Props) {
               <textarea placeholder="Texto completo da decisão" value={formDelib.full_text} onChange={e=>setFormDelib({...formDelib,full_text:e.target.value})} rows={4} />
               <div className="gov-form-row">
                 <select value={formDelib.decision_type} onChange={e=>setFormDelib({...formDelib,decision_type:e.target.value})}>
-                  <option value="resolucao">Resolução</option>
-                  <option value="parecer">Parecer</option>
-                  <option value="recomendacao">Recomendação</option>
-                  <option value="encaminhamento">Encaminhamento</option>
-                  <option value="homologacao">Homologação</option>
+                  {Object.entries(DECISAO).map(([k,l])=><option key={k} value={k}>{l}</option>)}
                 </select>
                 <input placeholder="Responsável" value={formDelib.responsible_name} onChange={e=>setFormDelib({...formDelib,responsible_name:e.target.value})} />
                 <input type="date" value={formDelib.due_date} onChange={e=>setFormDelib({...formDelib,due_date:e.target.value})} />
@@ -306,15 +309,15 @@ export default function Governanca360({institutionId, role}:Props) {
               <div key={d.id} className="gov-delib">
                 <div className="gov-delib-header">
                   <span className="gov-delib-num">{d.protocol}</span>
-                  <span className={`gov-badge gov-badge-${d.status}`}>{d.status}</span>
-                  <span className={`gov-badge gov-badge-type`}>{d.decision_type}</span>
+                  <span className={`gov-badge gov-badge-${d.status}`}>{SITUACAO[d.status]||d.status}</span>
+                  <span className={`gov-badge gov-badge-type`}>{DECISAO[d.decision_type]||d.decision_type}</span>
                   {d.priority && <span className={`gov-badge gov-badge-pri-${d.priority}`}>{d.priority}</span>}
                 </div>
                 <div className="gov-delib-subject">{d.subject}</div>
                 <div className="gov-delib-text">{d.full_text}</div>
                 <div className="gov-delib-meta">
                   {d.responsible_name && <span>Resp: {d.responsible_name}</span>}
-                  {d.due_date && <span>Prazo: {new Date(d.due_date).toLocaleDateString('pt-BR')}</span>}
+                  {d.due_date && <span>Prazo: {dia(d.due_date)}</span>}
                   <span>{bodies.find(b=>b.id===d.body_id)?.name}</span>
                 </div>
                 {!d.action_id && (
@@ -339,7 +342,7 @@ export default function Governanca360({institutionId, role}:Props) {
               ...deliberations.map(d=>({type:'delib' as const,date:d.created_at,item:d}))
             ].sort((a,b)=>new Date(b.date).getTime()-new Date(a.date).getTime()).slice(0,50).map((ev,i)=>(
               <div key={i} className={`gov-tl-item gov-tl-${ev.type}`}>
-                <div className="gov-tl-date">{new Date(ev.date).toLocaleDateString('pt-BR')}</div>
+                <div className="gov-tl-date">{dia(ev.date)}</div>
                 <div className="gov-tl-dot" />
                 <div className="gov-tl-content">
                   {ev.type==='meeting' ? (

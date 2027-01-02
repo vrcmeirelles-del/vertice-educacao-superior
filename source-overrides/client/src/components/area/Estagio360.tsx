@@ -54,9 +54,9 @@ export default function Estagio360({ institutionId, courses, role, onNavigate }:
   }, [institutionId]);
 
   const LIFECYCLE_ORDER: Record<string, string> = {
-    draft: 'preparing', preparing: 'under_review', under_review: 'authorized',
-    authorized: 'active', active: 'operationally_closed',
-    operationally_closed: 'final_assessment', final_assessment: 'academic_approved',
+    requested: 'preparing', preparing: 'under_review', adjustments: 'under_review', under_review: 'authorized',
+    authorized: 'active', active: 'operationally_ended',
+    operationally_ended: 'academic_review', academic_review: 'academic_approved',
     academic_approved: 'sent_to_secretariat', sent_to_secretariat: 'posting_confirmed',
   };
   const nextLifecycle = (current: string): string | null => LIFECYCLE_ORDER[current] || null;
@@ -219,7 +219,7 @@ export default function Estagio360({ institutionId, courses, role, onNavigate }:
                       {/* Convites de colaboradores utilizam a central acima; não emitir token sem canal de aceite. */}
                       {nextLifecycle(p.lifecycle) && (
                         <button style={{ fontSize: '.6875rem', padding: '2px 10px', borderRadius: 4, border: '1px solid #2563eb', background: '#eff6ff', color: '#2563eb', cursor: 'pointer' }}
-                          onClick={async (e) => { e.stopPropagation(); const next = nextLifecycle(p.lifecycle)!; await supabase.from('vertice_internship_placements').update({ lifecycle: next }).eq('id', p.id); setPlacements(prev => prev.map(x => x.id === p.id ? { ...x, lifecycle: next } : x)); }}>
+                          onClick={async (e) => { e.stopPropagation(); const next = nextLifecycle(p.lifecycle)!; const { data, error } = await supabase.from('vertice_internship_placements').update({ lifecycle: next }).eq('id', p.id).select('id'); if (error || !data?.length) { alert('Não foi possível avançar a etapa: ' + (error?.message || 'registro não atualizado')); return; } setPlacements(prev => prev.map(x => x.id === p.id ? { ...x, lifecycle: next } : x)); }}>
                           → {LIFECYCLE_LABELS[nextLifecycle(p.lifecycle)!] || nextLifecycle(p.lifecycle)}
                         </button>
                       )}
