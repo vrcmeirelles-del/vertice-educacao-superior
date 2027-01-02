@@ -144,17 +144,19 @@ export default function GestaoSecretaria({ institutionId }: { institutionId: str
       : supabase.rpc('vertice_gestao_sec_declaration_issue', args), historico ? 'Histórico parcial emitido.' : 'Declaração emitida.');
     if (r && typeof r === 'object' && 'code' in r) {
       try { localStorage.setItem(SIGNER_KEY, JSON.stringify({ signer: emit.signer.trim(), role: emit.role.trim() })); } catch { /* opcional */ }
-      setNotice(`Declaração emitida. Código ${(r as unknown as { code: string }).code}. O protocolo foi marcado como atendido e o aluno pode baixar o PDF.`);
+      setNotice(`${historico ? 'Histórico parcial emitido' : 'Declaração emitida'}. Código ${(r as unknown as { code: string }).code}. O protocolo foi marcado como atendido e o aluno pode baixar o PDF.`);
       await openDetail(detail.id);
     }
   }
 
   async function revokeDoc(doc: SecDoc) {
-    const reason = window.prompt('Revogar a declaração: escreva a justificativa (10 a 1.000 caracteres).');
+    const k: DocType = doc.kind ?? (detail && isDocType(detail.type) ? detail.type : 'declaracao_matricula');
+    const nome = DECLARATION_TITLE[k];
+    const reason = window.prompt(`Revogar ${nome.toLowerCase()} ${doc.code}: escreva a justificativa (10 a 1.000 caracteres).`);
     if (reason === null) return;
     if (reason.trim().length < 10) { setError('Justificativa de 10 a 1.000 caracteres.'); return; }
     if (await run(() => supabase.rpc('vertice_gestao_sec_declaration_revoke', { p_institution: institutionId, p_document: doc.id, p_reason: reason }),
-      `Declaração ${doc.code} revogada. A verificação pública passa a mostrar "revogado".`) && detail) await openDetail(detail.id);
+      `${nome} ${doc.code} ${k === 'historico_parcial' ? 'revogado' : 'revogada'}. A verificação pública passa a mostrar "revogado".`) && detail) await openDetail(detail.id);
   }
 
   async function applyMove(ev: FormEvent) {
