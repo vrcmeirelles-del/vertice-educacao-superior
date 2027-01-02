@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest';
-import {buildSupportPayload as build,checkedWrite,readableObjectives,accommodationCategories,supportOrigins} from './student-support-contracts';
+import {buildSupportPayload as build,checkedWrite,readableObjectives,accommodationCategories,supportOrigins,nextSpecialStatuses,specialLabel} from './student-support-contracts';
 const c={id:'case-a',institution_id:'ies-a',student_name:'ESTUDANTE FICTÍCIO',student_matricula:'TESTE',category_code:'TESTE',course_id:'course-a'};
 const ctx={institutionId:'ies-a',cases:[c],plans:[{id:'plan-a',institution_id:'ies-a'}],categories:[{id:'cat-a',institution_id:'ies-a',code:'TESTE'}],role:'master'};
 describe('student support schema contracts',()=>{
@@ -43,4 +43,8 @@ describe('student support schema contracts',()=>{
  it('requires nonblank names and descriptions',()=>{expect(()=>build('specialCase',{student_name:'  '},ctx)).toThrow();expect(()=>build('supportRequest',{origin:'estudante',description:'  '},ctx)).toThrow();});
  it('displays historical JSON objectives without rendering objects',()=>{expect(readableObjectives([{description:'TESTE'},'Segundo'])).toBe('{"description":"TESTE"}; Segundo');expect(readableObjectives(null)).toBe('');expect(readableObjectives('Legado')).toBe('Legado');});
  it('propagates write error and network exception instead of success',async()=>{await expect(checkedWrite(Promise.resolve({error:{code:'42501',message:'sensitive DB internals'}}))).rejects.toThrow('Não foi possível salvar');await expect(checkedWrite(Promise.reject(Error('offline')))).rejects.toThrow('offline');await expect(checkedWrite(Promise.resolve({error:null}))).resolves.toBeUndefined();});
+});
+describe('situações do acompanhamento especial',()=>{
+ it('só oferece o próximo passo e nunca defere sem decisão registrada',()=>{expect(nextSpecialStatuses('solicitacao_recebida')).toEqual(['documentacao_pendente','em_analise','encerrado']);expect(nextSpecialStatuses('aguardando_decisao')).toEqual(['em_analise']);expect(nextSpecialStatuses('encerrado')).toEqual([]);});
+ it('mostra rótulos em português',()=>{expect(specialLabel('em_analise')).toBe('Em análise');expect(specialLabel('codigo_novo')).toBe('codigo novo');});
 });
