@@ -42,3 +42,6 @@ contêm o SQL original, e várias migrações antigas foram aplicadas em partes 
 
 ## Estudante — 02/01/2027
 - `20270102120000_estudante_sessoes_somente_servico.sql`: baixada pelo banco do commit 11c13f5 com sha256 conferido, aplicada e registrada pela versão do arquivo após ensaio desfeito. Sessões e códigos de acesso do estudante passam a ser acessados só por `service_role` e pelas funções `SECURITY DEFINER`.
+
+## Atividades Complementares — 02/01/2027
+- `migrations_nao_aplicadas/20270102140000_ac_decisao_servidor.sql`: candidata, **não aplicada**. Aplicar só com autorização expressa, após ensaio desfeito em produção; ao aplicar, mover para `migrations/` e registrar pela versão do arquivo.
