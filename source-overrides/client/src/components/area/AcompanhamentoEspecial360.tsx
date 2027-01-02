@@ -1,7 +1,8 @@
 import { HelpLabel } from '@/components/ContextHelp';
 import { useCallback, useEffect, useRef, useState } from "react";
 import { supabase } from "@/lib/supabase";
-import { buildSupportPayload, checkedWrite, specialOrigins } from "@/lib/student-support-contracts";
+import { fmtDate } from "@/lib/area";
+import { buildSupportPayload, checkedWrite, nextSpecialStatuses, specialLabel, specialOrigins } from "@/lib/student-support-contracts";
 import "./acompanhamento-especial360.css";
 
 // Aligned with actual Supabase schema
@@ -80,7 +81,13 @@ function AcompanhamentoEspecial360Content({institutionId,role}:Props) {
     saveLock.current=true; setSaving(true); setError('');
     try {
       const payload=buildSupportPayload(kind,form,{institutionId,cases,plans,role,categories});
-      await checkedWrite(supabase.from(table).insert(payload));
+      if (kind==='specialDecision') {
+        // A função grava a decisão, muda a situação do caso e registra a trilha na mesma transação.
+        const d=payload as Record<string,string|null>;
+        const {data,error:failure}=await supabase.rpc('especial_register_decision',{p_case_id:d.case_id,p_decision_type:d.decision_type,p_authority_role:d.authority_role,p_authority_name:d.authority_name,p_justification:d.justification,p_regime_start:d.regime_start||null,p_regime_end:d.regime_end||null,p_conditions:d.conditions});
+        if (failure) throw new Error(failure.message);
+        if (!(data as {success?:boolean}|null)?.success) throw new Error((data as {error?:string}|null)?.error||'Não foi possível registrar a decisão.');
+      } else await checkedWrite(supabase.from(table).insert(payload));
       if (!mounted.current) return;
       setShowForm(null);
       setFormCase({student_name:'',student_matricula:'',category_id:'',notes:''});
@@ -93,6 +100,29 @@ function AcompanhamentoEspecial360Content({institutionId,role}:Props) {
       if (mounted.current) setError(failure instanceof Error ? failure.message : 'Não foi possível salvar. Tente novamente.');
     } finally { saveLock.current=false; if (mounted.current) setSaving(false); }
   };
+  // As mudanças de situação passam pelas funções do banco, que conferem a sequência e registram a trilha.
+  const call = async (fn:string, args:Record<string,unknown>)=>{
+    if (saveLock.current) return;
+    saveLock.current=true; setSaving(true); setError('');
+    try {
+      const {data,error:failure}=await supabase.rpc(fn,args);
+      if (failure) throw new Error(failure.message);
+      if (!(data as {success?:boolean}|null)?.success) throw new Error((data as {error?:string}|null)?.error||'Não foi possível mudar a situação.');
+      if (mounted.current) await load();
+    } catch (failure) {
+      if (mounted.current) setError(failure instanceof Error ? failure.message : 'Não foi possível mudar a situação.');
+    } finally { saveLock.current=false; if (mounted.current) setSaving(false); }
+  };
+  const changeCase = (c:SpecialCase, to:string)=>{
+    if (!to) return;
+    let reason:string|null=null;
+    if (to==='encerrado') {
+      reason=window.prompt('Encerrar o caso: escreva o motivo.');
+      if (reason===null) return;
+      if (!reason.trim()) { setError('Informe o motivo do encerramento.'); return; }
+    }
+    void call('especial_transition_status',{p_case_id:c.id,p_new_status:to,p_note:null,p_closed_reason:reason?.trim()||null});
+  };
   const saveCase = ()=>save('specialCase','student_special_cases',formCase);
   const saveRequest = ()=>save('specialRequest','student_special_requests',formReq);
   const saveDecision = ()=>save('specialDecision','student_special_decisions',formDecision);
@@ -103,7 +133,7 @@ function AcompanhamentoEspecial360Content({institutionId,role}:Props) {
     abertos: cases.filter(c=>!['encerrado','indeferido'].includes(c.status)).length,
     autorizados: decisions.filter(d=>d.status==='vigente'&&['deferimento','deferimento_parcial'].includes(d.decision_type)).length,
     planosAtivos: plans.filter(p=>p.status==='ativo').length,
-    pendentes: requests.filter(r=>r.status==='pendente'||r.status==='em_analise').length,
+    pendentes: requests.filter(r=>(r.status==='pendente'||r.status==='em_analise')&&!decisions.some(d=>d.case_id===r.case_id)).length,
   };
 
   if(loading) return <div className="ae-loading">Carregando acompanhamento especial…</div>;
@@ -191,8 +221,14 @@ function AcompanhamentoEspecial360Content({institutionId,role}:Props) {
                     <tr key={c.id}>
                       <td><strong>{c.student_name}</strong>{c.student_matricula&&<span className="ae-mono"> · {c.student_matricula}</span>}</td>
                       <td>{cat?.label||'—'}</td>
-                      <td><span className={`ae-badge ae-badge-${c.status}`}>{c.status}</span></td>
-                      <td>{new Date(c.created_at).toLocaleDateString('pt-BR')}</td>
+                      <td>
+                        <span className={`ae-badge ae-badge-${c.status}`}>{specialLabel(c.status)}</span>
+                        {nextSpecialStatuses(c.status).length>0&&<select className="ae-next" aria-label={`Mudar situação de ${c.student_name}`} disabled={saving} value="" onChange={e=>changeCase(c,e.target.value)}>
+                          <option value="">Mudar para…</option>
+                          {nextSpecialStatuses(c.status).map(x=><option key={x} value={x}>{specialLabel(x)}</option>)}
+                        </select>}
+                      </td>
+                      <td>{fmtDate(c.created_at)}</td>
                       <td>{cr.length}</td>
                       <td>{cp.length>0?'✓':'—'}</td>
                     </tr>
@@ -211,7 +247,7 @@ function AcompanhamentoEspecial360Content({institutionId,role}:Props) {
           <div className="ae-header"><h3>Requerimentos de Regime Especial</h3><button className="ae-btn-primary" onClick={()=>setShowForm('request')}>+ Novo requerimento</button></div>
           {showForm==='request' && (
             <div className="ae-form">
-              <HelpLabel>Origem<select value={formReq.origin} onChange={e=>setFormReq({...formReq,origin:e.target.value})}>{specialOrigins.map(o=><option key={o} value={o}>{o.replaceAll('_',' ')}</option>)}</select></HelpLabel>
+              <HelpLabel>Origem<select value={formReq.origin} onChange={e=>setFormReq({...formReq,origin:e.target.value})}>{specialOrigins.map(o=><option key={o} value={o}>{specialLabel(o)}</option>)}</select></HelpLabel>
               <select value={formReq.case_id} onChange={e=>setFormReq({...formReq,case_id:e.target.value})}>
                 <option value="">Vincular a caso</option>
                 {cases.map(c=><option key={c.id} value={c.id}>{c.student_name}</option>)}
@@ -240,19 +276,22 @@ function AcompanhamentoEspecial360Content({institutionId,role}:Props) {
               <div key={r.id} className="ae-req-card">
                 <div className="ae-req-header">
                   <span className="ae-req-type">{categories.find(c=>c.code===r.category_code)?.label||r.category_code||'Geral'}</span>
-                  <span className={`ae-badge ae-badge-${r.status}`}>{r.status}</span>
+                  {rd.length>0&&r.status!=='recusada'
+                    ? <span className="ae-badge ae-badge-concluido">Com decisão</span>
+                    : <span className={`ae-badge ae-badge-${r.status}`}>{specialLabel(r.status)}</span>}
                 </div>
                 <div className="ae-req-student">{cases.find(c=>c.id===r.case_id)?.student_name}</div>
                 <div className="ae-req-text">{r.description}</div>
                 <div className="ae-req-meta">
                   {r.requester_name&&<span>Solicitante: {r.requester_name}</span>}
-                  {r.requested_period_start&&<span>De {new Date(r.requested_period_start).toLocaleDateString('pt-BR')}</span>}
-                  {r.requested_period_end&&<span>a {new Date(r.requested_period_end).toLocaleDateString('pt-BR')}</span>}
+                  {r.requested_period_start&&<span>De {fmtDate(r.requested_period_start)}</span>}
+                  {r.requested_period_end&&<span>a {fmtDate(r.requested_period_end)}</span>}
                 </div>
                 {rd.map(d=>(
                   <div key={d.id} className={`ae-decision ae-decision-${d.status}`}>
-                    <strong>{d.decision_type.replaceAll('_',' ')} · {d.status}</strong>
+                    <strong>{specialLabel(d.decision_type)} · {specialLabel(d.status)}</strong>
                     {d.justification&&<span> — {d.justification}</span>}
+                    {(d.regime_start||d.regime_end)&&<div className="ae-decision-cond">Regime: {fmtDate(d.regime_start)} a {fmtDate(d.regime_end)}</div>}
                     {d.conditions&&<div className="ae-decision-cond">Condições: {d.conditions}</div>}
                   </div>
                 ))}
@@ -272,6 +311,10 @@ function AcompanhamentoEspecial360Content({institutionId,role}:Props) {
                   <option value="deferimento_parcial">Deferimento parcial</option>
                 </select>
                 <input placeholder="Autoridade responsável" value={formDecision.authority_name} onChange={e=>setFormDecision({...formDecision,authority_name:e.target.value})} />
+              </div>
+              <div className="ae-form-row">
+                <HelpLabel>Regime: início<input type="date" value={formDecision.regime_start} onChange={e=>setFormDecision({...formDecision,regime_start:e.target.value})} /></HelpLabel>
+                <HelpLabel>Regime: fim<input type="date" value={formDecision.regime_end} onChange={e=>setFormDecision({...formDecision,regime_end:e.target.value})} /></HelpLabel>
               </div>
               <textarea placeholder="Justificativa" value={formDecision.justification} onChange={e=>setFormDecision({...formDecision,justification:e.target.value})} rows={2} />
               <textarea placeholder="Condições / restrições (opcional)" value={formDecision.conditions} onChange={e=>setFormDecision({...formDecision,conditions:e.target.value})} rows={2} />
@@ -309,16 +352,18 @@ function AcompanhamentoEspecial360Content({institutionId,role}:Props) {
           {plans.map(p=>(
             <div key={p.id} className="ae-plan-card">
               <div className="ae-plan-header">
-                <span className="ae-plan-type">{p.category_code||'Plano acadêmico'}</span>
-                <span className={`ae-badge ae-badge-${p.status}`}>{p.status}</span>
+                <span className="ae-plan-type">{categories.find(c=>c.code===p.category_code)?.label||p.category_code||'Plano acadêmico'}</span>
+                <span className={`ae-badge ae-badge-${p.status}`}>{specialLabel(p.status)}</span>
               </div>
               <div className="ae-plan-student">{p.student_name||cases.find(c=>c.id===p.case_id)?.student_name}</div>
               {p.notes&&<div className="ae-plan-obj">{p.notes}</div>}
               <div className="ae-plan-meta">
                 {p.elaborated_by&&<span>Elaborado por: {p.elaborated_by}</span>}
-                {p.plan_start&&<span>De {new Date(p.plan_start).toLocaleDateString('pt-BR')}</span>}
-                {p.plan_end&&<span>a {new Date(p.plan_end).toLocaleDateString('pt-BR')}</span>}
+                {p.plan_start&&<span>De {fmtDate(p.plan_start)}</span>}
+                {p.plan_end&&<span>a {fmtDate(p.plan_end)}</span>}
               </div>
+              {['rascunho','em_elaboracao','aguardando_validacao'].includes(p.status)&&<button className="ae-btn-small" disabled={saving} onClick={()=>call('especial_validate_plan',{p_plan_id:p.id,p_note:null})}>Validar plano</button>}
+              {p.status==='validado'&&<button className="ae-btn-small" disabled={saving} onClick={()=>call('especial_activate_plan',{p_plan_id:p.id})}>Ativar plano</button>}
             </div>
           ))}
           {plans.length===0&&<div className="ae-empty">Nenhum plano acadêmico especial criado</div>}
