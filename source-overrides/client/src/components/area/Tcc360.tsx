@@ -1,3 +1,4 @@
+import { fmtDate } from '@/lib/area';
 import PortalInvitations from '../communications/PortalInvitations';
 // Tcc360.tsx — TCC e Produção Acadêmica 360
 // Navegação interna: Visão Geral, Carteira, Projeto, Orientações, Atividades,
@@ -252,7 +253,7 @@ export default function Tcc360({ institutionId, courses, role, onNavigate }: Pro
                   </div>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 4 }}>
                     {w.stage_deadline && new Date(w.stage_deadline) < new Date() && w.stage !== 'deposited' ? (
-                      <span style={{ fontSize: '.75rem', color: '#ef4444' }}>⚠ Prazo vencido: {new Date(w.stage_deadline).toLocaleDateString('pt-BR')}</span>
+                      <span style={{ fontSize: '.75rem', color: '#ef4444' }}>⚠ Prazo vencido: {fmtDate(w.stage_deadline)}</span>
                     ) : <span />}
                     {TCC_NEXT_STAGE[w.stage] && (
                       <button style={{ fontSize: '.6875rem', padding: '2px 10px', borderRadius: 4, border: '1px solid #2563eb', background: '#eff6ff', color: '#2563eb', cursor: 'pointer' }}
@@ -499,7 +500,7 @@ function TasksSection({ works, institutionId }: { works: TccWork[]; institutionI
               <td style={{ fontSize: '.75rem' }}>{t.work_title}</td>
               <td>{t.title}</td>
               <td>{t.responsible}</td>
-              <td>{t.deadline ? new Date(t.deadline).toLocaleDateString('pt-BR') : '—'}</td>
+              <td>{t.deadline ? fmtDate(t.deadline) : '—'}</td>
               <td><span className="alumni-tag">{t.status === 'completed' ? '✓' : t.status === 'overdue' ? '⚠' : t.status === 'in_progress' ? '◷' : '○'} {t.status}</span></td>
             </tr>
           ))}</tbody>
@@ -537,7 +538,7 @@ function HoursSection({ works, institutionId }: { works: TccWork[]; institutionI
           <thead><tr><th>Data</th><th>Pessoa</th><th>Tipo</th><th>Minutos</th><th>Status</th><th>Trabalho</th></tr></thead>
           <tbody>{hours.slice(0, 100).map(h => (
             <tr key={h.id}>
-              <td>{new Date(h.activity_date).toLocaleDateString('pt-BR')}</td>
+              <td>{fmtDate(h.activity_date)}</td>
               <td>{h.person_name}</td>
               <td>{ACTIVITY_TYPE_LABELS[h.activity_type] || h.activity_type}</td>
               <td>{h.declared_minutes}</td>
